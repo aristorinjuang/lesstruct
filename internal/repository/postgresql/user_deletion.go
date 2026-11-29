@@ -6,6 +6,37 @@ import (
 	"fmt"
 )
 
+func tableExists(ctx context.Context, tx *sql.Tx, table string) (bool, error) {
+	var exists bool
+	if err := tx.QueryRowContext(ctx, `SELECT to_regclass($1) IS NOT NULL`, table).Scan(&exists); err != nil {
+		return false, fmt.Errorf("failed to check table existence: %w", err)
+	}
+	return exists, nil
+}
+
+func deleteOptionalUserRows(ctx context.Context, tx *sql.Tx, table string, userID int) error {
+	exists, err := tableExists(ctx, tx, table)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE user_id = $1`, userID); err != nil {
+		switch table {
+		case "comments":
+			return fmt.Errorf("failed to delete user comments: %w", err)
+		case "media_files":
+			return fmt.Errorf("failed to delete user media: %w", err)
+		case "reactions":
+			return fmt.Errorf("failed to delete user reactions: %w", err)
+		default:
+			return fmt.Errorf("failed to delete user rows from %s: %w", table, err)
+		}
+	}
+	return nil
+}
+
 // UserDeletionRepository handles user deletion data operations
 type UserDeletionRepository struct {
 	db *sql.DB
@@ -29,13 +60,16 @@ func (r *UserDeletionRepository) DeleteAllUserData(ctx context.Context, userID i
 		return fmt.Errorf("failed to delete content aliases: %w", err)
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM content_items WHERE user_id = $1`, userID); err != nil {
-		_ = err
+		return fmt.Errorf("failed to delete user content: %w", err)
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM comments WHERE user_id = $1`, userID); err != nil {
-		_ = err
+	if err := deleteOptionalUserRows(ctx, tx, "comments", userID); err != nil {
+		return err
 	}
-	if _, err = tx.ExecContext(ctx, `DELETE FROM media_files WHERE user_id = $1`, userID); err != nil {
-		_ = err
+	if err := deleteOptionalUserRows(ctx, tx, "media_files", userID); err != nil {
+		return err
+	}
+	if err := deleteOptionalUserRows(ctx, tx, "reactions", userID); err != nil {
+		return err
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM verification_tokens WHERE user_id = $1`, userID); err != nil {
 		return fmt.Errorf("failed to delete verification tokens: %w", err)

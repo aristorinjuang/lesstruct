@@ -61,6 +61,12 @@ const router = createRouter({
           meta: { title: 'Comments' },
         },
         {
+          path: 'read-later',
+          name: 'read-later',
+          component: () => import('../views/MyReadLaterView.vue'),
+          meta: { title: 'Read later' },
+        },
+        {
           path: 'users',
           name: 'admin-users',
           component: () => import('../views/UserManagementView.vue'),
@@ -265,8 +271,17 @@ router.beforeEach(async (to, from, next) => {
     }
   }
 
-  // Comment surfaces (my comments, per-content comments) require the comment
-  // system; when disabled, bounce to the content list.
+  // Read later bounces when the reactions module is absent or disabled, or
+  // when the read-later gesture is off; the routes stay registered so a stale
+  // bookmark lands on the content list instead of a blank shell.
+  if (to.name === 'read-later') {
+    const { reactions, fetchConfig } = useConfig()
+    await fetchConfig()
+    if (!reactions.value?.enabled || reactions.value.readLater === false) {
+      next('/content?type=post')
+      return
+    }
+  }
   if (to.name === 'comment' || to.name === 'content-comments') {
     const { commentsEnabled, fetchConfig } = useConfig()
     await fetchConfig()

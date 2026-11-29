@@ -15,10 +15,10 @@ import (
 
 	"github.com/aristorinjuang/lesstruct/internal/content/ssg"
 	"github.com/aristorinjuang/lesstruct/kernel/tiptap"
+	posttype "github.com/aristorinjuang/lesstruct/modules/posttypes-basic/domain"
 	aliasdomain "github.com/aristorinjuang/lesstruct/modules/seo/alias"
 	aliasMocks "github.com/aristorinjuang/lesstruct/modules/seo/alias/mocks"
 	sitessr "github.com/aristorinjuang/lesstruct/modules/site-ssr"
-	posttype "github.com/aristorinjuang/lesstruct/modules/posttypes-basic/domain"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -893,4 +893,97 @@ func TestGenerator_Generate_ThemeRootFiles(t *testing.T) {
 
 	assert.Equal(t, "console.log('sw')", contents["webpushr-sw.js"])
 	assert.NotContains(t, contents, "root/webpushr-sw.js")
+}
+
+type stubReactionsReader struct{}
+
+func (s *stubReactionsReader) GetReactionSummary(context.Context, int) (sitessr.ReactionSummary, error) {
+	return sitessr.ReactionSummary{Claps: 7, Clappers: 3, MaxClaps: 20}, nil
+}
+
+func TestGenerator_Generate_ReactionsSuppressedInStaticExport(t *testing.T) {
+	mockContentSvc := newMockContentReader(t)
+	mockResolver := &stubResolver{}
+
+	now := time.Date(2026, 7, 26, 12, 0, 0, 0, time.UTC)
+	mockContent := sitessr.ContentRef{
+		ID:        1,
+		Slug:      "hello-world",
+		Title:     "Hello World",
+		Content:   `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Hello"}]}]}`,
+		Format:    "tiptap",
+		PostType:  "post",
+		Author:    "Alice",
+		Username:  "alice",
+		Language:  "en",
+		CreatedAt: now,
+	}
+
+	mockContentSvc.On("GetPublishedByPostType", mock.Anything, "post", []string{"en"}, 0, 0, mock.Anything, mock.Anything).
+		Return([]sitessr.ContentRef{mockContent}, nil).Maybe()
+	mockContentSvc.On("GetPublished", mock.Anything, mock.Anything, mock.Anything).
+		Return([]sitessr.ContentRef{mockContent}, nil).Maybe()
+	mockContentSvc.On("GetPublishedBySlugAny", mock.Anything, "hello-world").
+		Return(mockContent, nil).Maybe()
+	mockContentSvc.On("GetPublishedPages", mock.Anything).
+		Return([]sitessr.ContentRef{}, nil).Maybe()
+	mockContentSvc.On("GetPublishedCustomPostTypes", mock.Anything).
+		Return([]string{}, nil).Maybe()
+	mockContentSvc.On("GetPublishedTags", mock.Anything).
+		Return([]string{}, nil).Maybe()
+	mockContentSvc.On("AuthorExists", mock.Anything, "alice").
+		Return(true, nil).Maybe()
+	mockContentSvc.On("GetPublishedByAuthorUsername", mock.Anything, "alice", []string{"en"}, 11, 0).
+		Return([]sitessr.ContentRef{mockContent}, nil).Maybe()
+	mockContentSvc.On("GetRelated", mock.Anything, 1, 4).
+		Return([]sitessr.ContentRef{}, nil).Maybe()
+	mockResolver.On("GetBySlug", mock.AnythingOfType("string")).
+		Return(posttype.PostType{}, assert.AnError).Maybe()
+
+	templates, err := sitessr.NewTemplates(nil, nil)
+	require.NoError(t, err)
+
+	renderer := tiptap.NewRenderer(nil)
+	assembler := sitessr.NewDataAssembler(
+		mockContentSvc,
+		mockResolver,
+		nil,
+		nil,
+		renderer,
+		nil,
+		[]string{"en"},
+		nil,
+		sitessr.SiteConfig{Name: "Test Site"},
+		10,
+	)
+	assembler.WithReactions(&stubReactionsReader{}, sitessr.ReactionsOptions{
+		Enabled:          true,
+		ClapEnabled:      true,
+		ReadLaterEnabled: true,
+		MaxClaps:         20,
+		ShowCounts:       true,
+	})
+
+	generator := ssg.NewGenerator(assembler, templates, mockContentSvc, "", nil, "https://example.com")
+
+	var buf bytes.Buffer
+	require.NoError(t, generator.Generate(context.Background(), &buf))
+
+	gzr, err := gzip.NewReader(&buf)
+	require.NoError(t, err)
+	defer func() { _ = gzr.Close() }()
+
+	tr := tar.NewReader(gzr)
+	for {
+		header, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		require.NoError(t, err)
+		if header.Typeflag == tar.TypeReg && strings.HasSuffix(header.Name, ".html") {
+			var contentBuf strings.Builder
+			_, _ = io.Copy(&contentBuf, tr)
+			assert.NotContains(t, contentBuf.String(), `id="reactions"`, "static export %s must not contain the reaction bar", header.Name)
+		}
+	}
 }

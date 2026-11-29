@@ -249,6 +249,15 @@ func sampleContentData() sitessr.ContentData {
 		},
 		PostType:    "post",
 		PostScripts: template.HTML("<script src=\"/static/example.js\" defer></script>"),
+		Reactions: sitessr.ReactionData{
+			Enabled:    true,
+			Clap:       true,
+			ReadLater:  true,
+			ShowCounts: true,
+			Claps:      12,
+			Clappers:   4,
+			MaxClaps:   20,
+		},
 	}
 }
 

@@ -12,6 +12,32 @@ vi.mock('@/composables/useAuth', () => ({
   })),
 }))
 
+const reactionsState = ref<{ enabled: boolean; clap: boolean; readLater: boolean; maxClaps: number; showCounts: boolean } | null>({
+  enabled: true,
+  clap: true,
+  readLater: true,
+  maxClaps: 20,
+  showCounts: true,
+})
+vi.mock('@/composables/useConfig', () => ({
+  useConfig: () => ({
+    languages: ref(['en']),
+    commentsEnabled: ref(true),
+    headless: ref(false),
+    catalog: ref(null),
+    orders: ref(null),
+    payments: ref(null),
+    reactions: reactionsState,
+    themeGeneration: ref(true),
+    pluginGeneration: ref(true),
+    moduleGeneration: ref(true),
+    moduleApply: ref(false),
+    isLoaded: ref(true),
+    fetchConfig: vi.fn().mockResolvedValue(undefined),
+    primaryLanguage: ref('en'),
+  }),
+}))
+
 import { useNavigation } from './useNavigation'
 import { useNavigationStore } from '@/stores/ui/navigation'
 
@@ -90,12 +116,12 @@ describe('useNavigation', () => {
       expect(wrapper.vm.navigation.isMobileMenuOpen.value).toBe(true)
     })
 
-    it('should return 14 navigation items from store', async () => {
+    it('should return 15 navigation items from store', async () => {
       const wrapper = mountTestComponent()
 
       await wrapper.vm.$nextTick()
 
-      expect(wrapper.vm.navigation.navigationItems.value).toHaveLength(14)
+      expect(wrapper.vm.navigation.navigationItems.value).toHaveLength(15)
       expect(wrapper.vm.navigation.navigationItems.value[0]).toEqual({
         path: '/dashboard',
         label: 'Dashboard',

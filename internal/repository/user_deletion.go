@@ -6,6 +6,37 @@ import (
 	"fmt"
 )
 
+func tableExists(ctx context.Context, tx *sql.Tx, table string) (bool, error) {
+	var count int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type='table' AND name = ?`, table).Scan(&count); err != nil {
+		return false, fmt.Errorf("failed to check table existence: %w", err)
+	}
+	return count > 0, nil
+}
+
+func deleteOptionalUserRows(ctx context.Context, tx *sql.Tx, table string, userID int) error {
+	exists, err := tableExists(ctx, tx, table)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE user_id = ?`, userID); err != nil {
+		switch table {
+		case "comments":
+			return fmt.Errorf("failed to delete user comments: %w", err)
+		case "media_files":
+			return fmt.Errorf("failed to delete user media: %w", err)
+		case "reactions":
+			return fmt.Errorf("failed to delete user reactions: %w", err)
+		default:
+			return fmt.Errorf("failed to delete user rows from %s: %w", table, err)
+		}
+	}
+	return nil
+}
+
 // UserDeletionRepo defines the interface for user deletion operations
 type UserDeletionRepo interface {
 	DeleteUserAccount(ctx context.Context, userID int) error
@@ -47,22 +78,21 @@ func (r *UserDeletionRepository) DeleteAllUserData(ctx context.Context, userID i
 		return fmt.Errorf("failed to delete content aliases: %w", err)
 	}
 
-	// Delete user content (placeholder for future functionality)
+	// Delete user content: content_items is a core table that always exists.
 	if _, err = tx.ExecContext(ctx, `DELETE FROM content_items WHERE user_id = ?`, userID); err != nil {
-		// Table may not exist yet; ignore error for placeholder
-		_ = err
+		return fmt.Errorf("failed to delete user content: %w", err)
 	}
 
-	// Delete user comments (placeholder for future functionality)
-	if _, err = tx.ExecContext(ctx, `DELETE FROM comments WHERE user_id = ?`, userID); err != nil {
-		// Table may not exist yet; ignore error for placeholder
-		_ = err
+	if err := deleteOptionalUserRows(ctx, tx, "comments", userID); err != nil {
+		return err
 	}
 
-	// Delete user media (placeholder for future functionality)
-	if _, err = tx.ExecContext(ctx, `DELETE FROM media_files WHERE user_id = ?`, userID); err != nil {
-		// Table may not exist yet; ignore error for placeholder
-		_ = err
+	if err := deleteOptionalUserRows(ctx, tx, "media_files", userID); err != nil {
+		return err
+	}
+
+	if err := deleteOptionalUserRows(ctx, tx, "reactions", userID); err != nil {
+		return err
 	}
 
 	// Delete verification tokens

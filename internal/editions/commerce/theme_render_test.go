@@ -479,3 +479,125 @@ func TestStorefrontHeaderOrder(t *testing.T) {
 	assert.Less(t, languageIdx, logoutIdx)
 	assert.Contains(t, body, `<option value="/?lang=id" selected>ID</option>`)
 }
+
+func TestStorefrontThemeRendersReactions(t *testing.T) {
+	installStorefrontTheme(t)
+
+	templates, err := sitessr.NewTemplates(nil, nil, "post", "page", "product")
+	require.NoError(t, err)
+
+	post := storefrontPost()
+	base := sitessr.ContentData{
+		LayoutData: storefrontLayout(),
+		Slug:       post.Slug,
+	}
+	tests := []struct {
+		name             string
+		reactions        sitessr.ReactionData
+		wantRail         bool
+		wantCount        bool
+		wantClaps        int
+		wantReadLaters   int
+		wantCounts       int
+		wantHiddenCounts int
+	}{
+		{
+			name: "success - rail with zero count hidden",
+			reactions: sitessr.ReactionData{
+				Enabled:    true,
+				Clap:       true,
+				ReadLater:  true,
+				ShowCounts: true,
+				Claps:      0,
+				Clappers:   0,
+				MaxClaps:   20,
+			},
+			wantRail:         true,
+			wantCount:        true,
+			wantClaps:        2,
+			wantReadLaters:   2,
+			wantCounts:       2,
+			wantHiddenCounts: 2,
+		},
+		{
+			name: "success - rail with counts",
+			reactions: sitessr.ReactionData{
+				Enabled:    true,
+				Clap:       true,
+				ReadLater:  true,
+				ShowCounts: true,
+				Claps:      7,
+				Clappers:   3,
+				MaxClaps:   20,
+			},
+			wantRail:         true,
+			wantCount:        true,
+			wantClaps:        2,
+			wantReadLaters:   2,
+			wantCounts:       2,
+			wantHiddenCounts: 0,
+		},
+		{
+			name: "success - clap disabled hides clap instances",
+			reactions: sitessr.ReactionData{
+				Enabled:    true,
+				Clap:       false,
+				ReadLater:  true,
+				ShowCounts: true,
+				Claps:      0,
+				Clappers:   0,
+				MaxClaps:   20,
+			},
+			wantRail:         true,
+			wantCount:        false,
+			wantClaps:        0,
+			wantReadLaters:   2,
+			wantCounts:       0,
+			wantHiddenCounts: 0,
+		},
+		{
+			name:             "success - disabled hides rail",
+			reactions:        sitessr.ReactionData{},
+			wantRail:         false,
+			wantCount:        false,
+			wantClaps:        0,
+			wantReadLaters:   0,
+			wantCounts:       0,
+			wantHiddenCounts: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := base
+			data.Reactions = tt.reactions
+			w := httptest.NewRecorder()
+			require.NoError(t, templates.RenderContent(w, data))
+
+			body := w.Body.String()
+			if !tt.wantRail {
+				assert.NotContains(t, body, `id="reactions"`)
+				assert.NotContains(t, body, `src="/static/reactions.js"`)
+				return
+			}
+			assert.Contains(t, body, `id="reactions"`)
+			assert.Contains(t, body, `class="reactions-rail"`)
+			assert.Contains(t, body, `data-slug="`+post.Slug+`"`)
+			assert.Contains(t, body, `data-max-claps="20"`)
+			assert.Contains(t, body, `data-label-clap=`)
+			assert.Contains(t, body, `data-label-read-later=`)
+			assert.Contains(t, body, `data-label-remove-read-later=`)
+			assert.Contains(t, body, `data-label-login=`)
+			assert.Contains(t, body, `data-label-limit=`)
+			assert.Contains(t, body, `src="/static/reactions.js"`)
+			assert.Equal(t, 1, strings.Count(body, `src="/static/reactions.js"`))
+			if tt.wantClaps > 0 {
+				assert.Contains(t, body, `viewBox="0 0 256 256"`)
+			}
+			assert.Equal(t, tt.wantClaps, strings.Count(body, `data-reaction="clap"`))
+			assert.Equal(t, tt.wantReadLaters, strings.Count(body, `data-reaction="read-later"`))
+			assert.Equal(t, tt.wantCounts, strings.Count(body, `data-reaction-count`))
+			assert.Equal(t, tt.wantHiddenCounts, strings.Count(body, `data-reaction-count hidden`))
+		})
+	}
+}

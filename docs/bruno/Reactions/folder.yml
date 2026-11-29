@@ -1,0 +1,11 @@
+info:
+  name: Reactions
+  type: folder
+  seq: 13
+
+# Gesture off ([reactions] clap/read_later = false) or post type not allowed
+# answers 403 REACTIONS_DISABLED. With [reactions] enabled = false or the
+# module disabled via [modules], the routes are unmounted and answer 404.
+
+request:
+  auth: inherit

@@ -47,7 +47,8 @@ themes alike. An unknown or broken theme shows a placeholder instead of
 breaking the listing. Same same-origin note as preview.
 
 The storefront theme is commerce-focused: content posts still render the
-comment section and load `comments.js` when comments are enabled, but the
+comment section and load `comments.js` when comments are enabled, and render the
+reaction bar and load `reactions.js` when reactions are enabled, but the
 theme does not ship the public search box, KaTeX math rendering, or
 highlight.js syntax highlighting. Those remain features of the default blog
 theme; a child theme can add them back through `THEME_DIR` overrides.
@@ -68,6 +69,8 @@ themes/
       style.css
       auth.js
       comments.js
+      reactions.js
+      reactions.src.js
       nav-auth.js
       search.js
       math.js
@@ -627,7 +630,7 @@ Page size is set by the `POSTS_PER_PAGE` env var (default 50, max 100). Render `
 |-------|------|-------------|
 | `.Slug` | `string` | Post URL slug |
 | `.Body` | `template.HTML` | Rendered post body (safe HTML; do not re-escape) |
-| `.Tags` | `[]string` | Post tags |
+| `.Tags` | `[]string` | Post tags; render as a `<ul class="content-tags">` pill list (`<li><a href="/tags/{{. | urlpath}}" class="tag">{{.}}</a></li>` per tag, empty when none) |
 | `.Author` | `string` | Author display name |
 | `.Username` | `string` | Author username |
 | `.AuthorAvatarURL` | `string` | Avatar URL |
@@ -637,6 +640,7 @@ Page size is set by the `POSTS_PER_PAGE` env var (default 50, max 100). Render `
 | `.CustomFieldsFormatted` | `[]FormattedField` | Display-formatted custom fields (`.Label`, `.Value`) |
 | `.CustomFieldGalleries` | `map[string][]GalleryImage` | Resolved gallery-typed custom fields keyed by field slug (`.URL`, `.Alt`, `.Thumb`, `.Medium`, `.Large`, `.Srcset`, `.Original`). Surfaces match by suffix name (`_thumb` for thumbs, `_large` for the main image) with original-URL fallbacks, so they adapt to any `[[thumbnail]]` config; prefer this over the raw `lines` fallback for gallery fields. |
 | `.Related` | `[]PostItem` | Related posts (same post type & language, ranked by shared tags), rendered above the comments section; empty slice when none |
+| `.Reactions` | `ReactionData` | Reader gestures: `.Enabled`, `.Clap`, `.ReadLater`, `.ShowCounts`, `.Claps`, `.Clappers`, `.MaxClaps`. Render the `#reactions` config root on a sticky `.reactions-rail` (first child of the article) plus the mobile `.reactions-meta-slot` (read-later, inside `.content-meta`) and `.reactions-bar` (clap, after `.content-body`) placements, and load `/static/reactions.js` (DOM contract in the `reactions.js` row above); stateful instances use `data-reaction` / `data-reaction-count` / `data-reaction-login` / `data-reaction-error`, buttons render `disabled` and JS enables them, and the pressed read-later state is the `is-active` class. |
 | `.Comments` | `[]CommentItem` | Comments (`.Author`, `.Text`, `.CreatedAt` — timestamp as `time.Time`) |
 | `.PostType` | `string` | Post type; branch the single-page template to show type-specific metadata (e.g. event start/end vs. article link). Emitted as `data-post-type="…"` on the default `<article>` |
 | `.LanguageLinks` | `[]LanguageLink` | Inherited via `LayoutData`; also rendered inside the article for translated posts |
@@ -732,6 +736,12 @@ The engine registers these helpers for use in any template:
   | `ui.by_author` | `by` |
   | `ui.comments` | `Comments` |
   | `ui.submit_comment` | `Submit Comment` |
+  | `ui.clap` | `Clap` |
+  | `ui.read_later` | `Read later` |
+  | `ui.remove_read_later` | `Remove from read later` |
+  | `ui.reactions` | `Reactions` |
+  | `ui.login_to_react` | `Login to clap or save for later` |
+  | `ui.clap_limit_reached` | `You have reached the maximum claps for this post` |
   | `ui.back_to_home` | `Back to home` |
   | `ui.not_found_404` | `404` |
   | `ui.page_not_found` | `Page not found.` |
@@ -850,6 +860,7 @@ source and its `base.css`/`style.css` from their `.src.css` sources; the
 | `search.js` | `layout.html` | Expects `.search-toggle`, `.search-box`, `#search-input`, `#search-dropdown`; fetches `/api/v1/public/search?q=…`. |
 | `auth.js` | `login.html`, `register.html`, `forgot_password.html` | Expects `#login-form`/`#mfa-form`/`#register-form`/`#forgot-form`, inputs named `username`/`name`/`email`/`password`/`code`, `#mfa-code`, `#mfa-email-hint`, `#mfa-resend`, `#mfa-submit`, `#mfa-back`, `#login-links`, `#register-consent`, and `#auth-error` / `#auth-success`. POSTs to `/api/auth/login` (returns an MFA challenge), `/api/auth/mfa/verify` (sets the `lesstruct_jwt` HttpOnly session cookie and returns only the user — no token), `/api/auth/mfa/resend`, `/api/auth/register` (with `consentAccepted` from `#register-consent` when present; any `data` payload is a success — duplicates never return an error or an account ID, the existing holder gets a notice email), `/api/auth/forgot-password`. A `firstLoginRequired` response (seeded admin before setup) redirects to `/admin/first-login`. |
 | `comments.js` | `post.html` in both embedded themes (only when comments are enabled) | Expects `#comment-form[data-slug]`, `#comment-error`, `#comment-success`, `#comment-login-link`; probes `/api/profile` with the session cookie only when the `lesstruct_auth` hint is present (anonymous loads issue zero requests and stay on the login link) to decide form vs login link; POSTs to `/api/v1/content_items/<slug>/comments` with cookie credentials (no `Authorization` header). |
+| `reactions.js` | `post.html` in both embedded themes (only when `.Reactions.Enabled` is true) | Expects the unique `#reactions[data-slug][data-max-claps][data-label-clap][data-label-read-later][data-label-remove-read-later][data-label-login][data-label-limit]` config root on the desktop `.reactions-rail`, with stateful instances via `[data-reaction="clap"]`, `[data-reaction="read-later"][aria-pressed]` (pressed state is the `is-active` class), `[data-reaction-count]` (hidden while zero), `[data-reaction-login]`, `[data-reaction-error]`; buttons render `disabled` and JS enables them; fetches `/api/v1/content_items/<slug>/reactions` with cookie credentials (401 shows the login links, other failures show the error boxes); POSTs claps to `/api/v1/content_items/<slug>/claps` (batched, `keepalive` on `pagehide`) and PUTs/DELETEs `/api/v1/content_items/<slug>/read-later`. |
 | `inter-latin-var.woff2` | `layout.html` (preload) + `base.css` (`@font-face`) | Inter variable font, weights 100–900, latin subset (OFL 1.1, see `static/OFL.txt`). Self-hosted so pages need no third-party font origin. |
 | `math.js` | `layout.html` | KaTeX auto-render; depends on katex from CDN (see below). |
 | `verify-email.js` | `verify_email.html` | Reads `?token=` from the URL; calls `/api/auth/verify-email?token=…`; toggles `#auth-error` / `#auth-success`. |
@@ -961,6 +972,9 @@ defaults that your theme falls back to:
 | Verify email endpoint (used by `verify-email.js`) | `GET /api/auth/verify-email?token=<token>` |
 | Reset password endpoint (used by `reset-password.js`) | `POST /api/auth/reset-password` |
 | Comment submit endpoint (used by `comments.js`) | `POST /api/v1/content_items/<slug>/comments` |
+| Reaction counts endpoint (used by `reactions.js`) | `GET /api/v1/content_items/<slug>/reactions` |
+| Clap endpoint (used by `reactions.js`) | `POST /api/v1/content_items/<slug>/claps` |
+| Read later endpoints (used by `reactions.js`) | `PUT` / `DELETE /api/v1/content_items/<slug>/read-later` |
 
 ## Theme Authoring Workflow
 

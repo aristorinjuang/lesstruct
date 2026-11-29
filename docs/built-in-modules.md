@@ -11,7 +11,7 @@ into one binary ([module development](module-development.md#composition-root-wir
 The default `lesstruct` binary (the **blog** edition) carries every module in
 the table below except the commerce stack and `theme-storefront`; the **Core**
 edition (`lesstruct-core`) carries the engine subset only — `users`, `auth`,
-`adminpanel`, `posttypes-basic`, and `media` — leaving out `comments`, `seo`,
+`adminpanel`, `posttypes-basic`, and `media` — leaving out `comments`, `reactions`, `seo`,
 `site-ssr`, `theme-default`, `textgen`, `speech`, and `importers`; the **eCommerce**
 edition (`lesstruct-ecommerce`) is the blog list plus the commerce stack —
 `catalog`, `cart`, `orders`, and `payments` — with `theme-storefront` in place
@@ -29,6 +29,7 @@ compiles against, see [The Kernel](kernel.md).
 | `users` | — | User management, profiles, profile pictures, account deletion | — |
 | `auth` | `users` | Login (password + emailed code), registration, verification, password reset, first-login setup | — |
 | `comments` | `users` | Comment system end to end (agent, public, moderation) | Comments |
+| `reactions` | `users` | Claps and Read Later gestures (public + browser) | Read later |
 | `adminpanel` | `auth` | The admin SPA (embedded build) + the frozen extensions manifest API | — |
 | `posttypes-basic` | — | Post-type registry, `/roles`, `/user_fields` | — |
 | `media` | — | Media library, WebP pipeline, thumbnails, dedup | Media |
@@ -52,10 +53,12 @@ compiles against, see [The Kernel](kernel.md).
 
 `[modules] disabled = ["<name>"]` drops the module **and everything that
 transitively requires it** (so `users` cascades away `auth`, `comments`,
-and `adminpanel`). Two special cases worth knowing:
+`reactions`, and `adminpanel`). Two special cases worth knowing:
 
 - `comments` disables exactly like the legacy `[comments] enabled = false`
   toggle — routes unmount everywhere.
+- `reactions` disables exactly like `[reactions] enabled = false` — routes
+  unmount everywhere (browser + public).
 - `site-ssr` is **stricter** than headless mode: no engine means no SSG
   export either. `[headless]` only suppresses public-surface mounting.
 
@@ -91,6 +94,24 @@ The comment system across all three realms: agent posting under content,
 public per-item lists, and browser moderation (pending queue,
 my-comments). Commentator-role gating flows through the same registry.
 Requires `users`.
+
+### reactions
+
+Reader gestures on every post: Clap (repeatable applause, capped per reader
+per post, with a public count) and Read Later (a private, one-per-post mark
+feeding a personal reading list). Requires `users`.
+
+- Realms: public counts (`GET /api/v1/public/content_items/{slug}/reactions`,
+  no viewer) plus browser counts, claps, and read-later marks (JWT+CSRF).
+- Self-claps are rejected (403 `SELF_CLAP_NOT_ALLOWED`); authors may mark
+  their own posts Read Later, and unmarking skips the post-type gate so a
+  mark can always be removed.
+- Config block `[reactions]` (`enabled`, `clap`, `read_later`, `max_claps`
+  default 20, `show_counts`, `post_types` default every type except "page";
+  absent block means fully enabled). Gesture off or post type not allowed
+  answers 403 `REACTIONS_DISABLED`; `enabled = false` or `[modules]
+  disabled = ["reactions"]` unmounts the routes (404) and hides the admin
+  Read later surface.
 
 ### adminpanel
 
@@ -136,15 +157,17 @@ Leaf.
 
 ### theme-default
 
-Ships the default blog theme — embedded layouts, base/component stylesheets,
-and root files — consumed by the site-ssr engine. Leaf.
+Ships the default blog theme — embedded layouts, base/component stylesheets
+(including `reactions.js`, loaded by content posts when reactions are
+enabled), and root files — consumed by the site-ssr engine. Leaf.
 
 ### theme-storefront
 
 Ships the official storefront theme (eCommerce edition): embedded layouts,
 brand styles, static assets (including `storefront.js`, which hydrates
 catalog prices, the cart, checkout, and order tracking from the public JSON
-APIs, and `comments.js`, loaded by content posts when comments are enabled),
+APIs, `comments.js`, loaded by content posts when comments are enabled, and
+`reactions.js`, loaded when reactions are enabled),
 one extra template func (`lines`, for newline-separated custom fields), and
 the three standalone commerce pages — `/cart`, `/checkout`, and
 `/orders/track` — declared through `ThemePageProvider`. The commerce edition

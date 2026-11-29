@@ -10,9 +10,21 @@ vi.mock('@/composables/useAuth', async (importOriginal) => {
   }
 })
 
+const reactionsState: {
+  value: {
+    enabled: boolean
+    clap: boolean
+    readLater: boolean
+    maxClaps: number
+    showCounts: boolean
+  } | null
+} = {
+  value: { enabled: true, clap: true, readLater: true, maxClaps: 20, showCounts: true },
+}
 vi.mock('@/composables/useConfig', () => ({
   useConfig: () => ({
     commentsEnabled: { value: true },
+    reactions: reactionsState,
     fetchConfig: vi.fn().mockResolvedValue(undefined),
   }),
 }))

@@ -36,7 +36,7 @@ GOTOOLCHAIN_VERSION := go1.27.4
 # SUBMODULES lists every nested Go module covered by the test/lint gates
 # alongside the root module. Add each new modules/<name> here on creation.
 # `make release` derives the per-release tag list from it as well.
-SUBMODULES := kernel modules/posttypes-basic modules/cart modules/catalog modules/orders modules/payments modules/media modules/comments modules/seo modules/theme-default modules/theme-storefront modules/site-ssr modules/textgen modules/themegen modules/plugingen modules/modgen modules/speech modules/importers modules/adminpanel modules/users modules/auth modules/privacy
+SUBMODULES := kernel modules/posttypes-basic modules/cart modules/catalog modules/orders modules/payments modules/media modules/comments modules/reactions modules/seo modules/theme-default modules/theme-storefront modules/site-ssr modules/textgen modules/themegen modules/plugingen modules/modgen modules/speech modules/importers modules/adminpanel modules/users modules/auth modules/privacy
 
 # WORKTREE_SYNC lists the untracked agent/tooling state that a fresh linked
 # worktree misses (`git worktree add` checks out tracked files only; these
@@ -161,6 +161,7 @@ release:
 		-require=github.com/aristorinjuang/lesstruct/modules/cart@$(VERSION) \
 		-require=github.com/aristorinjuang/lesstruct/modules/catalog@$(VERSION) \
 		-require=github.com/aristorinjuang/lesstruct/modules/comments@$(VERSION) \
+		-require=github.com/aristorinjuang/lesstruct/modules/reactions@$(VERSION) \
 		-require=github.com/aristorinjuang/lesstruct/modules/importers@$(VERSION) \
 		-require=github.com/aristorinjuang/lesstruct/modules/media@$(VERSION) \
 		-require=github.com/aristorinjuang/lesstruct/modules/orders@$(VERSION) \
@@ -183,6 +184,7 @@ release:
 	edge cart kernel; \
 	edge catalog kernel; \
 	edge comments kernel; \
+	edge reactions kernel; \
 	edge importers kernel modules/media modules/posttypes-basic modules/seo; \
 	edge media kernel; \
 	edge orders kernel; \
@@ -288,6 +290,8 @@ css:
 js:
 	go install github.com/tdewolff/minify/v2/cmd/minify@latest
 	minify -o modules/theme-storefront/static/storefront.js modules/theme-storefront/static/storefront.src.js
+	minify -o modules/theme-default/static/reactions.js modules/theme-default/static/reactions.src.js
+	minify -o modules/theme-storefront/static/reactions.js modules/theme-storefront/static/reactions.src.js
 
 test-cli:
 	go test -tags integration -race -v ./cmd/lesstruct-cli/...

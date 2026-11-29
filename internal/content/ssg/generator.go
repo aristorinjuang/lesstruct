@@ -734,6 +734,7 @@ func (g *Generator) writeFeed(ctx context.Context, publicDir string) error {
 }
 
 func (g *Generator) Generate(ctx context.Context, w io.Writer) error {
+	ctx = sitessr.WithStaticExport(ctx)
 	tmpDir, err := os.MkdirTemp("", "lesstruct-ssg-*")
 	if err != nil {
 		return fmt.Errorf("create temp dir: %w", err)

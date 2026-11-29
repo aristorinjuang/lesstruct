@@ -153,6 +153,8 @@ func TestModule_ThemeFiles(t *testing.T) {
 		"static/OFL.txt",
 		"static/storefront.js",
 		"static/storefront.src.js",
+		"static/reactions.js",
+		"static/reactions.src.js",
 		"static/nav-auth.js",
 		"static/comments.js",
 		"static/favicon.svg",
@@ -224,6 +226,48 @@ func TestModule_StorefrontMinified(t *testing.T) {
 		{
 			name:   "gallery swap forces picture re-selection",
 			needle: "insertBefore",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Contains(t, string(min), tt.needle)
+		})
+	}
+}
+
+func TestModule_ReactionsMinified(t *testing.T) {
+	files := testutil.NewModule().ThemeFiles()
+
+	src, err := fs.ReadFile(files, "static/reactions.src.js")
+	require.NoError(t, err)
+
+	min, err := fs.ReadFile(files, "static/reactions.js")
+	require.NoError(t, err)
+
+	require.NotEmpty(t, bytes.TrimSpace(min), "reactions.js must not ship empty (regenerate with make js)")
+	assert.Less(t, len(min), len(src), "reactions.js must be the minified build of reactions.src.js (regenerate with make js)")
+	assert.NotContains(t, string(min), "Readable source of truth", "reactions.js must not be a copy of the readable source")
+
+	tests := []struct {
+		name   string
+		needle string
+	}{
+		{
+			name:   "data attribute hooks survive minification",
+			needle: "data-reaction=",
+		},
+		{
+			name:   "clap endpoint survives minification",
+			needle: "/claps",
+		},
+		{
+			name:   "read later endpoint survives minification",
+			needle: "/read-later",
+		},
+		{
+			name:   "keepalive flush survives minification",
+			needle: "keepalive",
 		},
 	}
 

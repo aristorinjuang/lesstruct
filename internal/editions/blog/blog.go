@@ -8,6 +8,7 @@ package blog
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"html/template"
 	"log"
 	"net/http"
@@ -41,6 +42,9 @@ import (
 	plugingendomain "github.com/aristorinjuang/lesstruct/modules/plugingen/domain"
 	plugingeninfra "github.com/aristorinjuang/lesstruct/modules/plugingen/infrastructure"
 	plugingenstore "github.com/aristorinjuang/lesstruct/modules/plugingen/store"
+	"github.com/aristorinjuang/lesstruct/modules/reactions"
+	reactiondomain "github.com/aristorinjuang/lesstruct/modules/reactions/domain"
+	reactionstore "github.com/aristorinjuang/lesstruct/modules/reactions/store"
 	"github.com/aristorinjuang/lesstruct/modules/seo"
 	sitessr "github.com/aristorinjuang/lesstruct/modules/site-ssr"
 	speechmodule "github.com/aristorinjuang/lesstruct/modules/speech"
@@ -114,20 +118,58 @@ func resolveBodyImageVariants(m *mediadomain.Media) []tiptap.ImageVariant {
 	return result
 }
 
+// reactionsConfigExtra projects the [reactions] block onto the public
+// /api/v1/config payload the admin SPA reads.
+func reactionsConfigExtra(cfg config.ReactionsConfig) map[string]any {
+	return map[string]any{
+		"enabled":    cfg.IsEnabled(),
+		"clap":       cfg.IsClapEnabled(),
+		"readLater":  cfg.IsReadLaterEnabled(),
+		"maxClaps":   cfg.EffectiveMaxClaps(),
+		"showCounts": cfg.IsShowCountsEnabled(),
+	}
+}
+
+// reactionsConfigBlocks builds the config-extras closure for the reactions
+// block. The closure consults the registry at call time (after the [modules]
+// cascade): when the reactions module is absent it reports the block as
+// disabled so the admin SPA hides the surface and the routes stay unmounted.
+func reactionsConfigBlocks(registry *kernel.Registry, cfg config.ReactionsConfig) func() map[string]any {
+	return func() map[string]any {
+		if registry == nil {
+			return map[string]any{"reactions": reactionsConfigExtra(cfg)}
+		}
+		if _, ok := registry.Get(reactions.Name); !ok {
+			return map[string]any{
+				"reactions": map[string]any{
+					"enabled":    false,
+					"clap":       false,
+					"readLater":  false,
+					"maxClaps":   cfg.EffectiveMaxClaps(),
+					"showCounts": cfg.IsShowCountsEnabled(),
+				},
+			}
+		}
+		return map[string]any{"reactions": reactionsConfigExtra(cfg)}
+	}
+}
+
 // state carries the edition-built services and modules between the Wire and
 // Mount hooks. Everything here is blog-specific — none of it exists in the
 // leaner editions' binaries.
 type state struct {
 	commentService *commentdomain.Service
 
-	commentsModule  *comments.Module
-	seoModule       *seo.Module
-	textgenModule   *textgenmodule.Module
-	themegenModule  *themenmodule.Module
-	plugingenModule *plugingenmodule.Module
-	modgenModule    *modgenmodule.Module
-	speechModule    *speechmodule.Module
-	importersModule *importers.Module
+	commentsModule   *comments.Module
+	reactionsService *reactiondomain.Service
+	reactionsConfig  config.ReactionsConfig
+	seoModule        *seo.Module
+	textgenModule    *textgenmodule.Module
+	themegenModule   *themenmodule.Module
+	plugingenModule  *plugingenmodule.Module
+	modgenModule     *modgenmodule.Module
+	speechModule     *speechmodule.Module
+	importersModule  *importers.Module
 
 	theme *sitessr.Theme
 
@@ -187,6 +229,10 @@ func (s *state) wire(core *app.Core) error {
 	core.Candidates = append(core.Candidates, s.commentsModule)
 	hs.CommentBrowser = s.commentsModule.BrowserHandler()
 	hs.CommentAgent = s.commentsModule.AgentHandler()
+
+	if err := s.wireReactions(core); err != nil {
+		return err
+	}
 
 	s.seoModule = seo.New(
 		seo.WithPages(NewSEOPublishedPages(core.ContentService)),
@@ -527,6 +573,55 @@ func (s *state) wire(core *app.Core) error {
 	return nil
 }
 
+// wireReactions builds the reactions module on top of the platform services:
+// store, service over the content seams, and module registration. An unknown
+// post_types slug fails startup. Enabled=false skips registration, leaving
+// the reaction routes unmounted (they answer 404); the config block reports
+// the module as disabled. It sets hs.ConfigExtras to the reactions block
+// (the commerce edition chains it).
+func (s *state) wireReactions(core *app.Core) error {
+	cfg, err := config.LoadReactions(core.Cfg)
+	if err != nil {
+		return err
+	}
+	s.reactionsConfig = cfg
+	if len(cfg.PostTypes) > 0 {
+		for _, slug := range cfg.PostTypes {
+			if !slices.Contains(core.PostTypeSlugs, slug) {
+				return fmt.Errorf("invalid [reactions] post_types %q: unknown post type", slug)
+			}
+		}
+	}
+	store := reactionstore.New(core.DB, core.Dialect)
+	service := reactiondomain.NewService(
+		store,
+		reactiondomain.WithContentLookup(NewReactionsContentLookup(core.ContentService)),
+		reactiondomain.WithContentProjector(NewReactionsContentProjector(core.ContentService)),
+		reactiondomain.WithConfig(reactiondomain.Config{
+			Enabled:          cfg.IsEnabled(),
+			ClapEnabled:      cfg.IsClapEnabled(),
+			ReadLaterEnabled: cfg.IsReadLaterEnabled(),
+			MaxClaps:         cfg.EffectiveMaxClaps(),
+			ShowCounts:       cfg.IsShowCountsEnabled(),
+			PostTypes:        cfg.PostTypes,
+		}),
+	)
+	s.reactionsService = service
+	hs := core.Handlers()
+	previous := hs.ConfigExtras
+	blocks := reactionsConfigBlocks(core.Registry, cfg)
+	hs.ConfigExtras = app.ChainConfigExtras(previous, blocks)
+	if !cfg.IsEnabled() {
+		return nil
+	}
+	module := reactions.New(
+		reactions.WithService(service),
+		reactions.WithContentResolver(NewReactionsContentResolver(core.ContentService)),
+	)
+	core.Candidates = append(core.Candidates, module)
+	return nil
+}
+
 // mount builds the SSR surface after InitAll: templates, renderer, the
 // content-page handler, static files, alias redirects, and the static-site
 // generator. It needs the post-cascade comments flag, the public-field
@@ -640,6 +735,7 @@ func (s *state) mount(core *app.Core) error {
 	// (platform-set) so embeds the CSP allows to be framed are also allowed
 	// through the HTML sanitizer on every path.
 	contentPageHandler = contentPageHandler.WithIFrameHosts(core.IFrameHosts...)
+	s.attachReactions(core, contentPageHandler.Assembler())
 
 	// Live preview (v1.5): builds a full handler stack for an installed
 	// theme on demand. The preview cache calls it on a miss; failures fall
@@ -675,6 +771,7 @@ func (s *state) mount(core *app.Core) error {
 			CookieNotice:        core.LegalNotice,
 		})
 		previewHandler = previewHandler.WithIFrameHosts(core.IFrameHosts...)
+		s.attachReactions(core, previewHandler.Assembler())
 		return previewHandler, sitessr.StaticFiles(theme), nil
 	}
 
@@ -712,6 +809,27 @@ func (s *state) mount(core *app.Core) error {
 	hs.SSG = &ssgHandler{generator: ssgGenerator, logger: core.Logger}
 
 	return nil
+}
+
+// attachReactions attaches the reaction bar to the assembler when the module
+// survived the [modules] cascade. It is a no-op when the service is nil or
+// the registry dropped the module.
+func (s *state) attachReactions(core *app.Core, assembler *sitessr.DataAssembler) {
+	if s.reactionsService == nil {
+		return
+	}
+	if _, ok := core.Registry.Get(reactions.Name); !ok {
+		return
+	}
+	cfg := s.reactionsConfig
+	assembler.WithReactions(&reactionsSSRReader{service: s.reactionsService}, sitessr.ReactionsOptions{
+		Enabled:          cfg.IsEnabled(),
+		ClapEnabled:      cfg.IsClapEnabled(),
+		ReadLaterEnabled: cfg.IsReadLaterEnabled(),
+		MaxClaps:         cfg.EffectiveMaxClaps(),
+		ShowCounts:       cfg.IsShowCountsEnabled(),
+		PostTypes:        cfg.PostTypes,
+	})
 }
 
 // Edition returns the blog edition with the embedded default theme.

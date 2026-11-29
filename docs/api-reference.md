@@ -643,6 +643,37 @@ curl -X PUT -H "Authorization: Bearer lesstruct_a1b2c3d4e5f6_<secret>" \
 | `403` | `FORBIDDEN` | Caller is not an Admin. |
 | `404` | `NOT_FOUND` | Comment does not exist or is bound to different content. |
 
+## Reactions
+
+Claps and Read Later gestures on a content item. Public counts need no auth; viewer state and mutations need a signed-in reader (browser JWT+CSRF). Readers cannot clap their own posts (403 `SELF_CLAP_NOT_ALLOWED`). Each clap request adds 1–10 claps (`count` defaults to 1); `maxClaps` is the per-reader cap per post (default 20).
+
+| Method and path | Realm | Purpose |
+|---|---|---|
+| `GET /api/v1/public/content_items/{slug}/reactions` | public | clap counts only (no `viewer`) |
+| `GET /api/v1/content_items/{slug}/reactions` | browser | counts + `viewer` |
+| `POST /api/v1/content_items/{slug}/claps` `{count}` | browser | add 1-10 claps, returns the summary |
+| `PUT /api/v1/content_items/{slug}/read-later` | browser | mark, returns the summary |
+| `DELETE /api/v1/content_items/{slug}/read-later` | browser | unmark (idempotent), returns the summary |
+| `GET /api/v1/my-read-later?limit&cursor` | browser | the reading list, newest first |
+
+Summary shape (`viewer` only on authenticated endpoints; absent on the public route):
+
+```json
+{ "claps": 128, "clappers": 31, "maxClaps": 20,
+  "viewer": { "claps": 3, "readLater": true } }
+```
+
+Reading-list items are newest first (`markedAt` ISO 8601, keyset cursor `nextCursor` with `hasMore`):
+
+```json
+{ "data": [{ "contentId": 5, "slug": "hello", "title": "Hello",
+  "excerpt": "…", "imageUrl": "", "language": "en", "postType": "post",
+  "markedAt": "2026-05-01T12:00:00Z" }],
+  "meta": { "pagination": { "nextCursor": "…", "hasMore": true } } }
+```
+
+Error codes: `UNAUTHORIZED` 401, `CONTENT_NOT_FOUND` 404 (unknown slug, including malformed slugs), `VALIDATION_ERROR` 400, `REACTIONS_DISABLED` 403 (gesture off or post type not allowed), `SELF_CLAP_NOT_ALLOWED` 403. With `[reactions] enabled = false` or the module disabled via `[modules]`, the reaction routes are unmounted and answer 404.
+
 ## Errors
 
 Errors use the envelope's `error` object: `{"error":{"code":"…","message":"…"}}`. (A `details` field is reserved on the object but is not currently populated by the `/api/v1` handlers.)
@@ -1158,7 +1189,7 @@ Returns the users who have published at least one content item, with **only safe
 
 An empty result returns `"data": []`. On a server failure the endpoint returns `500` with `{"error":{"code":"internal_error","message":"Failed to list published authors"}}`.
 
-**Related public endpoints** (same envelope, same rate-limit bucket): `GET /api/v1/public/content_items`, `GET /api/v1/public/content_items/{slug}`, `GET /api/v1/public/authors/{username}`, `GET /api/v1/public/authors/{username}/content_items`, `GET /api/v1/public/content_items/{slug}/comments`, `GET /api/v1/public/post_types`, `GET /api/v1/public/search`, `GET /api/v1/public/archive`.
+**Related public endpoints** (same envelope, same rate-limit bucket): `GET /api/v1/public/content_items`, `GET /api/v1/public/content_items/{slug}`, `GET /api/v1/public/content_items/{slug}/reactions`, `GET /api/v1/public/authors/{username}`, `GET /api/v1/public/authors/{username}/content_items`, `GET /api/v1/public/content_items/{slug}/comments`, `GET /api/v1/public/post_types`, `GET /api/v1/public/search`, `GET /api/v1/public/archive`.
 
 ---
 

@@ -27,6 +27,9 @@
 | Tag | A free-form label used for related-content reads and public filtering. | `Content.Tags` |
 | Featured image | The explicitly chosen cover image (http(s) or root-relative URL); falls back to body extraction. | `Content.FeaturedImage` |
 | Comment | A visitor response on a content item, gated by `allowComments` and the comment system toggle. | `comments.Comment` |
+| Reaction | A reader’s record on one content item: how many times they clapped and whether they marked it Read Later. One per reader per item. | `reactions.Reaction` |
+| Clap | Repeatable applause by a signed-in reader, capped per reader per item, with a public count. | `Summary.Claps` |
+| Read Later | A reader’s private mark to read or re-read a content item later. One per reader per item, never counted publicly. | `Reaction.ReadLaterAt` |
 | Plain text | The extracted, whitespace-collapsed body text used for SEO descriptions. | `seo.ExtractPlainText` |
 | SEO metadata | Derived title/description/OG/canonical data produced at publish time or on demand. | `seo.GeneratedMetadata` |
 | Import job | An asynchronous WordPress/Hugo migration with warnings and a terminal status. | importer job store |

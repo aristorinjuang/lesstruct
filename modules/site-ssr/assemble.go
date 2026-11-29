@@ -3,11 +3,10 @@ package sitessr
 import (
 	"context"
 	"fmt"
+	"html/template"
 	"log"
 	"net/url"
 	"strings"
-
-	"html/template"
 
 	"github.com/aristorinjuang/lesstruct/kernel/customfield"
 	"github.com/aristorinjuang/lesstruct/kernel/i18n"
@@ -152,6 +151,9 @@ type DataAssembler struct {
 	checkoutConsent     bool
 	registrationConsent bool
 	cookieNotice        legal.NoticeCopy
+	reactionsReader     ReactionsReader
+	reactionsOptions    ReactionsOptions
+	reactionsSet        bool
 }
 
 func (a *DataAssembler) absoluteImageURL(imageURL string) string {
@@ -558,6 +560,70 @@ func (a *DataAssembler) siteLanguageLinks(currentPath string, query url.Values) 
 	return links
 }
 
+func (a *DataAssembler) preferredLang() string {
+	return primaryLanguage(a.languages)
+}
+
+func (a *DataAssembler) buildReactionData(ctx context.Context, content ContentRef) ReactionData {
+	if IsStaticExport(ctx) {
+		return ReactionData{}
+	}
+	if !a.reactionsSet || a.reactionsReader == nil {
+		return ReactionData{}
+	}
+	opts := a.reactionsOptions
+	if !opts.IsAllowed(content.PostType) {
+		return ReactionData{}
+	}
+	if !opts.ClapEnabled && !opts.ReadLaterEnabled {
+		return ReactionData{}
+	}
+	data := ReactionData{
+		Enabled:    true,
+		Clap:       opts.ClapEnabled,
+		ReadLater:  opts.ReadLaterEnabled,
+		ShowCounts: opts.ShowCounts,
+		MaxClaps:   opts.MaxClaps,
+	}
+	summary, err := a.reactionsReader.GetReactionSummary(ctx, content.ID)
+	if err != nil {
+		log.Printf("failed to get reactions for content %d: %v", content.ID, err)
+		return data
+	}
+	if opts.ShowCounts {
+		data.Claps = summary.Claps
+		data.Clappers = summary.Clappers
+	}
+	if summary.MaxClaps > 0 {
+		data.MaxClaps = summary.MaxClaps
+	}
+	return data
+}
+
+func (a *DataAssembler) uiFormat(lang, key, fallback string) string {
+	if a.uiCatalog == nil {
+		return fallback
+	}
+	if formatted := a.uiCatalog.T(lang, key); formatted != "" && formatted != key {
+		return formatted
+	}
+	return fallback
+}
+
+func (a *DataAssembler) localizedPostTypeName(pt posttype.PostType, lang string) string {
+	if lang == "id" && strings.TrimSpace(pt.NameID) != "" {
+		return pt.NameID
+	}
+	return pt.Name
+}
+
+func (a *DataAssembler) localizedPostTypeDescription(pt posttype.PostType, lang string) string {
+	if lang == "id" && strings.TrimSpace(pt.DescriptionID) != "" {
+		return pt.DescriptionID
+	}
+	return pt.Description
+}
+
 func (a *DataAssembler) ContentService() ContentReader {
 	return a.contentService
 }
@@ -603,32 +669,15 @@ func (a *DataAssembler) WithUICatalog(catalog *i18n.Catalog) *DataAssembler {
 	return a
 }
 
-func (a *DataAssembler) preferredLang() string {
-	return primaryLanguage(a.languages)
-}
-
-func (a *DataAssembler) uiFormat(lang, key, fallback string) string {
-	if a.uiCatalog == nil {
-		return fallback
-	}
-	if formatted := a.uiCatalog.T(lang, key); formatted != "" && formatted != key {
-		return formatted
-	}
-	return fallback
-}
-
-func (a *DataAssembler) localizedPostTypeName(pt posttype.PostType, lang string) string {
-	if lang == "id" && strings.TrimSpace(pt.NameID) != "" {
-		return pt.NameID
-	}
-	return pt.Name
-}
-
-func (a *DataAssembler) localizedPostTypeDescription(pt posttype.PostType, lang string) string {
-	if lang == "id" && strings.TrimSpace(pt.DescriptionID) != "" {
-		return pt.DescriptionID
-	}
-	return pt.Description
+// WithReactions attaches the optional reaction-counts reader and its
+// switches. A nil reader disables the bar. The bar renders only when the
+// options allow the content's post type and the render is not a static
+// export.
+func (a *DataAssembler) WithReactions(reader ReactionsReader, opts ReactionsOptions) *DataAssembler {
+	a.reactionsReader = reader
+	a.reactionsOptions = opts
+	a.reactionsSet = true
+	return a
 }
 
 func (a *DataAssembler) BuildContentData(ctx context.Context, slug string) (ContentData, error) {
@@ -752,6 +801,8 @@ func (a *DataAssembler) BuildContentData(ctx context.Context, slug string) (Cont
 
 	languageLinks := a.buildLanguageLinks(ctx, content, lang)
 
+	reactionData := a.buildReactionData(ctx, content)
+
 	return ContentData{
 		LayoutData: LayoutData{
 			Title:           content.Title,
@@ -783,6 +834,7 @@ func (a *DataAssembler) BuildContentData(ctx context.Context, slug string) (Cont
 		Comments:              commentItems,
 		PostType:              content.PostType,
 		PostScripts:           postScripts,
+		Reactions:             reactionData,
 	}, nil
 }
 

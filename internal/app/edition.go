@@ -3,6 +3,7 @@ package app
 import (
 	"database/sql"
 	"io/fs"
+	"maps"
 	"net/http"
 
 	"github.com/aristorinjuang/lesstruct/internal/api/handlers"
@@ -181,4 +182,24 @@ type Core struct {
 // they carry; the rest stay nil and their routes unmount.
 func (c *Core) Handlers() *HandlerSet {
 	return c.handlers
+}
+
+// ChainConfigExtras chains a previous ConfigExtras closure with an edition's
+// own blocks: the merged closure reports every key, with the edition blocks
+// winning on collision. Either source may be nil. It is the single merge
+// implementation both editions share.
+func ChainConfigExtras(
+	previous func() map[string]any,
+	blocks func() map[string]any,
+) func() map[string]any {
+	return func() map[string]any {
+		merged := map[string]any{}
+		if previous != nil {
+			maps.Copy(merged, previous())
+		}
+		if blocks != nil {
+			maps.Copy(merged, blocks())
+		}
+		return merged
+	}
 }

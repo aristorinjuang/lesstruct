@@ -11,6 +11,32 @@ vi.mock('@/composables/useAuth', () => ({
   })),
 }))
 
+const reactionsState = ref<{ enabled: boolean; clap: boolean; readLater: boolean; maxClaps: number; showCounts: boolean } | null>({
+  enabled: true,
+  clap: true,
+  readLater: true,
+  maxClaps: 20,
+  showCounts: true,
+})
+vi.mock('@/composables/useConfig', () => ({
+  useConfig: () => ({
+    languages: ref(['en']),
+    commentsEnabled: ref(true),
+    headless: ref(false),
+    catalog: ref(null),
+    orders: ref(null),
+    payments: ref(null),
+    reactions: reactionsState,
+    themeGeneration: ref(true),
+    pluginGeneration: ref(true),
+    moduleGeneration: ref(true),
+    moduleApply: ref(false),
+    isLoaded: ref(true),
+    fetchConfig: vi.fn().mockResolvedValue(undefined),
+    primaryLanguage: ref('en'),
+  }),
+}))
+
 import BottomNav from '@/components/organisms/BottomNav.vue'
 
 describe('BottomNav', () => {
@@ -45,12 +71,12 @@ describe('BottomNav', () => {
   }
 
   describe('rendering', () => {
-    it('should render bottom navigation with 14 items', async () => {
+    it('should render bottom navigation with 15 items', async () => {
       const wrapper = mountBottomNav()
       await wrapper.vm.$nextTick()
 
       const navItems = wrapper.findAll('.bottom-nav__item')
-      expect(navItems).toHaveLength(14)
+      expect(navItems).toHaveLength(15)
     })
 
     it('should have correct navigation items', async () => {
@@ -79,7 +105,7 @@ describe('BottomNav', () => {
       await wrapper.vm.$nextTick()
 
       const icons = wrapper.findAll('.bottom-nav__icon')
-      expect(icons).toHaveLength(14)
+      expect(icons).toHaveLength(15)
     })
   })
 

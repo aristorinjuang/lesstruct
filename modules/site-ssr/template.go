@@ -583,6 +583,7 @@ type ContentData struct {
 	Comments             []CommentItem
 	PostType             string
 	PostScripts          template.HTML
+	Reactions            ReactionData
 }
 
 type AuthorData struct {

@@ -52,6 +52,10 @@ func setupUserDeletionTestDB(t *testing.T) *sql.DB {
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			user_id INTEGER NOT NULL
 		);
+		CREATE TABLE reactions (
+			content_id INTEGER NOT NULL,
+			user_id INTEGER NOT NULL
+		);
 	`)
 	require.NoError(t, err)
 
@@ -60,6 +64,7 @@ func setupUserDeletionTestDB(t *testing.T) *sql.DB {
 	_, err = db.Exec(`
 		INSERT INTO content_items (id, user_id) VALUES (10, 1), (11, 1);
 		INSERT INTO content_aliases (content_id, alias) VALUES (10, 'old-a.html'), (11, 'old-b.html');
+		INSERT INTO reactions (content_id, user_id) VALUES (10, 1), (20, 2);
 	`)
 	require.NoError(t, err)
 
@@ -101,4 +106,43 @@ func TestUserDeletionRepository_DeleteAllUserDataKeepsOthersAliases(t *testing.T
 	var remainingAlias string
 	require.NoError(t, db.QueryRow(`SELECT alias FROM content_aliases`).Scan(&remainingAlias))
 	assert.Equal(t, "other.html", remainingAlias)
+}
+
+func TestUserDeletionRepository_DeleteAllUserDataDeletesReactions(t *testing.T) {
+	db := setupUserDeletionTestDB(t)
+	defer func() { _ = db.Close() }()
+
+	repo := repository.NewUserDeletionRepository(db)
+	require.NoError(t, repo.DeleteAllUserData(context.Background(), 1))
+
+	var deletedCount int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM reactions WHERE user_id = 1`).Scan(&deletedCount))
+	assert.Zero(t, deletedCount)
+}
+
+func TestUserDeletionRepository_DeleteAllUserDataSucceedsWithoutReactionsTable(t *testing.T) {
+	db := setupUserDeletionTestDB(t)
+	defer func() { _ = db.Close() }()
+
+	_, err := db.Exec(`DROP TABLE reactions`)
+	require.NoError(t, err)
+
+	repo := repository.NewUserDeletionRepository(db)
+	require.NoError(t, repo.DeleteAllUserData(context.Background(), 1))
+
+	var contentCount int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM content_items`).Scan(&contentCount))
+	assert.Zero(t, contentCount)
+}
+
+func TestUserDeletionRepository_DeleteAllUserDataKeepsOtherUsersReactions(t *testing.T) {
+	db := setupUserDeletionTestDB(t)
+	defer func() { _ = db.Close() }()
+
+	repo := repository.NewUserDeletionRepository(db)
+	require.NoError(t, repo.DeleteAllUserData(context.Background(), 1))
+
+	var remainingCount int
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM reactions WHERE user_id = 2`).Scan(&remainingCount))
+	assert.Equal(t, 1, remainingCount)
 }

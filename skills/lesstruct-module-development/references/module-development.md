@@ -74,7 +74,7 @@ typed accessors (`UserManagementHandler()`, …) expose them for explicit
 mounting. `Requires()` declares hard dependencies — it is not documentation:
 the registry topologically sorts on it, and the operator-facing
 `[modules] disabled` cascade drops transitive dependents from it
-(`auth` requires `users`; `comments` requires `users`; `adminpanel`
+(`auth` requires `users`; `comments` requires `users`; `reactions` requires `users`; `adminpanel`
 requires `auth`). Design `Requires()` as the disable cascade you want
 operators to get. `Init` validates presence; real wiring happens in `New`.
 
@@ -88,7 +88,7 @@ test/lint gates cover them alongside the root module.
 | `kernel.Module` / `kernel.Kernel` / `Registry` + `InitAll` | Always — the lifecycle every module implements. |
 | `Capabilities[T]` | Discovering sibling modules instead of a service locator (theme providers, migrators, route providers, extension manifests). |
 | `Principal` + `PrincipalFromContext` / `ContextWithPrincipal` | Reading the acting identity in handlers and services. Parse the decimal ID with the `principalID` pattern (fail closed on `kernel.ErrInvalidPrincipalID`); never invent a second identity shape. |
-| `RouteProvider` / `PublicRouteProvider` | Mounting routes inside the existing protected/public groups. If your surface spans realms, body-limit groups, or per-route flags a single call cannot express, use a structural surface interface in `internal/api/routes` instead (the documented media/comments/auth/users deviation). |
+| `RouteProvider` / `PublicRouteProvider` | Mounting routes inside the existing protected/public groups (the `reactions` pattern self-mounts both). If your surface spans realms, body-limit groups, or per-route flags a single call cannot express, use a structural surface interface in `internal/api/routes` instead (the documented media/comments/auth/users deviation). |
 | `ContentTypeProvider`, `RoleProvider`, `ThemeProvider`, `ThemePageProvider`, `AdminExtensionProvider`, `Migrator` | Contributing post types, capabilities, themes, theme-declared standalone pages, admin UI, or versioned migrations. |
 | `Logger` (nil degrades to discard) | All module logging. |
 | `Prune` | Never call directly — the composition root owns the disabled list. Know that it reads your `Requires()`. |

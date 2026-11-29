@@ -4,14 +4,23 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	userdomain "github.com/aristorinjuang/lesstruct/modules/users/domain"
 )
 
+func isMissingTable(err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(err.Error(), "Error 1146") || strings.Contains(err.Error(), "doesn't exist")
+}
+
 type UserContentItem = userdomain.UserContentItem
 type UserCommentItem = userdomain.UserCommentItem
 type UserMediaItem = userdomain.UserMediaItem
+type UserReactionItem = userdomain.UserReactionItem
 type UserDataExport = userdomain.UserDataExport
 
 // UserDataExportRepository handles user data export operations
@@ -131,6 +140,62 @@ func (r *UserDataExportRepository) GetUserMedia(ctx context.Context, userID int)
 	return mediaItems, nil
 }
 
+// GetUserReactions retrieves all reaction rows owned by a user. A missing
+// reactions table (Core edition without the module) yields an empty list.
+func (r *UserDataExportRepository) GetUserReactions(
+	ctx context.Context,
+	userID int,
+) ([]*UserReactionItem, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT content_id, claps, read_later_at, created_at, updated_at
+		FROM reactions
+		WHERE user_id = ?
+		ORDER BY created_at DESC
+	`, userID)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return []*UserReactionItem{}, nil
+		}
+		if isMissingTable(err) {
+			return []*UserReactionItem{}, nil
+		}
+		return nil, fmt.Errorf("failed to get user reactions: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	items := make([]*UserReactionItem, 0)
+	for rows.Next() {
+		var contentID int
+		var claps int
+		var readLaterAt int64
+		var createdAt time.Time
+		var updatedAt time.Time
+		if err := rows.Scan(&contentID, &claps, &readLaterAt, &createdAt, &updatedAt); err != nil {
+			return nil, fmt.Errorf("failed to scan reaction item: %w", err)
+		}
+		item := &UserReactionItem{
+			ContentItemID: contentID,
+			Claps:         claps,
+			ReadLater:     readLaterAt > 0,
+			CreatedAt:     createdAt,
+			UpdatedAt:     updatedAt,
+		}
+		if readLaterAt > 0 {
+			item.ReadLaterAt = time.Unix(readLaterAt, 0).UTC()
+		}
+		items = append(
+			items,
+			item,
+		)
+	}
+	if err := rows.Err(); err != nil {
+		if isMissingTable(err) {
+			return []*UserReactionItem{}, nil
+		}
+		return nil, fmt.Errorf("failed iterating reaction rows: %w", err)
+	}
+	return items, nil
+}
+
 // GetUserDataForExport aggregates all user data for export
 func (r *UserDataExportRepository) GetUserDataForExport(ctx context.Context, userID int) (*UserDataExport, error) {
 	if ctx == nil {
@@ -185,12 +250,17 @@ func (r *UserDataExportRepository) GetUserDataForExport(ctx context.Context, use
 	if err != nil {
 		return nil, err
 	}
+	reactions, err := r.GetUserReactions(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
 	return &UserDataExport{
 		ExportDate: time.Now().UTC(),
 		User:       &usr,
 		Content:    content,
 		Comments:   comments,
 		Media:      media,
+		Reactions:  reactions,
 	}, nil
 }
 

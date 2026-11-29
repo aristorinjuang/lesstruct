@@ -3,15 +3,17 @@ import { createPinia, setActivePinia } from 'pinia'
 import { ref } from 'vue'
 
 // Mock useAuth composable BEFORE importing the store
+const roleRef = ref('Admin')
 vi.mock('@/composables/useAuth', () => ({
   useAuth: vi.fn(() => ({
-    role: ref('Admin'),
+    role: roleRef,
   })),
 }))
 
 // Mock useConfig so tests can control the comments flag, the commerce config
 // extras, and the /api/health generator flags without network calls.
 const ordersRef = ref<{ currency: string } | null>(null)
+const reactionsRef = ref<{ enabled: boolean; clap: boolean; readLater: boolean; maxClaps: number; showCounts: boolean } | null>(null)
 const paymentsRef = ref<{ methods: string[]; gateway: boolean } | null>(null)
 const themeGenerationRef = ref(true)
 const pluginGenerationRef = ref(true)
@@ -19,6 +21,7 @@ const moduleGenerationRef = ref(true)
 vi.mock('@/composables/useConfig', () => ({
   useConfig: vi.fn(() => ({
     commentsEnabled: ref(true),
+    reactions: reactionsRef,
     orders: ordersRef,
     payments: paymentsRef,
     themeGeneration: themeGenerationRef,
@@ -70,7 +73,15 @@ describe('NavigationStore', () => {
     roleStoreState.me = null
     roleStoreState.roles = []
     roleStoreState.capabilitiesLoaded = false
+    roleRef.value = 'Admin'
     ordersRef.value = null
+    reactionsRef.value = {
+      enabled: true,
+      clap: true,
+      readLater: true,
+      maxClaps: 20,
+      showCounts: true,
+    }
     paymentsRef.value = null
     themeGenerationRef.value = true
     pluginGenerationRef.value = true
@@ -149,10 +160,11 @@ describe('NavigationStore', () => {
     it('should have all required navigation items', () => {
       const store = useNavigationStore()
 
-      expect(store.navigationItems).toHaveLength(14)
+      expect(store.navigationItems).toHaveLength(15)
       expect(store.navigationItems).toEqual([
         { path: '/dashboard', label: 'Dashboard', icon: 'chart-bars', permission: 'admin' },
         { path: '/comment', label: 'Comments', icon: 'chat-bubble', permission: 'commentator' },
+        { path: '/read-later', label: 'Read later', icon: 'bookmark' },
         {
           path: '/content?type=post',
           label: 'Posts',
@@ -205,6 +217,7 @@ describe('NavigationStore', () => {
       expect(store.navigationItems).toEqual([
         { path: '/dashboard', label: 'Dashboard', icon: 'chart-bars', permission: 'admin' },
         { path: '/comment', label: 'Comments', icon: 'chat-bubble', permission: 'commentator' },
+        { path: '/read-later', label: 'Read later', icon: 'bookmark' },
         {
           path: '/content?type=page',
           label: 'Pages',
@@ -357,6 +370,49 @@ describe('NavigationStore', () => {
       const paths = store.navigationItems.map((item) => item.path)
       expect(paths).not.toContain('/plugin-generator')
       expect(paths).toContain('/plugins')
+    })
+
+    it.each(['Admin', 'Contributor', 'Commentator'])(
+      'should show the read later entry for %s when reactions are enabled',
+      (role) => {
+        roleRef.value = role
+        const store = useNavigationStore()
+
+        expect(store.navigationItems.map((item) => item.path)).toContain('/read-later')
+      },
+    )
+
+    it('should hide the read later entry when the reactions config is absent', () => {
+      reactionsRef.value = null
+      const store = useNavigationStore()
+
+      expect(store.navigationItems.map((item) => item.path)).not.toContain('/read-later')
+    })
+
+    it('should hide the read later entry when reactions are disabled', () => {
+      reactionsRef.value = {
+        enabled: false,
+        clap: false,
+        readLater: false,
+        maxClaps: 20,
+        showCounts: false,
+      }
+      const store = useNavigationStore()
+
+      expect(store.navigationItems.map((item) => item.path)).not.toContain('/read-later')
+    })
+
+    it('should hide the read later entry when read later is off', () => {
+      reactionsRef.value = {
+        enabled: true,
+        clap: true,
+        readLater: false,
+        maxClaps: 20,
+        showCounts: true,
+      }
+      const store = useNavigationStore()
+
+      expect(store.navigationItems.map((item) => item.path)).not.toContain('/read-later')
     })
 
     it('should hide the module generator entry when module generation is disabled', () => {

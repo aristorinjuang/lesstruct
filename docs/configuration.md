@@ -643,6 +643,27 @@ Effects of disabling comments:
 
 Absent block (or `enabled` omitted) → comments enabled (the default; fully backward compatible). The `comment` post type itself cannot be hidden via `hidden = true` — use this block instead.
 
+### `[reactions]`
+
+Optional. Reader gestures on every post — Clap (repeatable applause, capped per reader per post, with a public count) and Read Later (a private mark feeding a personal reading list).
+
+```toml
+[reactions]
+enabled = true
+clap = true
+read_later = true
+max_claps = 20
+show_counts = true
+post_types = ["post"]
+```
+
+- `enabled = false` disables both gestures (equivalent to `[modules] disabled = ["reactions"]`): the routes are unmounted (404) and the admin Read later surface hides.
+- `clap = false` disables claps; `read_later = false` disables Read Later and hides the Read later page.
+- `max_claps` caps claps per reader per post (default 20).
+- `show_counts = false` hides numbers (gestures only).
+- `post_types` limits gestures to the listed types; unset means every type except "page". Unknown slugs fail startup.
+- An absent block yields defaults: enabled, both gestures on, cap 20, counts shown, every type except "page".
+
 ### `[catalog]`
 
 Optional block read by the eCommerce edition's catalog module (the `lesstruct-ecommerce` binary; other editions ignore it). Names the registered post type that carries products, the display currency for public catalog payloads, the display-only currencies for the storefront toggle, and the low-stock notice recipient:
@@ -765,17 +786,17 @@ disabled = ["textgen"]
 
 Effects of disabling a module:
 
-- The module is skipped at startup along with every transitive `Requires()` dependent (cascade). `disabled = ["users"]` also drops `auth`, `comments`, and `adminpanel`; `disabled = ["auth"]` also drops `adminpanel`.
+- The module is skipped at startup along with every transitive `Requires()` dependent (cascade). `disabled = ["users"]` also drops `auth`, `comments`, `reactions`, and `adminpanel`; `disabled = ["auth"]` also drops `adminpanel`.
 - Each drop logs a warning naming the cause (`module "auth" disabled: requires disabled module "users"`); unknown names warn and are ignored so configs stay portable across deployments.
 - Dropped modules leave the lifecycle entirely: no `Init`, no migrations, no admin-manifest entries.
 - A kept module whose hard dependency is absent (not disabled) still fails startup fast — that path is unchanged.
 
 Scope limits (read before disabling anything but `comments`):
 
-- Disable is lifecycle-level, not HTTP-level. Only `comments` unmounts routes (its routes are flag-gated). Every other module's HTTP endpoints keep serving from their handler instances even when the module is dropped from the registry — dropping `auth`, for example, removes it from init order, migrations, and the admin manifest, but `/api/auth/*` stays mounted.
+- Disable is lifecycle-level, not HTTP-level. Only `comments` and `reactions` unmount routes (their routes are flag-gated). Every other module's HTTP endpoints keep serving from their handler instances even when the module is dropped from the registry — dropping `auth`, for example, removes it from init order, migrations, and the admin manifest, but `/api/auth/*` stays mounted.
 - Under cascade (e.g. `disabled = ["users"]`, which drops `comments` transitively), services constructed before the prune keep the pre-cascade flag value: Commentator self-registration and role assignment stay possible and new content may store `allowComments = true`, while all comment routes 404 — those accounts and flags are inert with the routes unmounted. Direct `disabled = ["comments"]` is fully coherent everywhere (route-mount parity is covered by tests).
 
-Back-compat mapping: `disabled = ["comments"]` is exactly equivalent to `[comments] enabled = false` — every route gate and service flag observes the same `false`, and the route-mount parity is covered by tests. Combine or mix both spellings freely. The full per-module reference — what each module owns, its dependencies, and its disable semantics — lives in [built-in-modules.md](built-in-modules.md).
+Back-compat mapping: `disabled = ["comments"]` is exactly equivalent to `[comments] enabled = false`, and `disabled = ["reactions"]` to `[reactions] enabled = false` — every route gate and service flag observes the same `false`, and the route-mount parity is covered by tests. Combine or mix both spellings freely. The full per-module reference — what each module owns, its dependencies, and its disable semantics — lives in [built-in-modules.md](built-in-modules.md).
 
 **Headless is not module-disable.** `[headless] enabled = true` only suppresses public-surface mounting (the content-site catch-all and `/static/*`); the `site-ssr` engine stays registered so SSG export and the CLI keep working. `disabled = ["site-ssr"]` is strictly stronger: no engine, no SSG/export either. Use `[headless]` for headless-CMS deployments; reach for `[modules] disabled` only to shrink the running system.
 

@@ -36,11 +36,22 @@ type UserMediaItem struct {
 	CreatedAt        time.Time `json:"createdAt"`
 }
 
+// UserReactionItem represents a reaction row owned by a user.
+type UserReactionItem struct {
+	ContentItemID int       `json:"contentItemId"`
+	Claps         int       `json:"claps"`
+	ReadLater     bool      `json:"readLater"`
+	ReadLaterAt   time.Time `json:"readLaterAt"`
+	CreatedAt     time.Time `json:"createdAt"`
+	UpdatedAt     time.Time `json:"updatedAt"`
+}
+
 // UserDataExport represents all user data for export
 type UserDataExport struct {
-	ExportDate time.Time          `json:"exportDate"`
-	User       *User              `json:"user"`
-	Content    []*UserContentItem `json:"content"`
-	Comments   []*UserCommentItem `json:"comments"`
-	Media      []*UserMediaItem   `json:"media"`
+	ExportDate time.Time           `json:"exportDate"`
+	User       *User               `json:"user"`
+	Content    []*UserContentItem  `json:"content"`
+	Comments   []*UserCommentItem  `json:"comments"`
+	Media      []*UserMediaItem    `json:"media"`
+	Reactions  []*UserReactionItem `json:"reactions"`
 }

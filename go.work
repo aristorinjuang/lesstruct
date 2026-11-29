@@ -8,6 +8,7 @@ use (
 	./modules/cart
 	./modules/catalog
 	./modules/comments
+	./modules/reactions
 	./modules/importers
 	./modules/media
 	./modules/modgen

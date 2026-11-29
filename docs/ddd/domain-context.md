@@ -97,7 +97,7 @@ adapter, where cross-context wiring belongs.
 
 | Context | Packages | Classification | Responsibility |
 |---|---|---|---|
-| **Content Publishing** | `internal/domain/content`, `modules/posttypes-basic`, `modules/comments`, `modules/seo`, `modules/importers/{wordpress,hugo}`, `internal/content/{tiptap,markdown,export,ssg}` | Core | The publishing model: content items, post types, custom/system fields, translations, comments, aliases, SEO derivation, imports and export. |
+| **Content Publishing** | `internal/domain/content`, `modules/posttypes-basic`, `modules/comments`, `modules/reactions`, `modules/seo`, `modules/importers/{wordpress,hugo}`, `internal/content/{tiptap,markdown,export,ssg}` | Core | The publishing model: content items, post types, custom/system fields, translations, comments, reactions, aliases, SEO derivation, imports and export. |
 | **Catalog** | `modules/catalog` | Core (commerce) | Commerce data attached to a content item: price, sale price, SKU, variant matrix, tracked stock, low-stock notices. |
 | **Cart** | `modules/cart` | Supporting (commerce) | Guest-first, token-keyed carts with live catalog pricing. Never stores prices. |
 | **Orders** | `modules/orders` (+ `modules/orders/pdf`) | Core (commerce) | Checkout snapshotting, the order lifecycle, stock reservation/release, guest tracking, shipping, invoices. |

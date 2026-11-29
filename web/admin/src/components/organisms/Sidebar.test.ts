@@ -12,6 +12,32 @@ vi.mock('@/composables/useAuth', () => ({
   })),
 }))
 
+const reactionsState = ref<{ enabled: boolean; clap: boolean; readLater: boolean; maxClaps: number; showCounts: boolean } | null>({
+  enabled: true,
+  clap: true,
+  readLater: true,
+  maxClaps: 20,
+  showCounts: true,
+})
+vi.mock('@/composables/useConfig', () => ({
+  useConfig: () => ({
+    languages: ref(['en']),
+    commentsEnabled: ref(true),
+    headless: ref(false),
+    catalog: ref(null),
+    orders: ref(null),
+    payments: ref(null),
+    reactions: reactionsState,
+    themeGeneration: ref(true),
+    pluginGeneration: ref(true),
+    moduleGeneration: ref(true),
+    moduleApply: ref(false),
+    isLoaded: ref(true),
+    fetchConfig: vi.fn().mockResolvedValue(undefined),
+    primaryLanguage: ref('en'),
+  }),
+}))
+
 import Sidebar from './Sidebar.vue'
 import { useNavigationStore } from '@/stores/ui/navigation'
 import { useNotificationStore } from '@/stores/ui/notifications'
@@ -73,32 +99,33 @@ describe('Sidebar', () => {
       expect(wrapper.find('.sidebar__nav').exists()).toBe(true)
     })
 
-    it('should render all 14 navigation items', () => {
+    it('should render all 15 navigation items', () => {
       const wrapper = createWrapper()
 
       const links = wrapper.findAll('.sidebar__link')
-      expect(links).toHaveLength(14)
+      expect(links).toHaveLength(15)
     })
 
     it('should render navigation item labels when sidebar is not collapsed', () => {
       const wrapper = createWrapper()
 
       const labels = wrapper.findAll('.sidebar__label')
-      expect(labels).toHaveLength(14)
+      expect(labels).toHaveLength(15)
       expect(labels[0]?.text()).toBe('Dashboard')
       expect(labels[1]?.text()).toBe('Comments')
-      expect(labels[2]?.text()).toBe('Posts')
-      expect(labels[3]?.text()).toBe('Pages')
-      expect(labels[4]?.text()).toBe('Media')
-      expect(labels[5]?.text()).toBe('Users')
-      expect(labels[6]?.text()).toBe('Theme Generator')
-      expect(labels[7]?.text()).toBe('Themes')
-      expect(labels[8]?.text()).toBe('Plugin Generator')
-      expect(labels[9]?.text()).toBe('Plugins')
-      expect(labels[10]?.text()).toBe('Module Generator')
-      expect(labels[11]?.text()).toBe('Modules')
-      expect(labels[12]?.text()).toBe('Import')
-      expect(labels[13]?.text()).toBe('Export')
+      expect(labels[2]?.text()).toBe('Read later')
+      expect(labels[3]?.text()).toBe('Posts')
+      expect(labels[4]?.text()).toBe('Pages')
+      expect(labels[5]?.text()).toBe('Media')
+      expect(labels[6]?.text()).toBe('Users')
+      expect(labels[7]?.text()).toBe('Theme Generator')
+      expect(labels[8]?.text()).toBe('Themes')
+      expect(labels[9]?.text()).toBe('Plugin Generator')
+      expect(labels[10]?.text()).toBe('Plugins')
+      expect(labels[11]?.text()).toBe('Module Generator')
+      expect(labels[12]?.text()).toBe('Modules')
+      expect(labels[13]?.text()).toBe('Import')
+      expect(labels[14]?.text()).toBe('Export')
     })
 
     it('should hide labels when sidebar is collapsed', async () => {
@@ -295,7 +322,7 @@ describe('Sidebar', () => {
       const wrapper = createWrapper()
 
       const icons = wrapper.findAll('.sidebar__icon')
-      expect(icons).toHaveLength(14)
+      expect(icons).toHaveLength(15)
     })
   })
 
@@ -408,8 +435,8 @@ describe('Sidebar', () => {
       const wrapper = createWrapper()
       await wrapper.vm.$nextTick()
 
-      // Find the Users link (index 5)
-      const usersLink = wrapper.findAll('.sidebar__link')[5]
+      // Find the Users link
+      const usersLink = wrapper.findAll('.sidebar__link')[6]
       expect(usersLink?.find('.notification-badge').exists()).toBe(true)
     })
 
@@ -420,8 +447,8 @@ describe('Sidebar', () => {
       const wrapper = createWrapper()
       await wrapper.vm.$nextTick()
 
-      // Find the Users link (index 5)
-      const usersLink = wrapper.findAll('.sidebar__link')[5]
+      // Find the Users link
+      const usersLink = wrapper.findAll('.sidebar__link')[6]
       expect(usersLink?.find('.notification-badge').exists()).toBe(false)
     })
 
@@ -433,13 +460,13 @@ describe('Sidebar', () => {
       await wrapper.vm.$nextTick()
 
       const links = wrapper.findAll('.sidebar__link')
-      // Only the Users link (index 5) should have a badge
+      // Only the Users link should have a badge
       const dashboardLink = links[0]
       const commentsLink = links[1]
-      const postsLink = links[2]
-      const pagesLink = links[3]
-      const mediaLink = links[4]
-      const usersLink = links[5]
+      const postsLink = links[3]
+      const pagesLink = links[4]
+      const mediaLink = links[5]
+      const usersLink = links[6]
 
       expect(dashboardLink?.find('.notification-badge').exists()).toBe(false)
       expect(commentsLink?.find('.notification-badge').exists()).toBe(false)
@@ -456,7 +483,7 @@ describe('Sidebar', () => {
       const wrapper = createWrapper()
       await wrapper.vm.$nextTick()
 
-      const usersLink = wrapper.findAll('.sidebar__link')[5]
+      const usersLink = wrapper.findAll('.sidebar__link')[6]
       const badge = usersLink?.find('.notification-badge')
       expect(badge?.text()).toBe('3')
     })
@@ -468,7 +495,7 @@ describe('Sidebar', () => {
       const wrapper = createWrapper()
       await wrapper.vm.$nextTick()
 
-      let usersLink = wrapper.findAll('.sidebar__link')[5]
+      let usersLink = wrapper.findAll('.sidebar__link')[6]
       let badge = usersLink?.find('.notification-badge')
       expect(badge?.text()).toBe('2')
 
@@ -476,7 +503,7 @@ describe('Sidebar', () => {
       notificationStore.counts.pendingRegistrations = 7
       await wrapper.vm.$nextTick()
 
-      usersLink = wrapper.findAll('.sidebar__link')[5]
+      usersLink = wrapper.findAll('.sidebar__link')[6]
       badge = usersLink?.find('.notification-badge')
       expect(badge?.text()).toBe('7')
     })
@@ -488,7 +515,7 @@ describe('Sidebar', () => {
       const wrapper = createWrapper()
       await wrapper.vm.$nextTick()
 
-      const usersLink = wrapper.findAll('.sidebar__link')[5]
+      const usersLink = wrapper.findAll('.sidebar__link')[6]
       const badgeContainer = usersLink?.find('.notification-badge-with-tooltip')
 
       expect(badgeContainer?.exists()).toBe(true)

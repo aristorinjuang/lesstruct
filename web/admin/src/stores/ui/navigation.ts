@@ -52,7 +52,7 @@ export const useNavigationStore = defineStore('navigation', () => {
   // only exist on commerce installs (exported through the public config
   // extras).
   const staticNavigationItems = computed<NavigationItem[]>(() => {
-    const { commentsEnabled, orders, payments } = useConfig()
+    const { commentsEnabled, orders, payments, reactions } = useConfig()
     const items: NavigationItem[] = [
       { path: '/dashboard', label: 'Dashboard', icon: 'chart-bars', permission: 'admin' },
     ]
@@ -80,6 +80,9 @@ export const useNavigationStore = defineStore('navigation', () => {
         icon: 'chat-bubble',
         permission: 'commentator',
       })
+    }
+    if (reactions?.value?.enabled && reactions.value.readLater !== false) {
+      items.push({ path: '/read-later', label: 'Read later', icon: 'bookmark' })
     }
     return items
   })

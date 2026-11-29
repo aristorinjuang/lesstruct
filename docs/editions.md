@@ -58,6 +58,7 @@ documented in [configuration.md](configuration.md).
 | `users` | ✓ | ✓ | ✓ |
 | `auth` | ✓ | ✓ | ✓ |
 | `comments` | ✓ | — | ✓ |
+| `reactions` | ✓ | — | ✓ |
 | `adminpanel` | ✓ | ✓ | ✓ |
 | `posttypes-basic` | ✓ | ✓ | ✓ |
 | `media` | ✓ | ✓ | ✓ |
@@ -82,7 +83,7 @@ documented in [configuration.md](configuration.md).
 
 Module dependencies still apply inside every edition: disabling a module drops
 everything that transitively requires it (so disabling `users` cascades away
-`auth`, `comments`, and `adminpanel`; disabling `catalog` on eCommerce
+`auth`, `comments`, `reactions`, and `adminpanel`; disabling `catalog` on eCommerce
 cascades away `cart`, `orders`, and `payments`). The full cascade rules are in
 [built-in-modules.md](built-in-modules.md) and
 [configuration.md](configuration.md#modules).

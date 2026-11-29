@@ -10,6 +10,7 @@ package "Content Publishing (core)" {
   [Content\naggregate] as CONTENT
   [Post Types] as POSTTYPES
   [Comments] as COMMENTS
+  [Reactions] as REACTIONS
   [SEO / Aliases] as SEO
   [Importers] as IMPORTERS
 }
@@ -46,6 +47,7 @@ package "Shared kernel — kernel/ published language" {
 
 IMPORTERS ..> CONTENT : imports (ACL)
 CONTENT ..> SEO : publish-time metadata
+REACTIONS ..> CONTENT : content ID (ACL)
 CONTENT ..> MEDIA : asset URLs
 TEXTGEN ..> MEDIA : media context (URLs)
 AUTH ..> USERS : credentials / sessions
@@ -66,6 +68,7 @@ USERS ..> KERNEL
 CATALOG ..> KERNEL
 CART ..> KERNEL
 ORDERS ..> KERNEL
+REACTIONS ..> KERNEL
 PAYMENTS ..> KERNEL
 
 note bottom of ORDERS

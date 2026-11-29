@@ -1,9 +1,37 @@
 {{- define "body"}}
 <article class="content-article" data-post-type="{{.PostType}}">
+	{{- if .Reactions.Enabled}}
+	<aside id="reactions" class="reactions-rail" data-slug="{{.Slug}}" data-max-claps="{{.Reactions.MaxClaps}}" data-label-clap="{{t .Lang "ui.clap"}}" data-label-read-later="{{t .Lang "ui.read_later"}}" data-label-remove-read-later="{{t .Lang "ui.remove_read_later"}}" data-label-login="{{t .Lang "ui.login_to_react"}}" data-label-limit="{{t .Lang "ui.clap_limit_reached"}}" aria-label="{{t .Lang "ui.reactions"}}">
+	<div class="reactions-rail__items">
+		{{- if .Reactions.ReadLater}}
+		<button type="button" class="reactions-btn" data-reaction="read-later" aria-pressed="false" aria-label="{{t .Lang "ui.read_later"}}" title="{{t .Lang "ui.read_later"}}" disabled>
+			<!-- Bookmark path copied from web/admin/src/components/icons/IconBookmark.vue (Heroicons outline bookmark). -->
+			<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" /></svg>
+		</button>
+		{{- end}}
+		{{- if .Reactions.Clap}}
+		<button type="button" class="reactions-btn" data-reaction="clap" aria-label="{{t .Lang "ui.clap"}}" title="{{t .Lang "ui.clap"}}" disabled>
+			<!-- Phosphor Icons "hands-clapping" regular (MIT, https://phosphoricons.com). Shared presentation attributes live on the <svg>; path data is verbatim from the official set. -->
+			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="168" y1="8" x2="168" y2="24" /><line x1="208" y1="21.02" x2="200" y2="34.13" /><line x1="235.66" y1="56" x2="220.62" y2="60.85" /><path d="M83.54,99,77.81,89a18,18,0,1,0-31.18,18l19,32.91" /><path d="M109.55,144l-26-45a18,18,0,1,1,31.17-18l36.45,63" /><path d="M102,59,96.28,49A18,18,0,1,0,65.1,67L77.81,89" /><path d="M114.71,81,102,59a18,18,0,1,1,31.17-18l37,64" /><path d="M199,187.76a72,72,0,0,0,10.7-86.19L188.61,65a18,18,0,0,0-31.18,18" /><path d="M81.81,168,61.59,133a18,18,0,0,0-31.18,18L40,167.59,65.63,212a72,72,0,0,0,124.71-72l-20.2-35A18,18,0,1,0,139,123" /></svg>
+		</button>
+		{{- if .Reactions.ShowCounts}}<span class="reactions-count" data-reaction-count{{if eq .Reactions.Claps 0}} hidden{{end}}>{{.Reactions.Claps}}</span>{{- end}}
+		{{- end}}
+		<div data-reaction-login style="display:none;"><a href="/login">{{t .Lang "ui.login_to_react"}}</a></div>
+		<div class="reactions-error" data-reaction-error role="alert" style="display:none;"></div>
+	</div>
+	</aside>
+	<script src="/static/reactions.js"></script>
+	{{- end}}
 	<h1 class="content-wrapper">{{.Title}}</h1>
 	<div class="content-meta content-wrapper">
 		{{- if .AuthorAvatarURL}}<img src="{{.AuthorAvatarURL}}" class="author-avatar" alt="{{.Author}}">{{end}}<time>{{formatDate .Lang .CreatedAt}}</time>
 		{{- if .Author}}<span class="author">{{t .Lang "ui.by_author"}} <a href="/authors/{{.Username}}">{{.Author}}</a></span>{{end}}
+		{{- if and .Reactions.Enabled .Reactions.ReadLater}}
+		<span class="reactions-meta-slot"><button type="button" class="reactions-btn reactions-btn--meta" data-reaction="read-later" aria-pressed="false" aria-label="{{t .Lang "ui.read_later"}}" title="{{t .Lang "ui.read_later"}}" disabled>
+			<!-- Bookmark path copied from web/admin/src/components/icons/IconBookmark.vue (Heroicons outline bookmark). -->
+			<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0 1 11.186 0Z" /></svg>
+		</button></span>
+		{{- end}}
 	</div>
 	{{- if .LanguageLinks}}
 	<div class="content-languages content-wrapper">
@@ -11,13 +39,24 @@
 	</div>
 	{{- end}}
 	{{- if .Tags}}
-	<div class="content-tags content-wrapper">
-		{{- range .Tags}}<a href="/tags/{{. | urlpath}}" class="tag">{{.}}</a>{{end}}
-	</div>
+	<ul class="content-tags content-wrapper">
+		{{- range .Tags}}<li><a href="/tags/{{. | urlpath}}" class="tag">{{.}}</a></li>{{end}}
+	</ul>
 	{{- end}}
 	<div class="content-body">
 		{{.Body}}
 	</div>
+	{{- if and .Reactions.Enabled .Reactions.Clap}}
+	<div class="reactions-bar content-wrapper">
+		<button type="button" class="reactions-btn" data-reaction="clap" aria-label="{{t .Lang "ui.clap"}}" title="{{t .Lang "ui.clap"}}" disabled>
+			<!-- Phosphor Icons "hands-clapping" regular (MIT, https://phosphoricons.com). Shared presentation attributes live on the <svg>; path data is verbatim from the official set. -->
+			<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="168" y1="8" x2="168" y2="24" /><line x1="208" y1="21.02" x2="200" y2="34.13" /><line x1="235.66" y1="56" x2="220.62" y2="60.85" /><path d="M83.54,99,77.81,89a18,18,0,1,0-31.18,18l19,32.91" /><path d="M109.55,144l-26-45a18,18,0,1,1,31.17-18l36.45,63" /><path d="M102,59,96.28,49A18,18,0,1,0,65.1,67L77.81,89" /><path d="M114.71,81,102,59a18,18,0,1,1,31.17-18l37,64" /><path d="M199,187.76a72,72,0,0,0,10.7-86.19L188.61,65a18,18,0,0,0-31.18,18" /><path d="M81.81,168,61.59,133a18,18,0,0,0-31.18,18L40,167.59,65.63,212a72,72,0,0,0,124.71-72l-20.2-35A18,18,0,1,0,139,123" /></svg>
+		</button>
+		{{- if .Reactions.ShowCounts}}<span class="reactions-count" data-reaction-count{{if eq .Reactions.Claps 0}} hidden{{end}}>{{.Reactions.Claps}}</span>{{- end}}
+		<div data-reaction-login style="display:none;"><a href="/login">{{t .Lang "ui.login_to_react"}}</a></div>
+		<div class="reactions-error" data-reaction-error role="alert" style="display:none;"></div>
+	</div>
+	{{- end}}
 	{{- if .CustomFieldsFormatted}}
 	<section class="custom-fields content-wrapper" aria-label="Custom Fields">
 		<dl class="custom-fields-list">

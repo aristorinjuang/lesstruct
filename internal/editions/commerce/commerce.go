@@ -494,7 +494,8 @@ func Edition() app.Edition {
 		if err := s.wirePayments(core); err != nil {
 			return err
 		}
-		core.Handlers().ConfigExtras = s.configExtrasBlocks
+		previous := core.Handlers().ConfigExtras
+		core.Handlers().ConfigExtras = app.ChainConfigExtras(previous, s.configExtrasBlocks)
 		return nil
 	}
 	base.Mount = func(core *app.Core) error {

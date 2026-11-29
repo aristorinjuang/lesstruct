@@ -689,6 +689,7 @@ boundary, with webhook dedup resolving through a blind-index column.
 
 {{< screenshot src="dashboard" alt="The admin dashboard with published and draft counts, recent content, and moderation stats." caption="The dashboard — content and moderation at a glance." >}}
 
+- **Claps and Read Later.** Repeatable applause capped per reader per post with a public count, plus a private Read Later list.
 - **Comments with moderation.** Per-content comments with a moderation queue
   (`pending` / `approved` / `rejected` / `spam`) and a per-content allow/deny
   toggle.

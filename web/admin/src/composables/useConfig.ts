@@ -4,6 +4,13 @@ import api from '@/utils/request'
 interface ConfigData {
   languages: string[]
   commentsEnabled?: boolean
+  reactions?: {
+    enabled: boolean
+    clap: boolean
+    readLater: boolean
+    maxClaps: number
+    showCounts: boolean
+  }
   headless?: boolean
   catalog?: {
     postType: string
@@ -34,6 +41,7 @@ const headless = ref<boolean>(false)
 const catalog = ref<{ postType: string; currency: string; displayCurrencies?: Array<{ code: string; rate: number }> } | null>(null)
 const orders = ref<{ currency: string } | null>(null)
 const payments = ref<{ methods: string[]; gateway: boolean } | null>(null)
+const reactions = ref<{ enabled: boolean; clap: boolean; readLater: boolean; maxClaps: number; showCounts: boolean } | null>(null)
 const themeGeneration = ref<boolean>(true)
 const pluginGeneration = ref<boolean>(true)
 const moduleGeneration = ref<boolean>(true)
@@ -52,6 +60,7 @@ export function useConfig() {
       catalog.value = response.data.data.catalog ?? null
       orders.value = response.data.data.orders ?? null
       payments.value = response.data.data.payments ?? null
+      reactions.value = response.data.data.reactions ?? null
       isLoaded.value = true
     } catch {
       languages.value = ['en']
@@ -88,6 +97,7 @@ export function useConfig() {
     catalog,
     orders,
     payments,
+    reactions,
     themeGeneration,
     pluginGeneration,
     moduleGeneration,

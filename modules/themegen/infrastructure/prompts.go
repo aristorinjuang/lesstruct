@@ -91,7 +91,13 @@ Data surface (html/template auto-escapes every value):
   .CustomFields map, .CustomFieldsFormatted []{Label,Value},
   .CustomFieldGalleries map[string][]GalleryImage, .Related []PostItem,
   .Comments []CommentItem {Author,Text,CreatedAt}, .PostType, .PostScripts
-  (safe HTML).
+  (safe HTML), .Reactions {Enabled,Clap,ReadLater,ShowCounts,Claps,Clappers,MaxClaps}.
+  The reactions rail contract: #reactions[data-slug][data-max-claps] config
+  root with data-label-* strings, stateful instances via
+  [data-reaction="clap"], [data-reaction="read-later"] (aria-pressed,
+  is-active when pressed), [data-reaction-count] (hidden while zero),
+  [data-reaction-login], [data-reaction-error]; buttons render disabled
+  and JS enables them.
 - author.html: AuthorData — .AuthorName, .Username, .AuthorAvatarURL, .Posts,
   .CustomFieldsFormatted, plus the pagination fields.
 - tag.html: TagData — .TagName, .Posts, plus the pagination fields.
