@@ -53,9 +53,12 @@ func newReadLaterListResponse(items []reactiondomain.MarkedItem) []ReadLaterItem
 	return out
 }
 
-// ClapRequest is the browser clap payload.
+// ClapRequest is the browser clap payload. Count is a pointer so an omitted
+// field (nil) can be distinguished from an explicit zero: omitted defaults to
+// 1, while an explicit 0 is rejected by the domain's 1..MaxClapsPerRequest
+// validation.
 type ClapRequest struct {
-	Count int `json:"count"`
+	Count *int `json:"count"`
 }
 
 // SummaryResponse is the API-facing reaction summary.

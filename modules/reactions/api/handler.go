@@ -191,9 +191,9 @@ func (h *ReactionHandler) Clap(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid request body", nil)
 		return
 	}
-	count := req.Count
-	if count == 0 {
-		count = 1
+	count := 1
+	if req.Count != nil {
+		count = *req.Count
 	}
 	content, ok := resolveContent(w, r, h.content, slug)
 	if !ok {

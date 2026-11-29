@@ -645,13 +645,13 @@ curl -X PUT -H "Authorization: Bearer lesstruct_a1b2c3d4e5f6_<secret>" \
 
 ## Reactions
 
-Claps and Read Later gestures on a content item. Public counts need no auth; viewer state and mutations need a signed-in reader (browser JWT+CSRF). Readers cannot clap their own posts (403 `SELF_CLAP_NOT_ALLOWED`). Each clap request adds 1–10 claps (`count` defaults to 1); `maxClaps` is the per-reader cap per post (default 20).
+Claps and Read Later gestures on a content item. Public counts need no auth; viewer state and mutations need a signed-in reader (browser JWT+CSRF). Readers cannot clap their own posts (403 `SELF_CLAP_NOT_ALLOWED`). Each clap request adds 1–10 claps (`count` defaults to 1 when omitted; a JSON number outside 1–10 — including `0` — is rejected with `400 VALIDATION_ERROR`); `maxClaps` is the per-reader cap per post (default 20).
 
 | Method and path | Realm | Purpose |
 |---|---|---|
 | `GET /api/v1/public/content_items/{slug}/reactions` | public | clap counts only (no `viewer`) |
 | `GET /api/v1/content_items/{slug}/reactions` | browser | counts + `viewer` |
-| `POST /api/v1/content_items/{slug}/claps` `{count}` | browser | add 1-10 claps, returns the summary |
+| `POST /api/v1/content_items/{slug}/claps` `{count}` | browser | add 1-10 claps (omitted `count` defaults to 1), returns the summary |
 | `PUT /api/v1/content_items/{slug}/read-later` | browser | mark, returns the summary |
 | `DELETE /api/v1/content_items/{slug}/read-later` | browser | unmark (idempotent), returns the summary |
 | `GET /api/v1/my-read-later?limit&cursor` | browser | the reading list, newest first |

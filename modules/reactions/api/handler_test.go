@@ -239,6 +239,32 @@ func TestHandler_Clap(t *testing.T) {
 			expectedStatus: http.StatusOK,
 		},
 		{
+			name:      "error - explicit count zero maps to 400",
+			body:      `{"count":0}`,
+			principal: principal,
+			service: &stubReactionService{
+				clapFunc: func(_ context.Context, _ int, _ int, count int) (*reactiondomain.Summary, error) {
+					assert.Equal(t, 0, count)
+					return nil, reactiondomain.ErrInvalidClapCount
+				},
+			},
+			expectedStatus: http.StatusBadRequest,
+			wantErrCode:    "VALIDATION_ERROR",
+		},
+		{
+			name:      "error - count above max passes through to 400",
+			body:      `{"count":11}`,
+			principal: principal,
+			service: &stubReactionService{
+				clapFunc: func(_ context.Context, _ int, _ int, count int) (*reactiondomain.Summary, error) {
+					assert.Equal(t, 11, count)
+					return nil, reactiondomain.ErrInvalidClapCount
+				},
+			},
+			expectedStatus: http.StatusBadRequest,
+			wantErrCode:    "VALIDATION_ERROR",
+		},
+		{
 			name:           "error - invalid body",
 			body:           `invalid`,
 			principal:      principal,
