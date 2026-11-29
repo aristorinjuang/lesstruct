@@ -53,7 +53,8 @@ func handleCommentError(w http.ResponseWriter, err error) {
 		statusCode = http.StatusNotFound
 		code = "comment_not_found"
 		message = "Comment not found"
-	case errors.Is(err, commentdomain.ErrInvalidCommentText):
+	case errors.Is(err, commentdomain.ErrInvalidCommentText),
+		errors.Is(err, commentdomain.ErrHTMLInPlainText):
 		statusCode = http.StatusBadRequest
 		code = "invalid_comment"
 		message = err.Error()

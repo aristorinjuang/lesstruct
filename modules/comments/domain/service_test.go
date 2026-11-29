@@ -57,6 +57,14 @@ func TestService_SubmitComment(t *testing.T) {
 			wantErr:   commentdomain.ErrInvalidCommentText,
 		},
 		{
+			name:      "error - html in text is rejected before the gate",
+			contentID: 1,
+			text:      "<b>x</b>",
+			allow:     true,
+			setupMock: func(m *mocks.MockCommentRepository) {},
+			wantErr:   commentdomain.ErrHTMLInPlainText,
+		},
+		{
 			name:      "error - comments disabled on content",
 			contentID: 1,
 			text:      "Great article!",

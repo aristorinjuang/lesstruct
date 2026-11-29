@@ -320,6 +320,26 @@ func TestCommentHandler_CreateComment(t *testing.T) {
 			},
 		},
 		{
+			name:          "html tags in comment text",
+			slug:          "test-post",
+			allowComments: true,
+			requestBody:   `{"comment": "<b>x</b>"}`,
+			setupComments: func(s *apimocks.MockCommentService) {
+				s.EXPECT().SubmitComment(mock.Anything, 1, mock.Anything, mock.Anything).Return(nil, commentdomain.ErrHTMLInPlainText)
+			},
+			expectedStatus: http.StatusBadRequest,
+			validateResp: func(t *testing.T, resp map[string]any) {
+				err, ok := resp["error"].(map[string]any)
+				if !ok {
+					t.Errorf("expected error field")
+					return
+				}
+				if err["code"] != "invalid_comment" {
+					t.Errorf("expected code 'invalid_comment', got %v", err["code"])
+				}
+			},
+		},
+		{
 			name:          "content deleted after lookup maps to content_not_found",
 			slug:          "test-post",
 			allowComments: true,

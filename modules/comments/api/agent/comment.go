@@ -56,6 +56,7 @@ func handleCommentError(w http.ResponseWriter, err error) {
 	case errors.Is(err, commentdomain.ErrCommentsDisabled):
 		httpx.Error(w, http.StatusForbidden, "FORBIDDEN", "You do not have permission to access this content", nil)
 	case errors.Is(err, commentdomain.ErrInvalidCommentText),
+		errors.Is(err, commentdomain.ErrHTMLInPlainText),
 		errors.Is(err, commentdomain.ErrInvalidCommentStatus),
 		errors.Is(err, kernel.ErrInvalidPrincipalID):
 		httpx.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error(), nil)
@@ -172,7 +173,8 @@ func (h *CommentHandler) commentAllowed(r *http.Request) bool {
 // neither owner nor Admin and the content is a draft, so existence is not
 // disclosed), rejects commenting when the content has comments disabled (403
 // FORBIDDEN), then delegates to SubmitComment which validates the text (1–2000
-// chars, no HTML → ErrInvalidCommentText → 400 VALIDATION_ERROR) and persists
+// chars, no HTML → ErrInvalidCommentText / ErrHTMLInPlainText → 400
+// VALIDATION_ERROR) and persists
 // the comment in the "pending" moderation status. Like the rest of the agent
 // surface, success is 200 (the browser realm returns 201; the agent realm
 // standardizes on 200 via httpx.Success).

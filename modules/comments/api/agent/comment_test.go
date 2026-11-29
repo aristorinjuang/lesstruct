@@ -281,6 +281,23 @@ func TestCommentHandler_Create(t *testing.T) {
 			},
 		},
 		{
+			name:       "error - html tags in comment text return VALIDATION_ERROR",
+			contentID:  "5",
+			body:       `{"comment": "<b>x</b>"}`,
+			userID:     testUserID,
+			role:       "",
+			withUser:   true,
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "VALIDATION_ERROR",
+			lookup: func() (commentagent.ContentDetail, error) {
+				return publishedContent(5, 999, true), nil
+			},
+			setup: func(svc *agentmocks.MockCommentService) {
+				svc.EXPECT().SubmitComment(mock.Anything, 5, mock.Anything, mock.Anything).
+					Return(nil, commentdomain.ErrHTMLInPlainText)
+			},
+		},
+		{
 			name:       "error - content deleted after lookup returns NOT_FOUND",
 			contentID:  "5",
 			body:       `{"comment": "hi"}`,
