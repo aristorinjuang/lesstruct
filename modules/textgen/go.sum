@@ -1,9 +1,9 @@
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
-github.com/aristorinjuang/lesstruct/kernel v1.7.2 h1:KC79KizU3AA9mYlw3XjzuZjg+kVUu5yld0Z6ip9SkJU=
-github.com/aristorinjuang/lesstruct/kernel v1.7.2/go.mod h1:kllJAvN88s8WLc7rTyY7WV7cFRqmA8nQA0mcpWORRyA=
-github.com/aristorinjuang/lesstruct/modules/media v1.7.2 h1:l8l58nIwyzb4oO38+lzvhWLb0DbQUdkD+J41qarn6hs=
-github.com/aristorinjuang/lesstruct/modules/media v1.7.2/go.mod h1:XE/EgPstrx+TBd6mQZ6lRIdvbYemzQ5guh8+PFvlCnk=
+github.com/aristorinjuang/lesstruct/kernel v1.8.0 h1:ejbXlHC/mY9Snoz8FwRGCqGbuyNFNQMHphoOUQaLKLs=
+github.com/aristorinjuang/lesstruct/kernel v1.8.0/go.mod h1:kllJAvN88s8WLc7rTyY7WV7cFRqmA8nQA0mcpWORRyA=
+github.com/aristorinjuang/lesstruct/modules/media v1.8.0 h1:kPB05upRC+QQhvKDKe2OnvNDxnxYes+peMO0GHp7LPA=
+github.com/aristorinjuang/lesstruct/modules/media v1.8.0/go.mod h1:k4SpqKLf4npy5jZI1X8UrRoQwe0P3SfBBgdGGxZzrw0=
 github.com/deepteams/webp v1.2.1 h1:7QqR9/Fyk70T/SO+yPsstzT7uYLVFot6GJM+YkzVHsA=
 github.com/deepteams/webp v1.2.1/go.mod h1:J8Ap+HAixxpKKRN9IpEeSKlfvhsef1v43jKTO7m3f4c=
 github.com/go-chi/chi/v5 v5.3.1 h1:3j4HZLGZQ3JpMCrPJF/Jl3mYJfWLKBfNJ6quurUGCf8=
