@@ -31,13 +31,13 @@
 
 {{ define "main" }}
 <section class="landing-release">
-  <a href="#whats-new"><span class="landing-release-chip">v1.7</span> The CMS that extends itself. Themes, plugins, modules — describe one and the AI writes, validates, and ships it.&nbsp;&rarr;</a>
+  <a href="#whats-new"><span class="landing-release-chip">v1.8</span> Readers can clap for posts and save them for later — reactions built in.&nbsp;&rarr;</a>
 </section>
 
 <section class="landing-hero">
   <div class="landing-hero-inner">
     <img class="landing-logo" src="/brand/lesstruct-320.webp" width="96" height="96" alt="Lesstruct logo">
-    <p class="landing-eyebrow">Open-source CMS powered by Go <a class="landing-version-chip" href="/docs/editions/">v1.7</a></p>
+    <p class="landing-eyebrow">Open-source CMS powered by Go <a class="landing-version-chip" href="/docs/editions/">v1.8</a></p>
     <h1>{{ .Title | default .Site.Title }}</h1>
     <p class="landing-tagline">{{ .Description | default .Site.Params.description }}</p>
     <div class="landing-cta">
@@ -51,28 +51,27 @@
 </section>
 
 <section class="landing-spotlight" id="whats-new">
-  <h2>What&rsquo;s new in v1.7</h2>
+  <h2>What&rsquo;s new in v1.8</h2>
   <p class="landing-section-lede">
-    Extending Lesstruct used to mean a compiler, a spec sheet, or a design
-    system. Now it&rsquo;s a sentence: the CMS generates its own themes,
-    plugins, and modules — writing each artifact from your brief, proving it
-    against the host contract, and installing it where it runs.
+    Reading becomes reacting: visitors can clap for the posts they love and
+    keep the ones they want back — with gestures that sit beside the story on
+    every screen, and a config block that says where they appear.
   </p>
   <div class="landing-spotlight-grid">
-    <a class="spotlight-tile" href="/docs/theme-generation/">
-      <span class="spotlight-kicker">Brief in, theme out</span>
-      <h3>A storefront from a sentence</h3>
-      <p>Describe the look and the generator writes templates and CSS against your edition&rsquo;s design tokens, validates the render, and installs the theme inactive so you can preview before activating it.</p>
+    <a class="spotlight-tile" href="/docs/features/#engagement">
+      <span class="spotlight-kicker">Applause that sticks</span>
+      <h3>Claps, capped and counted</h3>
+      <p>Readers clap for the posts they love — repeatable, capped per reader, counted publicly. The rail sticks to the top of the post on desktop; the count lives under the icon.</p>
     </a>
-    <a class="spotlight-tile" href="/docs/plugin-generation/">
-      <span class="spotlight-kicker">Hooks and capabilities</span>
-      <h3>Plugins that build themselves</h3>
-      <p>Pick the hooks in plain language. The AI writes TinyGo source, refuses anything that fails the hook-export and capability gates, then compiles, load-checks, and installs the <code>.wasm</code> — hot-reloaded in dev.</p>
+    <a class="spotlight-tile" href="/docs/features/#engagement">
+      <span class="spotlight-kicker">Save it for later</span>
+      <h3>A reading list that is yours</h3>
+      <p>One click marks a post Read Later and files it in the admin panel&rsquo;s reading list — private, one per post, waiting the next time the reader signs in.</p>
     </a>
-    <a class="spotlight-tile" href="/docs/module-generation/">
-      <span class="spotlight-kicker">Describe it, apply it</span>
-      <h3>New Go code for the core</h3>
-      <p>Tier 1 modules arrive as validated Go source. Apply to checkout wires <code>go.work</code>, <code>SUBMODULES</code>, and the custom edition, then verifies with module tests and a full build of the custom binary.</p>
+    <a class="spotlight-tile" href="/docs/configuration/#reactions">
+      <span class="spotlight-kicker">Your call</span>
+      <h3>Switch it off anywhere</h3>
+      <p>The <code>[reactions]</code> block turns gestures off per site, per feature, and per post type — and <code>show_counts = false</code> keeps the gestures without the numbers.</p>
     </a>
   </div>
 </section>
@@ -93,7 +92,7 @@
     <a class="feature-card" href="/docs/built-in-modules/">
       <span class="feature-glyph" aria-hidden="true">🧩</span>
       <h3>Modular &amp; lean</h3>
-      <p>Eighteen built-in modules with a declared graph — disable what you don't need and the binary stays one lean whole.</p>
+      <p>Twenty-two built-in modules with a declared graph — disable what you don't need and the binary stays one lean whole.</p>
     </a>
     <a class="feature-card" href="/docs/features/#deploy-run">
       <span class="feature-glyph" aria-hidden="true">🔌</span>
@@ -104,6 +103,16 @@
       <span class="feature-glyph" aria-hidden="true">📝</span>
       <h3>Custom post types &amp; fields</h3>
       <p>Define post types and fields in <code>config.toml</code>. The admin form, storage, and queries all read from it.</p>
+    </a>
+    <a class="feature-card" href="/docs/features/#engagement">
+      <span class="feature-glyph" aria-hidden="true">👏</span>
+      <h3>Claps &amp; Read Later</h3>
+      <p>Readers clap for the posts they love — capped per reader, counted publicly — and save posts for later in a private reading list.</p>
+    </a>
+    <a class="feature-card" href="/docs/features/#content-authoring">
+      <span class="feature-glyph" aria-hidden="true">🧰</span>
+      <h3>Custom fields &amp; arrays</h3>
+      <p>Typed fields with <code>multiselect</code>, <code>list</code>, and <code>gallery</code> arrays — validated, edited in the admin form, and publicly queryable when allowlisted.</p>
     </a>
     <a class="feature-card" href="/docs/features/#content-authoring">
       <span class="feature-glyph" aria-hidden="true">📦</span>
@@ -149,6 +158,11 @@
       <span class="feature-glyph" aria-hidden="true">🌍</span>
       <h3>i18n by default</h3>
       <p>Multilingual content with translation groups and <code>hreflang</code> in the sitemap.</p>
+    </a>
+    <a class="feature-card" href="/docs/features/#engagement">
+      <span class="feature-glyph" aria-hidden="true">🔎</span>
+      <h3>Search &amp; dashboard</h3>
+      <p>Public search across every published post type, plus a dashboard with content, media, and moderation stats at a glance.</p>
     </a>
     <a class="feature-card" href="/docs/features/#themes-rendering">
       <span class="feature-glyph" aria-hidden="true">⚡</span>
