@@ -48,11 +48,20 @@ func WithLogger(logger kernel.Logger) Option {
 	}
 }
 
+// WithRoles attaches the role registry for the publish gate. Without one
+// every authenticated caller may transcribe (the legacy behavior).
+func WithRoles(roles api.RoleCapabilities) Option {
+	return func(m *Module) {
+		m.roles = roles
+	}
+}
+
 // Module is the speech kernel module.
 type Module struct {
 	transcriber speechdomain.SpeechToTextService
 	enhancer    api.TranscriptionEnhancer
 	logger      kernel.Logger
+	roles       api.RoleCapabilities
 	handler     *api.SpeechHandler
 }
 
@@ -117,6 +126,6 @@ func New(opts ...Option) *Module {
 	for _, opt := range opts {
 		opt(m)
 	}
-	m.handler = api.NewSpeechHandler(m.transcriber, m.enhancer, m.logger)
+	m.handler = api.NewSpeechHandler(m.transcriber, m.enhancer, m.logger, api.WithRoleService(m.roles))
 	return m
 }

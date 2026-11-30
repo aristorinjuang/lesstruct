@@ -57,11 +57,20 @@ func WithThemeRefresher(fn func(baseCSS, styleCSS string)) Option {
 	}
 }
 
+// WithRoles attaches the role registry for the publish gate. Without one
+// every authenticated caller may generate (the legacy behavior).
+func WithRoles(roles api.RoleCapabilities) Option {
+	return func(m *Module) {
+		m.roles = roles
+	}
+}
+
 // Module is the textgen kernel module.
 type Module struct {
 	service   textgendomain.TextGenerationService
 	media     api.MediaLister
 	logger    kernel.Logger
+	roles     api.RoleCapabilities
 	refresher func(baseCSS, styleCSS string)
 	handler   *api.TextGenHandler
 }
@@ -137,6 +146,6 @@ func New(opts ...Option) *Module {
 	for _, opt := range opts {
 		opt(m)
 	}
-	m.handler = api.NewTextGenHandler(m.service, m.media, m.logger)
+	m.handler = api.NewTextGenHandler(m.service, m.media, m.logger, api.WithRoleService(m.roles))
 	return m
 }

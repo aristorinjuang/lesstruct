@@ -596,9 +596,10 @@ boundary, with webhook dedup resolving through a blind-index column.
   Commentator — enforced by dedicated middleware on each realm. Sites can add
   custom roles or override the built-ins via `[[role]]` entries in `config.toml`,
   each granting a per-post-type manage set plus publish, media, and comment
-  capabilities. Content, media, and comment endpoints enforce these
-  capabilities (Commentator is comments-only — no media — unless a site
-  re-enables it with a `[[role]]` override), and the admin UI gates navigation and forms off the caller's
+  capabilities. Content, media, comment, AI text/speech, and theme/plugin/module
+  generator endpoints enforce these capabilities (Commentator is comments-only
+  — no media, no AI generation — unless a site re-enables it with a `[[role]]`
+  override; generator management additionally requires `Admin`), and the admin UI gates navigation and forms off the caller's
   derived capabilities — the content editor hides its Publish button (and the
   Published status option) for roles without the `publish` capability.
   The admin panel lands each role on a page it can use: Admins on the

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -185,6 +186,27 @@ type PluginStatus struct {
 	Hooks  []string `json:"hooks"`
 }
 
+// RoleCapabilities is the narrow role-registry seam this handler depends on.
+// Core satisfies it with an adapter over *role.Service (which cannot be
+// imported here); the users module implements it natively when it lands.
+type RoleCapabilities interface {
+	CanPublish(name string) bool
+	IsAdmin(name string) bool
+}
+
+// PluginGenHandlerOption configures a PluginGenHandler. A role service makes
+// the publish and admin capabilities config-driven; without one every
+// authenticated user may call every endpoint (the legacy behavior).
+type PluginGenHandlerOption func(*PluginGenHandler)
+
+// WithRoleService attaches the config-driven role registry so generation and
+// build are gated by CanPublish and management by IsAdmin.
+func WithRoleService(rs RoleCapabilities) PluginGenHandlerOption {
+	return func(h *PluginGenHandler) {
+		h.roleService = rs
+	}
+}
+
 // PluginGenHandler serves the AI plugin generator surface: generate, list,
 // download, delete, and status.
 type PluginGenHandler struct {
@@ -192,6 +214,38 @@ type PluginGenHandler struct {
 	status       PluginStatusReader
 	logger       kernel.Logger
 	buildTimeout time.Duration
+	roleService  RoleCapabilities
+}
+
+// publishAllowed reports whether the caller's role may generate or build.
+// Without a role service every authenticated user may, matching the legacy
+// behavior.
+func (h *PluginGenHandler) publishAllowed(r *http.Request) bool {
+	if h.roleService == nil {
+		return true
+	}
+	principal, ok := kernel.PrincipalFromContext(r.Context())
+	if !ok {
+		return false
+	}
+	return slices.ContainsFunc(principal.Roles, func(role string) bool {
+		return h.roleService.CanPublish(role)
+	})
+}
+
+// adminAllowed reports whether the caller's role may manage projects. Without
+// a role service every authenticated user may, matching the legacy behavior.
+func (h *PluginGenHandler) adminAllowed(r *http.Request) bool {
+	if h.roleService == nil {
+		return true
+	}
+	principal, ok := kernel.PrincipalFromContext(r.Context())
+	if !ok {
+		return false
+	}
+	return slices.ContainsFunc(principal.Roles, func(role string) bool {
+		return h.roleService.IsAdmin(role)
+	})
 }
 
 func (h *PluginGenHandler) requirePrincipal(w http.ResponseWriter, r *http.Request) bool {
@@ -206,6 +260,10 @@ func (h *PluginGenHandler) requirePrincipal(w http.ResponseWriter, r *http.Reque
 // it, and installs it as a source project.
 func (h *PluginGenHandler) Generate(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
+		return
+	}
+	if !h.publishAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
 		return
 	}
 	if h.service == nil {
@@ -259,6 +317,10 @@ func (h *PluginGenHandler) List(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
 		return
 	}
+	if !h.adminAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
 	if h.service == nil {
 		sendErrorResponse(w, http.StatusServiceUnavailable, "generation_unavailable", "Plugin generation is not configured", nil)
 		return
@@ -283,6 +345,10 @@ func (h *PluginGenHandler) Download(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
 		return
 	}
+	if !h.adminAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
 	if h.service == nil {
 		sendErrorResponse(w, http.StatusServiceUnavailable, "generation_unavailable", "Plugin generation is not configured", nil)
 		return
@@ -305,6 +371,10 @@ func (h *PluginGenHandler) Download(w http.ResponseWriter, r *http.Request) {
 // hot-reloads it; otherwise the response asks for a restart.
 func (h *PluginGenHandler) Build(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
+		return
+	}
+	if !h.publishAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
 		return
 	}
 	if h.service == nil {
@@ -338,6 +408,10 @@ func (h *PluginGenHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
 		return
 	}
+	if !h.adminAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
 	if h.service == nil {
 		sendErrorResponse(w, http.StatusServiceUnavailable, "generation_unavailable", "Plugin generation is not configured", nil)
 		return
@@ -356,6 +430,10 @@ func (h *PluginGenHandler) Delete(w http.ResponseWriter, r *http.Request) {
 // Status returns loaded-plugin inspection: the .wasm files the host sees.
 func (h *PluginGenHandler) Status(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
+		return
+	}
+	if !h.adminAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
 		return
 	}
 	if h.status == nil {
@@ -379,14 +457,18 @@ func (h *PluginGenHandler) buildTimeoutOrDefault() time.Duration {
 
 // NewPluginGenHandler builds the plugin generator handler. A non-positive
 // buildTimeout selects the default server-side build budget.
-func NewPluginGenHandler(service PluginService, status PluginStatusReader, logger kernel.Logger, buildTimeout time.Duration) *PluginGenHandler {
+func NewPluginGenHandler(service PluginService, status PluginStatusReader, logger kernel.Logger, buildTimeout time.Duration, opts ...PluginGenHandlerOption) *PluginGenHandler {
 	if logger == nil {
 		logger = discardLogger{}
 	}
-	return &PluginGenHandler{
+	h := &PluginGenHandler{
 		service:      service,
 		status:       status,
 		logger:       logger,
 		buildTimeout: buildTimeout,
 	}
+	for _, opt := range opts {
+		opt(h)
+	}
+	return h
 }

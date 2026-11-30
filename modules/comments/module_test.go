@@ -56,10 +56,15 @@ func TestModule_ImplementsMigrator(t *testing.T) {
 
 type stubRoles struct {
 	comments map[string]bool
+	admins   map[string]bool
 }
 
 func (s *stubRoles) CanComment(name string) bool {
 	return s.comments[name]
+}
+
+func (s *stubRoles) IsAdmin(name string) bool {
+	return s.admins[name]
 }
 
 func TestModule_Handlers(t *testing.T) {

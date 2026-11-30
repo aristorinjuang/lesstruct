@@ -29,10 +29,15 @@ const testUserID = 42
 // role service, which the module cannot import.
 type stubRoles struct {
 	comments map[string]bool
+	admins   map[string]bool
 }
 
 func (s *stubRoles) CanComment(name string) bool {
 	return s.comments[name]
+}
+
+func (s *stubRoles) IsAdmin(name string) bool {
+	return s.admins[name]
 }
 
 // newCommentHandler builds a CommentHandler with a discard logger so handler
@@ -785,8 +790,8 @@ func TestCommentHandler_UpdateStatus(t *testing.T) {
 		setup             func(svc *agentmocks.MockCommentService)
 		wantStatus        int
 		wantCode          string
-		wantCommID        int    // expected data.comment.id (0 = skip)
-		wantCommentStatus string // expected data.comment.status ("" = skip)
+		wantCommID        int
+		wantCommentStatus string
 	}{
 		{
 			name:              "admin success - approves a comment and echoes the new status",
@@ -798,11 +803,9 @@ func TestCommentHandler_UpdateStatus(t *testing.T) {
 			wantCommID:        9,
 			wantCommentStatus: "approved",
 			setup: func(svc *agentmocks.MockCommentService) {
-				// Binding fetch (must match the path content id) …
 				svc.EXPECT().GetComment(mock.Anything, 9).
 					Return(buildComment(9, 5, 11, commentdomain.CommentStatusPending, "ok"), nil).Once()
 				svc.EXPECT().UpdateCommentStatus(mock.Anything, 9, commentdomain.CommentStatusApproved).Return(nil)
-				// … then the authoritative re-fetch for the response.
 				svc.EXPECT().GetComment(mock.Anything, 9).
 					Return(buildComment(9, 5, 11, commentdomain.CommentStatusApproved, "ok"), nil).Once()
 			},
@@ -816,7 +819,6 @@ func TestCommentHandler_UpdateStatus(t *testing.T) {
 			setup: func(svc *agentmocks.MockCommentService) {
 				svc.EXPECT().GetComment(mock.Anything, 9).
 					Return(buildComment(9, 8, 11, commentdomain.CommentStatusPending, "ok"), nil)
-				// UpdateCommentStatus must NOT be called — the path content id does not match.
 			},
 			wantStatus: http.StatusNotFound,
 			wantCode:   "NOT_FOUND",
@@ -827,9 +829,9 @@ func TestCommentHandler_UpdateStatus(t *testing.T) {
 			commentID:  "9",
 			role:       "Commentator",
 			body:       `{"status": "approved"}`,
-			setup:      nil, // service must NOT be called
+			setup:      nil,
 			wantStatus: http.StatusForbidden,
-			wantCode:   "FORBIDDEN",
+			wantCode:   "INSUFFICIENT_PERMISSIONS",
 		},
 		{
 			name:       "missing role is forbidden",
@@ -839,7 +841,7 @@ func TestCommentHandler_UpdateStatus(t *testing.T) {
 			body:       `{"status": "approved"}`,
 			setup:      nil,
 			wantStatus: http.StatusForbidden,
-			wantCode:   "FORBIDDEN",
+			wantCode:   "INSUFFICIENT_PERMISSIONS",
 		},
 		{
 			name:      "invalid status returns VALIDATION_ERROR",
@@ -909,6 +911,53 @@ func TestCommentHandler_UpdateStatus(t *testing.T) {
 			if tt.wantCommentStatus != "" {
 				assert.Equal(t, tt.wantCommentStatus, envelopeDataCommentStatus(t, w), "envelope data.comment.status")
 			}
+		})
+	}
+}
+
+func TestCommentHandler_UpdateStatus_RoleGate(t *testing.T) {
+	tests := []struct {
+		name       string
+		role       string
+		admins     map[string]bool
+		wantStatus int
+		wantCode   string
+	}{
+		{
+			name:       "commentator with wired registry is forbidden",
+			role:       "Commentator",
+			admins:     map[string]bool{"Admin": true},
+			wantStatus: http.StatusForbidden,
+			wantCode:   "INSUFFICIENT_PERMISSIONS",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := agentmocks.NewMockCommentService(t)
+			handler := commentagent.NewCommentHandler(
+				svc,
+				mustNotLookup(nil),
+				nil,
+				commentagent.WithCommentRoleService(&stubRoles{
+					comments: map[string]bool{},
+					admins:   tt.admins,
+				}),
+			)
+			r := newAuthenticatedRequestAs(
+				http.MethodPut,
+				"/api/v1/content/5/comments/9/status",
+				`{"status": "approved"}`,
+				testUserID,
+				tt.role,
+			)
+			r.SetPathValue("id", "5")
+			r.SetPathValue("commentId", "9")
+			w := httptest.NewRecorder()
+			handler.UpdateStatus(w, r)
+
+			assert.Equal(t, tt.wantStatus, w.Code)
+			assert.Equal(t, tt.wantCode, envelopeError(t, w))
 		})
 	}
 }

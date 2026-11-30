@@ -579,3 +579,165 @@ func TestNewTextGenHandler(t *testing.T) {
 	handler := api.NewTextGenHandler(mockService, nil, nil)
 	require.NotNil(t, handler)
 }
+
+type stubTextGenRoles struct {
+	publish map[string]bool
+}
+
+func (s stubTextGenRoles) CanPublish(name string) bool {
+	return s.publish[name]
+}
+
+func TestTextGenHandler_Enhance_Forbidden(t *testing.T) {
+	tests := []struct {
+		name     string
+		roles    []string
+		expected int
+	}{
+		{
+			name:     "commentator cannot enhance",
+			roles:    []string{"Commentator"},
+			expected: http.StatusForbidden,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockService := apimocks.NewMockTextGenerationService(t)
+			handler := api.NewTextGenHandler(
+				mockService,
+				nil,
+				nil,
+				api.WithRoleService(stubTextGenRoles{publish: map[string]bool{}}),
+			)
+
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/text/enhance", bytes.NewReader(buildEnhanceBody(validTipTapContentJSON())))
+			req.Header.Set("Content-Type", "application/json")
+			ctx := kernel.ContextWithPrincipal(req.Context(), kernel.Principal{ID: "2", Username: "commentator", Roles: tt.roles})
+			req = req.WithContext(ctx)
+
+			w := httptest.NewRecorder()
+			handler.Enhance(w, req)
+
+			require.Equal(t, tt.expected, w.Code)
+
+			var resp map[string]any
+			err := json.NewDecoder(w.Body).Decode(&resp)
+			require.NoError(t, err)
+			errField, ok := resp["error"].(map[string]any)
+			require.True(t, ok)
+			require.Equal(t, "INSUFFICIENT_PERMISSIONS", errField["code"])
+		})
+	}
+}
+
+func TestTextGenHandler_Translate_Forbidden(t *testing.T) {
+	tests := []struct {
+		name     string
+		roles    []string
+		expected int
+	}{
+		{
+			name:     "commentator cannot translate",
+			roles:    []string{"Commentator"},
+			expected: http.StatusForbidden,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockService := apimocks.NewMockTextGenerationService(t)
+			handler := api.NewTextGenHandler(
+				mockService,
+				nil,
+				nil,
+				api.WithRoleService(stubTextGenRoles{publish: map[string]bool{}}),
+			)
+
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/text/translate", bytes.NewReader(buildTranslateBody(validTipTapContentJSON(), "en", "fr")))
+			req.Header.Set("Content-Type", "application/json")
+			ctx := kernel.ContextWithPrincipal(req.Context(), kernel.Principal{ID: "2", Username: "commentator", Roles: tt.roles})
+			req = req.WithContext(ctx)
+
+			w := httptest.NewRecorder()
+			handler.Translate(w, req)
+
+			require.Equal(t, tt.expected, w.Code)
+
+			var resp map[string]any
+			err := json.NewDecoder(w.Body).Decode(&resp)
+			require.NoError(t, err)
+			errField, ok := resp["error"].(map[string]any)
+			require.True(t, ok)
+			require.Equal(t, "INSUFFICIENT_PERMISSIONS", errField["code"])
+		})
+	}
+}
+
+func TestTextGenHandler_PublishAllowed(t *testing.T) {
+	tests := []struct {
+		name     string
+		roles    []string
+		endpoint string
+	}{
+		{
+			name:     "contributor can enhance",
+			roles:    []string{"Contributor"},
+			endpoint: "enhance",
+		},
+		{
+			name:     "contributor can translate",
+			roles:    []string{"Contributor"},
+			endpoint: "translate",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockService := apimocks.NewMockTextGenerationService(t)
+			if tt.endpoint == "enhance" {
+				mockService.EXPECT().EnhanceText(
+					mock.Anything,
+					validTipTapContentJSON(),
+					"tiptap",
+					"",
+				).Return(textgendomain.NewEnhanceResult(validTipTapContentJSON(), "", ""), nil)
+			} else {
+				mockService.EXPECT().TranslateText(
+					mock.Anything,
+					validTipTapContentJSON(),
+					"",
+					"",
+					"en",
+					"fr",
+					"tiptap",
+				).Return(textgendomain.NewTranslateResult(validTipTapContentJSON(), "", ""), nil)
+			}
+			handler := api.NewTextGenHandler(
+				mockService,
+				nil,
+				nil,
+				api.WithRoleService(stubTextGenRoles{publish: map[string]bool{"Contributor": true, "Admin": true}}),
+			)
+
+			var req *http.Request
+			if tt.endpoint == "enhance" {
+				req = httptest.NewRequest(http.MethodPost, "/api/v1/text/enhance", bytes.NewReader(buildEnhanceBody(validTipTapContentJSON())))
+			} else {
+				req = httptest.NewRequest(http.MethodPost, "/api/v1/text/translate", bytes.NewReader(buildTranslateBody(validTipTapContentJSON(), "en", "fr")))
+			}
+			req.Header.Set("Content-Type", "application/json")
+			ctx := kernel.ContextWithPrincipal(req.Context(), kernel.Principal{ID: "1", Username: "contributor", Roles: tt.roles})
+			req = req.WithContext(ctx)
+
+			w := httptest.NewRecorder()
+			if tt.endpoint == "enhance" {
+				handler.Enhance(w, req)
+			} else {
+				handler.Translate(w, req)
+			}
+
+			require.Equal(t, http.StatusOK, w.Code)
+		})
+	}
+}

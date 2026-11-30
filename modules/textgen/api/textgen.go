@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -78,6 +79,26 @@ type MediaLister interface {
 	ListByCursor(ctx context.Context, userID int, limit int, beforeID int) ([]*mediadomain.Media, error)
 }
 
+// RoleCapabilities is the narrow role-registry seam this handler depends on.
+// Core satisfies it with an adapter over *role.Service (which cannot be
+// imported here); the users module implements it natively when it lands.
+type RoleCapabilities interface {
+	CanPublish(name string) bool
+}
+
+// TextGenHandlerOption configures a TextGenHandler. A role service makes the
+// publish capability config-driven; without one every authenticated user may
+// generate (the legacy behavior).
+type TextGenHandlerOption func(*TextGenHandler)
+
+// WithRoleService attaches the config-driven role registry so enhance and
+// translate are gated by the caller's CanPublish capability.
+func WithRoleService(rs RoleCapabilities) TextGenHandlerOption {
+	return func(h *TextGenHandler) {
+		h.roleService = rs
+	}
+}
+
 // discardLogger drops log lines. It backs the nil-logger fallback in
 // NewTextGenHandler so the handler is safe to construct in any context.
 type discardLogger struct{}
@@ -91,6 +112,22 @@ type TextGenHandler struct {
 	textGenService TextGenerationService
 	mediaService   MediaLister
 	logger         kernel.Logger
+	roleService    RoleCapabilities
+}
+
+// publishAllowed reports whether the caller's role may generate text. Without
+// a role service every authenticated user may, matching the legacy behavior.
+func (h *TextGenHandler) publishAllowed(r *http.Request) bool {
+	if h.roleService == nil {
+		return true
+	}
+	principal, ok := kernel.PrincipalFromContext(r.Context())
+	if !ok {
+		return false
+	}
+	return slices.ContainsFunc(principal.Roles, func(role string) bool {
+		return h.roleService.CanPublish(role)
+	})
 }
 
 // Enhance handles the "Enhance with AI" / "Generate with AI" endpoint.
@@ -98,6 +135,10 @@ func (h *TextGenHandler) Enhance(w http.ResponseWriter, r *http.Request) {
 	principal, ok := kernel.PrincipalFromContext(r.Context())
 	if !ok {
 		sendErrorResponse(w, http.StatusUnauthorized, "unauthorized", "User not authenticated", nil)
+		return
+	}
+	if !h.publishAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
 		return
 	}
 
@@ -170,6 +211,10 @@ func (h *TextGenHandler) Enhance(w http.ResponseWriter, r *http.Request) {
 func (h *TextGenHandler) Translate(w http.ResponseWriter, r *http.Request) {
 	if _, ok := kernel.PrincipalFromContext(r.Context()); !ok {
 		sendErrorResponse(w, http.StatusUnauthorized, "unauthorized", "User not authenticated", nil)
+		return
+	}
+	if !h.publishAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
 		return
 	}
 
@@ -245,13 +290,18 @@ func NewTextGenHandler(
 	textGenService TextGenerationService,
 	mediaService MediaLister,
 	logger kernel.Logger,
+	opts ...TextGenHandlerOption,
 ) *TextGenHandler {
 	if logger == nil {
 		logger = discardLogger{}
 	}
-	return &TextGenHandler{
+	h := &TextGenHandler{
 		textGenService: textGenService,
 		mediaService:   mediaService,
 		logger:         logger,
 	}
+	for _, opt := range opts {
+		opt(h)
+	}
+	return h
 }

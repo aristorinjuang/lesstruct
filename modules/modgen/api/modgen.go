@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -254,12 +255,64 @@ type unapplyRequest struct {
 	Confirm bool `json:"confirm"`
 }
 
+// RoleCapabilities is the narrow role-registry seam this handler depends on.
+// Core satisfies it with an adapter over *role.Service (which cannot be
+// imported here); the users module implements it natively when it lands.
+type RoleCapabilities interface {
+	CanPublish(name string) bool
+	IsAdmin(name string) bool
+}
+
+// ModuleGenHandlerOption configures a ModuleGenHandler. A role service makes
+// the publish and admin capabilities config-driven; without one every
+// authenticated user may call every endpoint (the legacy behavior).
+type ModuleGenHandlerOption func(*ModuleGenHandler)
+
+// WithRoleService attaches the config-driven role registry so generation is
+// gated by CanPublish and management by IsAdmin.
+func WithRoleService(rs RoleCapabilities) ModuleGenHandlerOption {
+	return func(h *ModuleGenHandler) {
+		h.roleService = rs
+	}
+}
+
 // ModuleGenHandler serves the AI module generator surface: generate,
 // apply, unapply, list, download, and delete.
 type ModuleGenHandler struct {
 	service      ModuleService
 	logger       kernel.Logger
 	applyTimeout time.Duration
+	roleService  RoleCapabilities
+}
+
+// publishAllowed reports whether the caller's role may generate. Without a
+// role service every authenticated user may, matching the legacy behavior.
+func (h *ModuleGenHandler) publishAllowed(r *http.Request) bool {
+	if h.roleService == nil {
+		return true
+	}
+	principal, ok := kernel.PrincipalFromContext(r.Context())
+	if !ok {
+		return false
+	}
+	return slices.ContainsFunc(principal.Roles, func(role string) bool {
+		return h.roleService.CanPublish(role)
+	})
+}
+
+// adminAllowed reports whether the caller's role may manage projects. Without
+// a role service every authenticated user may, matching the legacy behavior.
+func (h *ModuleGenHandler) adminAllowed(r *http.Request) bool {
+	if h.roleService == nil {
+		return true
+	}
+	principal, ok := kernel.PrincipalFromContext(r.Context())
+	if !ok {
+		return false
+	}
+	return slices.ContainsFunc(principal.Roles, func(role string) bool {
+		return h.roleService.IsAdmin(role)
+	})
 }
 
 func (h *ModuleGenHandler) requirePrincipal(w http.ResponseWriter, r *http.Request) bool {
@@ -274,6 +327,10 @@ func (h *ModuleGenHandler) requirePrincipal(w http.ResponseWriter, r *http.Reque
 // it, and installs it as an inert source project.
 func (h *ModuleGenHandler) Generate(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
+		return
+	}
+	if !h.publishAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
 		return
 	}
 	if h.service == nil {
@@ -327,6 +384,10 @@ func (h *ModuleGenHandler) Apply(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
 		return
 	}
+	if !h.adminAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
 	if h.service == nil {
 		sendErrorResponse(w, http.StatusServiceUnavailable, "generation_unavailable", "Module generation is not configured", nil)
 		return
@@ -364,6 +425,10 @@ func (h *ModuleGenHandler) Unapply(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
 		return
 	}
+	if !h.adminAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
 	if h.service == nil {
 		sendErrorResponse(w, http.StatusServiceUnavailable, "generation_unavailable", "Module generation is not configured", nil)
 		return
@@ -398,6 +463,10 @@ func (h *ModuleGenHandler) List(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
 		return
 	}
+	if !h.adminAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
 	if h.service == nil {
 		sendErrorResponse(w, http.StatusServiceUnavailable, "generation_unavailable", "Module generation is not configured", nil)
 		return
@@ -422,6 +491,10 @@ func (h *ModuleGenHandler) Download(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
 		return
 	}
+	if !h.adminAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
 	if h.service == nil {
 		sendErrorResponse(w, http.StatusServiceUnavailable, "generation_unavailable", "Module generation is not configured", nil)
 		return
@@ -444,6 +517,10 @@ func (h *ModuleGenHandler) Download(w http.ResponseWriter, r *http.Request) {
 // lifecycles, so deleting the former must warn about the latter.
 func (h *ModuleGenHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
+		return
+	}
+	if !h.adminAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
 		return
 	}
 	if h.service == nil {
@@ -472,13 +549,17 @@ func (h *ModuleGenHandler) applyTimeoutOrDefault() time.Duration {
 
 // NewModuleGenHandler builds the module generator handler. A non-positive
 // applyTimeout selects the default server-side apply budget.
-func NewModuleGenHandler(service ModuleService, logger kernel.Logger, applyTimeout time.Duration) *ModuleGenHandler {
+func NewModuleGenHandler(service ModuleService, logger kernel.Logger, applyTimeout time.Duration, opts ...ModuleGenHandlerOption) *ModuleGenHandler {
 	if logger == nil {
 		logger = discardLogger{}
 	}
-	return &ModuleGenHandler{
+	h := &ModuleGenHandler{
 		service:      service,
 		logger:       logger,
 		applyTimeout: applyTimeout,
 	}
+	for _, opt := range opts {
+		opt(h)
+	}
+	return h
 }

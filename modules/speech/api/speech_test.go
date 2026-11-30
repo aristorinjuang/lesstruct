@@ -305,3 +305,56 @@ func TestSpeechHandler_Transcribe_OversizeAudio(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "audio_too_large", errField["code"])
 }
+
+type stubSpeechRoles struct {
+	publish map[string]bool
+}
+
+func (s stubSpeechRoles) CanPublish(name string) bool {
+	return s.publish[name]
+}
+
+func TestSpeechHandler_Transcribe_Forbidden(t *testing.T) {
+	tests := []struct {
+		name     string
+		roles    []string
+		expected int
+	}{
+		{
+			name:     "commentator cannot transcribe",
+			roles:    []string{"Commentator"},
+			expected: http.StatusForbidden,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			transcriber := apimocks.NewMockSpeechTranscriber(t)
+			enhancer := apimocks.NewMockTranscriptionEnhancer(t)
+			handler := api.NewSpeechHandler(
+				transcriber,
+				enhancer,
+				nil,
+				api.WithRoleService(stubSpeechRoles{publish: map[string]bool{}}),
+			)
+
+			body, contentType := buildTranscribeBody(t, newTestWAVBytes(16000), true, "")
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/speech/transcribe", body)
+			req.Header.Set("Content-Type", contentType)
+			ctx := kernel.ContextWithPrincipal(req.Context(), kernel.Principal{ID: "2", Username: "commentator", Roles: tt.roles})
+			req = req.WithContext(ctx)
+
+			w := httptest.NewRecorder()
+			handler.Transcribe(w, req)
+
+			require.Equal(t, tt.expected, w.Code)
+
+			var resp map[string]any
+			err := json.NewDecoder(w.Body).Decode(&resp)
+			require.NoError(t, err)
+			errField, ok := resp["error"].(map[string]any)
+			require.True(t, ok)
+			require.Equal(t, "INSUFFICIENT_PERMISSIONS", errField["code"])
+		})
+	}
+}

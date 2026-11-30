@@ -48,11 +48,21 @@ func WithApplyTimeout(timeout time.Duration) Option {
 	}
 }
 
+// WithRoles attaches the role registry for the publish and admin gates.
+// Without one every authenticated caller may call every endpoint (the legacy
+// behavior).
+func WithRoles(roles api.RoleCapabilities) Option {
+	return func(m *Module) {
+		m.roles = roles
+	}
+}
+
 // Module is the modgen kernel module.
 type Module struct {
 	service      *modgendomain.Service
 	logger       kernel.Logger
 	applyTimeout time.Duration
+	roles        api.RoleCapabilities
 	handler      *api.ModuleGenHandler
 }
 
@@ -118,6 +128,6 @@ func New(opts ...Option) *Module {
 	if m.service != nil {
 		svc = m.service
 	}
-	m.handler = api.NewModuleGenHandler(svc, m.logger, m.applyTimeout)
+	m.handler = api.NewModuleGenHandler(svc, m.logger, m.applyTimeout, api.WithRoleService(m.roles))
 	return m
 }

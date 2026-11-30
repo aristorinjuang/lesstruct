@@ -129,6 +129,7 @@ type PendingCommentResponse struct {
 // imported here); the users module implements it natively when it lands.
 type RoleCapabilities interface {
 	CanComment(name string) bool
+	IsAdmin(name string) bool
 }
 
 // ContentRef is the comment-relevant projection of a published content item:
@@ -190,6 +191,22 @@ func (h *CommentHandler) commentAllowed(r *http.Request) bool {
 	}
 	return slices.ContainsFunc(principal.Roles, func(role string) bool {
 		return h.roleService.CanComment(role)
+	})
+}
+
+// adminAllowed reports whether the caller's role may moderate comments. Without a
+// role service every authenticated user may, matching the legacy behavior (the
+// router's ModerationOnly gate is the production enforcement).
+func (h *CommentHandler) adminAllowed(r *http.Request) bool {
+	if h.roleService == nil {
+		return true
+	}
+	principal, ok := kernel.PrincipalFromContext(r.Context())
+	if !ok {
+		return false
+	}
+	return slices.ContainsFunc(principal.Roles, func(role string) bool {
+		return h.roleService.IsAdmin(role)
 	})
 }
 
@@ -287,6 +304,10 @@ func (h *CommentHandler) CreateComment(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *CommentHandler) GetCommentsForModeration(w http.ResponseWriter, r *http.Request) {
+	if !h.adminAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
 	contentIDStr := chi.URLParam(r, "id")
 
 	contentID, err := strconv.Atoi(contentIDStr)
@@ -317,6 +338,10 @@ func (h *CommentHandler) GetCommentsForModeration(w http.ResponseWriter, r *http
 }
 
 func (h *CommentHandler) GetPendingComments(w http.ResponseWriter, r *http.Request) {
+	if !h.adminAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
 	comments, err := h.commentService.GetCommentsByStatus(r.Context(), commentdomain.CommentStatusPending)
 	if err != nil {
 		handleCommentError(w, err)
@@ -342,6 +367,10 @@ func (h *CommentHandler) GetPendingComments(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *CommentHandler) UpdateCommentStatus(w http.ResponseWriter, r *http.Request) {
+	if !h.adminAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
 	commentIDStr := chi.URLParam(r, "id")
 
 	commentID, err := strconv.Atoi(commentIDStr)
@@ -379,6 +408,10 @@ func (h *CommentHandler) UpdateCommentStatus(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *CommentHandler) DeleteComment(w http.ResponseWriter, r *http.Request) {
+	if !h.adminAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
 	commentIDStr := chi.URLParam(r, "id")
 
 	commentID, err := strconv.Atoi(commentIDStr)

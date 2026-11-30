@@ -17,8 +17,13 @@ import (
 	commentagent "github.com/aristorinjuang/lesstruct/modules/comments/api/agent"
 	commentdomain "github.com/aristorinjuang/lesstruct/modules/comments/domain"
 	wordpress "github.com/aristorinjuang/lesstruct/modules/importers/wordpress"
+	modgenapi "github.com/aristorinjuang/lesstruct/modules/modgen/api"
+	plugingenapi "github.com/aristorinjuang/lesstruct/modules/plugingen/api"
 	seoapi "github.com/aristorinjuang/lesstruct/modules/seo/api"
 	sitessr "github.com/aristorinjuang/lesstruct/modules/site-ssr"
+	speechapi "github.com/aristorinjuang/lesstruct/modules/speech/api"
+	textgenapi "github.com/aristorinjuang/lesstruct/modules/textgen/api"
+	themenapi "github.com/aristorinjuang/lesstruct/modules/themegen/api"
 	userdomain "github.com/aristorinjuang/lesstruct/modules/users/domain"
 )
 
@@ -390,6 +395,10 @@ func (a *commentRoleCapabilities) CanComment(name string) bool {
 	return a.service.CanComment(name)
 }
 
+func (a *commentRoleCapabilities) IsAdmin(name string) bool {
+	return a.service.IsAdmin(name)
+}
+
 // NewCommentRoleCapabilities adapts the config-driven role registry to the
 // comments module's browser seam (comment-posting gate).
 func NewCommentRoleCapabilities(service *roledomain.Service) commentapi.RoleCapabilities {
@@ -408,6 +417,79 @@ func NewAgentCommentRoleCapabilities(service *roledomain.Service) commentagent.R
 		return nil
 	}
 	return &commentRoleCapabilities{
+		service: service,
+	}
+}
+
+// generatorRoleCapabilities adapts the config-driven role registry to the AI
+// generator modules' seams (textgen, speech, themegen, plugingen, modgen).
+// Generation is gated by CanPublish; theme/plugin/module management by
+// IsAdmin. A nil service yields nil, and the modules preserve the legacy
+// allow-all behavior.
+type generatorRoleCapabilities struct {
+	service *roledomain.Service
+}
+
+func (a *generatorRoleCapabilities) CanPublish(name string) bool {
+	return a.service.CanPublish(name)
+}
+
+func (a *generatorRoleCapabilities) IsAdmin(name string) bool {
+	return a.service.IsAdmin(name)
+}
+
+// NewTextGenRoleCapabilities adapts the config-driven role registry to the
+// textgen module's seam (enhance/translate gates).
+func NewTextGenRoleCapabilities(service *roledomain.Service) textgenapi.RoleCapabilities {
+	if service == nil {
+		return nil
+	}
+	return &generatorRoleCapabilities{
+		service: service,
+	}
+}
+
+// NewSpeechRoleCapabilities adapts the config-driven role registry to the
+// speech module's seam (transcribe gate).
+func NewSpeechRoleCapabilities(service *roledomain.Service) speechapi.RoleCapabilities {
+	if service == nil {
+		return nil
+	}
+	return &generatorRoleCapabilities{
+		service: service,
+	}
+}
+
+// NewThemeGenRoleCapabilities adapts the config-driven role registry to the
+// themegen module's seam (generate gated by CanPublish, management by IsAdmin).
+func NewThemeGenRoleCapabilities(service *roledomain.Service) themenapi.RoleCapabilities {
+	if service == nil {
+		return nil
+	}
+	return &generatorRoleCapabilities{
+		service: service,
+	}
+}
+
+// NewPluginGenRoleCapabilities adapts the config-driven role registry to the
+// plugingen module's seam (generate/build gated by CanPublish, management by
+// IsAdmin).
+func NewPluginGenRoleCapabilities(service *roledomain.Service) plugingenapi.RoleCapabilities {
+	if service == nil {
+		return nil
+	}
+	return &generatorRoleCapabilities{
+		service: service,
+	}
+}
+
+// NewModGenRoleCapabilities adapts the config-driven role registry to the
+// modgen module's seam (generate gated by CanPublish, management by IsAdmin).
+func NewModGenRoleCapabilities(service *roledomain.Service) modgenapi.RoleCapabilities {
+	if service == nil {
+		return nil
+	}
+	return &generatorRoleCapabilities{
 		service: service,
 	}
 }

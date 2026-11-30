@@ -24,10 +24,15 @@ import (
 // role service, which the module cannot import.
 type stubRoles struct {
 	comments map[string]bool
+	admins   map[string]bool
 }
 
 func (s *stubRoles) CanComment(name string) bool {
 	return s.comments[name]
+}
+
+func (s *stubRoles) IsAdmin(name string) bool {
+	return s.admins[name]
 }
 
 func staticResolver(ref api.ContentRef, err error) api.ContentResolver {
@@ -1252,6 +1257,117 @@ func TestCommentHandler_GetMyComments(t *testing.T) {
 
 			if tt.validateResp != nil {
 				tt.validateResp(t, resp)
+			}
+		})
+	}
+}
+
+func TestCommentHandler_Moderation_RoleGate(t *testing.T) {
+	adminRoles := &stubRoles{comments: map[string]bool{}, admins: map[string]bool{"Admin": true}}
+
+	tests := []struct {
+		name           string
+		roles          []string
+		endpoint       string
+		expectedStatus int
+	}{
+		{
+			name:           "commentator cannot list moderation queue",
+			roles:          []string{"Commentator"},
+			endpoint:       "moderation",
+			expectedStatus: http.StatusForbidden,
+		},
+		{
+			name:           "commentator cannot list pending",
+			roles:          []string{"Commentator"},
+			endpoint:       "pending",
+			expectedStatus: http.StatusForbidden,
+		},
+		{
+			name:           "commentator cannot update status",
+			roles:          []string{"Commentator"},
+			endpoint:       "status",
+			expectedStatus: http.StatusForbidden,
+		},
+		{
+			name:           "commentator cannot delete comment",
+			roles:          []string{"Commentator"},
+			endpoint:       "delete",
+			expectedStatus: http.StatusForbidden,
+		},
+		{
+			name:           "contributor cannot list pending",
+			roles:          []string{"Contributor"},
+			endpoint:       "pending",
+			expectedStatus: http.StatusForbidden,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockComments := apimocks.NewMockCommentService(t)
+			handler := api.NewCommentHandler(
+				mockComments,
+				mustNotResolve(t),
+				api.WithCommentRoleService(adminRoles),
+			)
+
+			ctx := kernel.ContextWithPrincipal(
+				context.Background(),
+				kernel.Principal{ID: "2", Username: "member", Roles: tt.roles},
+			)
+
+			var w *httptest.ResponseRecorder
+			switch tt.endpoint {
+			case "moderation":
+				req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/content_items/1/comments", nil)
+				rctx := chi.NewRouteContext()
+				rctx.URLParams.Add("id", "1")
+				req = req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx))
+				w = httptest.NewRecorder()
+				handler.GetCommentsForModeration(w, req)
+			case "pending":
+				req := httptest.NewRequest(http.MethodGet, "/api/v1/comments/pending", nil)
+				req = req.WithContext(ctx)
+				w = httptest.NewRecorder()
+				handler.GetPendingComments(w, req)
+			case "status":
+				req := httptest.NewRequest(
+					http.MethodPut,
+					"/api/v1/comments/1/status",
+					bytes.NewReader([]byte(`{"status": "approved"}`)),
+				)
+				req.Header.Set("Content-Type", "application/json")
+				rctx := chi.NewRouteContext()
+				rctx.URLParams.Add("id", "1")
+				req = req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx))
+				w = httptest.NewRecorder()
+				handler.UpdateCommentStatus(w, req)
+			case "delete":
+				req := httptest.NewRequest(http.MethodDelete, "/api/v1/admin/comments/1", nil)
+				rctx := chi.NewRouteContext()
+				rctx.URLParams.Add("id", "1")
+				req = req.WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx))
+				w = httptest.NewRecorder()
+				handler.DeleteComment(w, req)
+			}
+
+			if w.Code != tt.expectedStatus {
+				t.Errorf("expected status %d, got %d", tt.expectedStatus, w.Code)
+			}
+
+			var resp map[string]any
+			if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+				t.Errorf("failed to decode response: %v", err)
+				return
+			}
+			errField, ok := resp["error"].(map[string]any)
+			if !ok {
+				t.Errorf("expected error field")
+				return
+			}
+			if errField["code"] != "INSUFFICIENT_PERMISSIONS" {
+				t.Errorf("expected code 'INSUFFICIENT_PERMISSIONS', got %v", errField["code"])
 			}
 		})
 	}

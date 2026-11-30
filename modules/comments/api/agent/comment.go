@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -101,6 +102,7 @@ func (discardLogger) Error(string, ...any) {}
 // imported here); the users module implements it natively when it lands.
 type RoleCapabilities interface {
 	CanComment(name string) bool
+	IsAdmin(name string) bool
 }
 
 // ContentDetail is the comment-relevant projection of a content item: its ID
@@ -166,6 +168,23 @@ func (h *CommentHandler) commentAllowed(r *http.Request) bool {
 		return true
 	}
 	return h.roleService.CanComment(authenticatedRole(r))
+}
+
+// adminAllowed reports whether the caller may moderate comments. Without a
+// role service it falls back to the reserved Admin role name (the legacy
+// behavior); with one it consults the config-driven IsAdmin capability so
+// custom admin roles moderate too.
+func (h *CommentHandler) adminAllowed(r *http.Request) bool {
+	principal, ok := authenticatedPrincipal(r)
+	if !ok {
+		return false
+	}
+	if h.roleService == nil {
+		return len(principal.Roles) > 0 && principal.Roles[0] == adminRoleName
+	}
+	return slices.ContainsFunc(principal.Roles, func(role string) bool {
+		return h.roleService.IsAdmin(role)
+	})
 }
 
 // Create handles POST /api/v1/content/{id}/comments. It resolves the content by
@@ -267,7 +286,9 @@ func (h *CommentHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !visibleToCaller(content, userID, role) {
+	isAdmin := h.adminAllowed(r)
+
+	if !visibleToCaller(content, userID, role) && !isAdmin {
 		httpx.Error(w, http.StatusNotFound, "NOT_FOUND", "Content not found", nil)
 		return
 	}
@@ -276,7 +297,7 @@ func (h *CommentHandler) List(w http.ResponseWriter, r *http.Request) {
 	// GET /api/v1/public/content_items/{slug}/comments, which short-circuits to an
 	// empty list when !AllowComments. Admins still moderate regardless, matching the
 	// browser realm's moderation view (which ignores AllowComments).
-	if !content.AllowComments && role != adminRoleName {
+	if !content.AllowComments && !isAdmin {
 		httpx.SuccessList(w, []CommentProjection{}, nil)
 		return
 	}
@@ -284,9 +305,9 @@ func (h *CommentHandler) List(w http.ResponseWriter, r *http.Request) {
 	// Admin sees the full moderation queue (every status); a non-admin sees only
 	// approved comments, so the pending/spam/rejected queue and its author/role
 	// metadata are never leaked to a Commentator-level key. Mirrors the browser
-	// realm, where the moderation queue sits behind ModerationOnly (admin-only).
+	// realm, where the moderation queue sits behind the admin capability gate.
 	var comments []*commentdomain.Comment
-	if role == adminRoleName {
+	if isAdmin {
 		comments, err = h.commentService.GetCommentsForModeration(r.Context(), contentID)
 	} else {
 		comments, err = h.commentService.GetCommentsForContent(r.Context(), contentID)
@@ -323,7 +344,6 @@ func (h *CommentHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusUnauthorized, "UNAUTHORIZED", "User not authenticated", nil)
 		return
 	}
-	role := authenticatedRole(r)
 
 	contentID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil || contentID <= 0 {
@@ -356,7 +376,7 @@ func (h *CommentHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var delErr error
-	if role == adminRoleName {
+	if h.adminAllowed(r) {
 		delErr = h.commentService.DeleteComment(r.Context(), commentID)
 	} else {
 		delErr = h.commentService.DeleteOwnComment(r.Context(), commentID, principal)
@@ -377,16 +397,15 @@ func (h *CommentHandler) Delete(w http.ResponseWriter, r *http.Request) {
 }
 
 // UpdateStatus handles PUT /api/v1/content/{id}/comments/{commentId}/status. It
-// is admin-only (a non-admin API key gets 403 FORBIDDEN). The path content id is
+// is admin-only (a non-admin API key gets 403). The path content id is
 // bound to the comment (a mismatch yields a clean 404), then it delegates to
 // UpdateCommentStatus, which validates the status (a valid
 // commentdomain.CommentStatus — pending/approved/rejected/spam; an unknown value
 // returns ErrInvalidCommentStatus → 400 VALIDATION_ERROR). The updated comment
 // is returned so the caller sees the new status.
 func (h *CommentHandler) UpdateStatus(w http.ResponseWriter, r *http.Request) {
-	role := authenticatedRole(r)
-	if role != adminRoleName {
-		httpx.Error(w, http.StatusForbidden, "FORBIDDEN", "comment moderation is admin-only", nil)
+	if !h.adminAllowed(r) {
+		httpx.Error(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
 		return
 	}
 

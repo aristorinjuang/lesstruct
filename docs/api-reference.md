@@ -523,7 +523,7 @@ Create, list, delete, and moderate comments on a content item. The agent comment
 
 > **Comments can be disabled entirely.** With `[comments] enabled = false` in `config.toml`, **every** comment route in all three realms is unmounted — agent, public, and browser admin — and requests return `404`. `allowComments` is also forced to `false` on every content item, the admin UI hides all comment surfaces, and `POST /api/auth/register` returns `403 REGISTRATION_DISABLED`. See [configuration.md](configuration.md).
 
-> **Browser-admin moderation queue.** The admin panel additionally exposes `GET /api/v1/comments/pending` (JWT + CSRF, **Admin only** — not part of the Bearer `/api/v1` agent surface). It returns every comment currently in the `pending` status across all content, each enriched with `contentId`, `contentTitle`, and `contentSlug` so the global moderation queue can link back to the originating post. The same response shape applies to the per-content admin route `GET /api/v1/content_items/{id}/comments`.
+> **Browser-admin moderation queue.** The admin panel additionally exposes `GET /api/v1/comments/pending` (JWT + CSRF, **Admin only** — not part of the Bearer `/api/v1` agent surface). It returns every comment currently in the `pending` status across all content, each enriched with `contentId`, `contentTitle`, and `contentSlug` so the global moderation queue can link back to the originating post. The same response shape applies to the per-content admin route `GET /api/v1/content_items/{id}/comments`. All four moderation endpoints (pending list, per-content moderation view, status update, delete) enforce the `Admin` capability in-handler as well as at the router (`403 INSUFFICIENT_PERMISSIONS` otherwise).
 
 > **Rendering comment text.** Comment text is validated on input (1–2000 chars, no HTML) and the built-in Go `html/template` theme auto-escapes it on output. It is, however, returned **verbatim** in the JSON API's `comment` field. Any consumer that renders it — a custom theme, or an agent frontend (React/Vue/Angular) — must HTML-escape it on output: never bind it with `v-html`, `[innerHTML]`, or `dangerouslySetInnerHTML`. The server's input validation is a first layer, not a guarantee that a downstream renderer is safe.
 
@@ -886,7 +886,7 @@ Renders the installed theme's homepage to a standalone HTML document with popula
 
 ## AI plugin generation
 
-> Requires `AI_PLUGGEN_API_KEY` or `AI_TEXT_GENERATION_API_KEY` for generate and build (see [Configuration](../configuration.md)). The `/api/health` feature flags are `pluginGeneration` and (for builds) `pluginBuild`. Listing, downloading, deleting, and reading installed-plugin status need no AI key.
+> Requires `AI_PLUGGEN_API_KEY` or `AI_TEXT_GENERATION_API_KEY` for generate and build (see [Configuration](../configuration.md)). The `/api/health` feature flags are `pluginGeneration` and (for builds) `pluginBuild`. Listing, downloading, deleting, and reading installed-plugin status need no AI key. Generate/build require the `Publish` capability; management requires `Admin` (`403 INSUFFICIENT_PERMISSIONS` otherwise).
 
 ### Generate
 
@@ -938,7 +938,7 @@ These six endpoints are dual-realm: the browser admin panel drives them with a s
 
 ## AI module generation
 
-> Requires `AI_MODGEN_API_KEY` or `AI_TEXT_GENERATION_API_KEY` for generate (see [Configuration](../configuration.md)). The `/api/health` feature flag is `moduleGeneration`. Listing, downloading, and deleting staged projects need no AI key; apply/unapply additionally require `MODULE_APPLY_ENABLED`.
+> Requires `AI_MODGEN_API_KEY` or `AI_TEXT_GENERATION_API_KEY` for generate (see [Configuration](../configuration.md)). The `/api/health` feature flag is `moduleGeneration`. Listing, downloading, and deleting staged projects need no AI key; apply/unapply additionally require `MODULE_APPLY_ENABLED`. Generate requires the `Publish` capability; management (including apply/unapply) requires `Admin` (`403 INSUFFICIENT_PERMISSIONS` otherwise).
 
 ### Generate
 

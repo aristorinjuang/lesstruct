@@ -358,3 +358,92 @@ func TestPluginGenHandlerGenerateBodyCap(t *testing.T) {
 		})
 	}
 }
+
+type stubPluginGenRoles struct {
+	publish map[string]bool
+	admin   map[string]bool
+}
+
+func (s stubPluginGenRoles) CanPublish(name string) bool {
+	return s.publish[name]
+}
+
+func (s stubPluginGenRoles) IsAdmin(name string) bool {
+	return s.admin[name]
+}
+
+func withRolesMember(req *http.Request, roles ...string) *http.Request {
+	ctx := kernel.ContextWithPrincipal(req.Context(), kernel.Principal{ID: "2", Username: "member", Roles: roles})
+	return req.WithContext(ctx)
+}
+
+func TestPluginGenHandler_RoleGate(t *testing.T) {
+	tests := []struct {
+		name     string
+		roles    []string
+		endpoint string
+		expected int
+	}{
+		{
+			name:     "commentator cannot generate",
+			roles:    []string{"Commentator"},
+			endpoint: "generate",
+			expected: http.StatusForbidden,
+		},
+		{
+			name:     "commentator cannot build",
+			roles:    []string{"Commentator"},
+			endpoint: "build",
+			expected: http.StatusForbidden,
+		},
+		{
+			name:     "contributor cannot list projects",
+			roles:    []string{"Contributor"},
+			endpoint: "list",
+			expected: http.StatusForbidden,
+		},
+		{
+			name:     "contributor cannot read status",
+			roles:    []string{"Contributor"},
+			endpoint: "status",
+			expected: http.StatusForbidden,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &fakeService{project: testProject()}
+			roles := stubPluginGenRoles{
+				publish: map[string]bool{"Contributor": true, "Admin": true},
+				admin:   map[string]bool{"Admin": true},
+			}
+			h := api.NewPluginGenHandler(svc, nil, nil, 0, api.WithRoleService(roles))
+
+			var req *http.Request
+			w := httptest.NewRecorder()
+			switch tt.endpoint {
+			case "generate":
+				payload, _ := json.Marshal(map[string]any{"description": "x", "hooks": []string{"before_save"}})
+				req = httptest.NewRequest(http.MethodPost, "/api/v1/plugingen/generate", bytes.NewReader(payload))
+				req = withRolesMember(req, tt.roles...)
+				h.Generate(w, req)
+			case "build":
+				req = httptest.NewRequest(http.MethodPost, "/api/v1/plugingen/projects/my-plugin/build", nil)
+				req = withRolesMember(req, tt.roles...)
+				req = withChiParam(req, "name", "my-plugin")
+				h.Build(w, req)
+			case "list":
+				req = httptest.NewRequest(http.MethodGet, "/api/v1/plugingen/projects", nil)
+				req = withRolesMember(req, tt.roles...)
+				h.List(w, req)
+			case "status":
+				req = httptest.NewRequest(http.MethodGet, "/api/v1/plugins", nil)
+				req = withRolesMember(req, tt.roles...)
+				h.Status(w, req)
+			}
+
+			require.Equal(t, tt.expected, w.Code)
+			require.Contains(t, w.Body.String(), "INSUFFICIENT_PERMISSIONS")
+		})
+	}
+}

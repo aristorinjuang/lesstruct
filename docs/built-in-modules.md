@@ -92,7 +92,10 @@ first-login bootstrap for default credentials. Requires `users`.
 
 The comment system across all three realms: agent posting under content,
 public per-item lists, and browser moderation (pending queue,
-my-comments). Commentator-role gating flows through the same registry.
+my-comments). Commentator-role gating flows through the same registry
+(posting by `CanComment`); the moderation endpoints (pending list, status
+update, delete, moderation view, plus the agent status update) are gated
+in-handler by `IsAdmin`, mirroring the router's `ModerationOnly` gate.
 Requires `users`.
 
 ### reactions
@@ -179,7 +182,8 @@ supported child-theme path. Leaf.
 
 AI text features: enhance, translate, and on-brand HTML generation
 (theme-aware prompts, media context). Bring-your-own key via the AI text
-settings. Leaf.
+settings. Enhance/translate are gated in-handler by the `CanPublish`
+capability (403 `INSUFFICIENT_PERMISSIONS` otherwise). Leaf.
 
 ### themegen
 
@@ -191,15 +195,17 @@ parse always, plus template parse and smoke renders when templates are present
 Downloadable as `.zip` or activatable in place (`[theme]` active, hot-applied).
 Bring-your-own key via the AI theme settings (`AI_THEMGEN_*`, falling back to
 `AI_TEXT_GENERATION_*`) for generate and preview; managing installed themes
-(list/download/activate/deactivate/snapshot) needs no key. Leaf.
+(list/download/activate/deactivate/snapshot) needs no key. Generate and the
+preview trio are gated in-handler by `CanPublish`, management by `IsAdmin`
+(403 `INSUFFICIENT_PERMISSIONS` otherwise). Leaf.
 
 ### plugingen
 
-AI plugin generation: validated WASM plugin projects (`main.go` + `go.mod` + a `project.json` manifest) from a natural-language brief. Every result is validated before install — file contract, Go parse (dependency-free `go.mod`), hook-export and host-function policy with grant coverage, plus a generated-content scan — with a bounded two-attempt repair loop feeding findings back to the model. Downloadable as `.zip`; install by compiling with TinyGo and dropping the `.wasm` into `plugins/`, or build on the server (explicit opt-in plus TinyGo: the builder compiles, load-checks in wazero, and installs the `.wasm` with the synthesized manifest, hot-reloaded in `DEV_MODE`). Listing, downloading, deleting, and installed-plugin status need no AI key; only generate and build stay key-gated. Bring-your-own key via the AI plugin settings (`AI_PLUGGEN_*`, falling back to `AI_TEXT_GENERATION_*`). Leaf.
+AI plugin generation: validated WASM plugin projects (`main.go` + `go.mod` + a `project.json` manifest) from a natural-language brief. Every result is validated before install — file contract, Go parse (dependency-free `go.mod`), hook-export and host-function policy with grant coverage, plus a generated-content scan — with a bounded two-attempt repair loop feeding findings back to the model. Downloadable as `.zip`; install by compiling with TinyGo and dropping the `.wasm` into `plugins/`, or build on the server (explicit opt-in plus TinyGo: the builder compiles, load-checks in wazero, and installs the `.wasm` with the synthesized manifest, hot-reloaded in `DEV_MODE`). Listing, downloading, deleting, and installed-plugin status need no AI key; only generate and build stay key-gated. Bring-your-own key via the AI plugin settings (`AI_PLUGGEN_*`, falling back to `AI_TEXT_GENERATION_*`). Generate/build are gated in-handler by `CanPublish`, management by `IsAdmin` (403 `INSUFFICIENT_PERMISSIONS` otherwise). Leaf.
 
 ### modgen
 
-AI module generation: validated Tier 1 Go module projects (`go.mod` + `module.go` + `README.md` plus domain/api/store/admin overlays) from a natural-language brief. Every result is validated before staging — file contract, Go parse, the `kernel.Module` lifecycle shape, the layer import policy (no `lesstruct/internal`, no transport/SQL in `domain/`, `api/` through `kernel/httpx`), `go.mod` hygiene (kernel required at the host version, no `replace`), and migration hygiene (idempotent, no cross-module FKs), plus a generated-content scan — with a bounded two-attempt repair loop feeding findings back to the model. Downloadable as `.zip` with an `INSTALL.md` (custom-edition wiring + rebuild steps): Tier 1 modules link at compile time, so there is no runtime install. On apply-enabled servers the download is replaced by the apply flow (refuse-first guards, verify, per-step outcomes) and unapply reverses it. Listing, downloading, and deleting staged projects need no AI key; only generate stays key-gated (apply/unapply keep the `MODULE_APPLY_ENABLED` gate). Bring-your-own key via the AI module settings (`AI_MODGEN_*`, falling back to `AI_TEXT_GENERATION_*`). Leaf.
+AI module generation: validated Tier 1 Go module projects (`go.mod` + `module.go` + `README.md` plus domain/api/store/admin overlays) from a natural-language brief. Every result is validated before staging — file contract, Go parse, the `kernel.Module` lifecycle shape, the layer import policy (no `lesstruct/internal`, no transport/SQL in `domain/`, `api/` through `kernel/httpx`), `go.mod` hygiene (kernel required at the host version, no `replace`), and migration hygiene (idempotent, no cross-module FKs), plus a generated-content scan — with a bounded two-attempt repair loop feeding findings back to the model. Downloadable as `.zip` with an `INSTALL.md` (custom-edition wiring + rebuild steps): Tier 1 modules link at compile time, so there is no runtime install. On apply-enabled servers the download is replaced by the apply flow (refuse-first guards, verify, per-step outcomes) and unapply reverses it. Listing, downloading, and deleting staged projects need no AI key; only generate stays key-gated (apply/unapply keep the `MODULE_APPLY_ENABLED` gate). Bring-your-own key via the AI module settings (`AI_MODGEN_*`, falling back to `AI_TEXT_GENERATION_*`). Generate is gated in-handler by `CanPublish`, management (list/download/delete/apply/unapply) by `IsAdmin` (403 `INSUFFICIENT_PERMISSIONS` otherwise). Leaf.
 
 ### speech
 
@@ -207,7 +213,8 @@ Voice dictation: transcribe recorded speech (Meta Muse Voice Transcribe by
 default, or any OpenAI-compatible transcription endpoint) and enhance the
 transcript into TipTap content with a suggested title and meta description
 via the textgen service. Bring-your-own keys via the AI speech and text
-settings — both keys are required. Leaf.
+settings — both keys are required. Transcribe is gated in-handler by the
+`CanPublish` capability (403 `INSUFFICIENT_PERMISSIONS` otherwise). Leaf.
 
 ### importers
 

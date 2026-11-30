@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -206,6 +207,27 @@ type ThemeSnapshotter interface {
 	SnapshotTheme(name string) (string, error)
 }
 
+// RoleCapabilities is the narrow role-registry seam this handler depends on.
+// Core satisfies it with an adapter over *role.Service (which cannot be
+// imported here); the users module implements it natively when it lands.
+type RoleCapabilities interface {
+	CanPublish(name string) bool
+	IsAdmin(name string) bool
+}
+
+// ThemGenHandlerOption configures a ThemGenHandler. A role service makes the
+// publish and admin capabilities config-driven; without one every
+// authenticated user may call every endpoint (the legacy behavior).
+type ThemGenHandlerOption func(*ThemGenHandler)
+
+// WithRoleService attaches the config-driven role registry so generation is
+// gated by CanPublish and management by IsAdmin.
+func WithRoleService(rs RoleCapabilities) ThemGenHandlerOption {
+	return func(h *ThemGenHandler) {
+		h.roleService = rs
+	}
+}
+
 // ThemGenHandler serves the AI theme generator surface: generate, list,
 // download, activate, deactivate, delete, preview, preview status, and
 // snapshot.
@@ -218,6 +240,37 @@ type ThemGenHandler struct {
 	snapshotter    ThemeSnapshotter
 	logger         kernel.Logger
 	defaultEdition themegendomain.Edition
+	roleService    RoleCapabilities
+}
+
+// publishAllowed reports whether the caller's role may generate. Without a
+// role service every authenticated user may, matching the legacy behavior.
+func (h *ThemGenHandler) publishAllowed(r *http.Request) bool {
+	if h.roleService == nil {
+		return true
+	}
+	principal, ok := kernel.PrincipalFromContext(r.Context())
+	if !ok {
+		return false
+	}
+	return slices.ContainsFunc(principal.Roles, func(role string) bool {
+		return h.roleService.CanPublish(role)
+	})
+}
+
+// adminAllowed reports whether the caller's role may manage themes. Without a
+// role service every authenticated user may, matching the legacy behavior.
+func (h *ThemGenHandler) adminAllowed(r *http.Request) bool {
+	if h.roleService == nil {
+		return true
+	}
+	principal, ok := kernel.PrincipalFromContext(r.Context())
+	if !ok {
+		return false
+	}
+	return slices.ContainsFunc(principal.Roles, func(role string) bool {
+		return h.roleService.IsAdmin(role)
+	})
 }
 
 func (h *ThemGenHandler) requirePrincipal(w http.ResponseWriter, r *http.Request) bool {
@@ -255,6 +308,10 @@ func (h *ThemGenHandler) SetSnapshotRenderer(snapshotter ThemeSnapshotter) {
 // auto-installs it as inactive.
 func (h *ThemGenHandler) Generate(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
+		return
+	}
+	if !h.publishAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
 		return
 	}
 	if h.service == nil {
@@ -312,6 +369,10 @@ func (h *ThemGenHandler) List(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
 		return
 	}
+	if !h.adminAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
 	if h.service == nil {
 		sendErrorResponse(w, http.StatusServiceUnavailable, "generation_unavailable", "Theme generation is not configured", nil)
 		return
@@ -332,6 +393,10 @@ func (h *ThemGenHandler) List(w http.ResponseWriter, r *http.Request) {
 // Download streams the theme zip with a THEME_DIR install README.
 func (h *ThemGenHandler) Download(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
+		return
+	}
+	if !h.adminAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
 		return
 	}
 	if h.service == nil {
@@ -362,6 +427,10 @@ func (h *ThemGenHandler) Download(w http.ResponseWriter, r *http.Request) {
 // error so activation stays transactional.
 func (h *ThemGenHandler) Activate(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
+		return
+	}
+	if !h.adminAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
 		return
 	}
 	if h.service == nil {
@@ -417,6 +486,10 @@ func (h *ThemGenHandler) Deactivate(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
 		return
 	}
+	if !h.adminAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
 	if h.activations == nil {
 		sendErrorResponse(w, http.StatusServiceUnavailable, "activation_failed", "Theme activation is not configured", nil)
 		return
@@ -445,6 +518,10 @@ func (h *ThemGenHandler) Deactivate(w http.ResponseWriter, r *http.Request) {
 // Delete removes an installed theme (409 while active).
 func (h *ThemGenHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
+		return
+	}
+	if !h.adminAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
 		return
 	}
 	if h.service == nil {
@@ -494,6 +571,10 @@ func (h *ThemGenHandler) Preview(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
 		return
 	}
+	if !h.publishAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
 	if h.service == nil || h.previewKey == nil {
 		sendErrorResponse(w, http.StatusServiceUnavailable, "preview_unavailable", "Theme preview is not configured", nil)
 		return
@@ -529,6 +610,10 @@ func (h *ThemGenHandler) StopPreview(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
 		return
 	}
+	if !h.publishAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
 	ClearPreviewCookie(w, h.previewSecure)
 	sendSuccessResponse(w, http.StatusOK, map[string]any{"preview": false})
 }
@@ -539,6 +624,10 @@ func (h *ThemGenHandler) StopPreview(w http.ResponseWriter, r *http.Request) {
 // and the answer is always false.
 func (h *ThemGenHandler) PreviewStatus(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
+		return
+	}
+	if !h.publishAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
 		return
 	}
 	if h.previewKey == nil {
@@ -564,6 +653,10 @@ func (h *ThemGenHandler) PreviewStatus(w http.ResponseWriter, r *http.Request) {
 // unavailable.
 func (h *ThemGenHandler) Snapshot(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
+		return
+	}
+	if !h.adminAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
 		return
 	}
 	if h.snapshotter == nil {
@@ -601,6 +694,7 @@ func NewThemGenHandler(
 	logger kernel.Logger,
 	defaultEdition themegendomain.Edition,
 	reloader ThemeReloader,
+	opts ...ThemGenHandlerOption,
 ) *ThemGenHandler {
 	if logger == nil {
 		logger = discardLogger{}
@@ -608,11 +702,15 @@ func NewThemGenHandler(
 	if defaultEdition == "" {
 		defaultEdition = themegendomain.EditionBlog
 	}
-	return &ThemGenHandler{
+	h := &ThemGenHandler{
 		service:        service,
 		activations:    activations,
 		reloader:       reloader,
 		logger:         logger,
 		defaultEdition: defaultEdition,
 	}
+	for _, opt := range opts {
+		opt(h)
+	}
+	return h
 }

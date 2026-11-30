@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -69,11 +70,47 @@ func (discardLogger) Info(string, ...any) {}
 
 func (discardLogger) Error(string, ...any) {}
 
+// RoleCapabilities is the narrow role-registry seam this handler depends on.
+// Core satisfies it with an adapter over *role.Service (which cannot be
+// imported here); the users module implements it natively when it lands.
+type RoleCapabilities interface {
+	CanPublish(name string) bool
+}
+
+// SpeechHandlerOption configures a SpeechHandler. A role service makes the
+// publish capability config-driven; without one every authenticated user may
+// transcribe (the legacy behavior).
+type SpeechHandlerOption func(*SpeechHandler)
+
+// WithRoleService attaches the config-driven role registry so transcribe is
+// gated by the caller's CanPublish capability.
+func WithRoleService(rs RoleCapabilities) SpeechHandlerOption {
+	return func(h *SpeechHandler) {
+		h.roleService = rs
+	}
+}
+
 // SpeechHandler handles voice-dictation transcription requests.
 type SpeechHandler struct {
 	transcriber SpeechTranscriber
 	enhancer    TranscriptionEnhancer
 	logger      kernel.Logger
+	roleService RoleCapabilities
+}
+
+// publishAllowed reports whether the caller's role may dictate. Without a
+// role service every authenticated user may, matching the legacy behavior.
+func (h *SpeechHandler) publishAllowed(r *http.Request) bool {
+	if h.roleService == nil {
+		return true
+	}
+	principal, ok := kernel.PrincipalFromContext(r.Context())
+	if !ok {
+		return false
+	}
+	return slices.ContainsFunc(principal.Roles, func(role string) bool {
+		return h.roleService.CanPublish(role)
+	})
 }
 
 // Transcribe handles the "Dictate with AI" endpoint: it transcribes the
@@ -82,6 +119,10 @@ type SpeechHandler struct {
 func (h *SpeechHandler) Transcribe(w http.ResponseWriter, r *http.Request) {
 	if _, ok := kernel.PrincipalFromContext(r.Context()); !ok {
 		sendErrorResponse(w, http.StatusUnauthorized, "unauthorized", "User not authenticated", nil)
+		return
+	}
+	if !h.publishAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
 		return
 	}
 
@@ -166,13 +207,18 @@ func NewSpeechHandler(
 	transcriber SpeechTranscriber,
 	enhancer TranscriptionEnhancer,
 	logger kernel.Logger,
+	opts ...SpeechHandlerOption,
 ) *SpeechHandler {
 	if logger == nil {
 		logger = discardLogger{}
 	}
-	return &SpeechHandler{
+	h := &SpeechHandler{
 		transcriber: transcriber,
 		enhancer:    enhancer,
 		logger:      logger,
 	}
+	for _, opt := range opts {
+		opt(h)
+	}
+	return h
 }

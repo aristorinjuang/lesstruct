@@ -768,3 +768,90 @@ func TestThemGenHandler_Deactivate(t *testing.T) {
 		})
 	}
 }
+
+type stubThemeGenRoles struct {
+	publish map[string]bool
+	admin   map[string]bool
+}
+
+func (s stubThemeGenRoles) CanPublish(name string) bool {
+	return s.publish[name]
+}
+
+func (s stubThemeGenRoles) IsAdmin(name string) bool {
+	return s.admin[name]
+}
+
+func withRolesPrincipal(req *http.Request, roles ...string) *http.Request {
+	ctx := kernel.ContextWithPrincipal(req.Context(), kernel.Principal{ID: "2", Username: "member", Roles: roles})
+	return req.WithContext(ctx)
+}
+
+func TestThemGenHandler_RoleGate(t *testing.T) {
+	tests := []struct {
+		name     string
+		roles    []string
+		endpoint string
+		expected int
+	}{
+		{
+			name:     "commentator cannot generate",
+			roles:    []string{"Commentator"},
+			endpoint: "generate",
+			expected: http.StatusForbidden,
+		},
+		{
+			name:     "contributor cannot list themes",
+			roles:    []string{"Contributor"},
+			endpoint: "list",
+			expected: http.StatusForbidden,
+		},
+		{
+			name:     "commentator cannot preview",
+			roles:    []string{"Commentator"},
+			endpoint: "preview",
+			expected: http.StatusForbidden,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := apimocks.NewMockThemeService(t)
+			roles := stubThemeGenRoles{
+				publish: map[string]bool{"Contributor": true, "Admin": true},
+				admin:   map[string]bool{"Admin": true},
+			}
+			h := api.NewThemGenHandler(
+				svc,
+				nil,
+				nil,
+				themegendomain.EditionBlog,
+				nil,
+				api.WithRoleService(roles),
+			)
+
+			var req *http.Request
+			w := httptest.NewRecorder()
+			switch tt.endpoint {
+			case "generate":
+				payload, _ := json.Marshal(map[string]any{"description": "A theme"})
+				req = httptest.NewRequest(http.MethodPost, "/api/v1/themegen/generate", bytes.NewReader(payload))
+				req = withRolesPrincipal(req, tt.roles...)
+				h.Generate(w, req)
+			case "list":
+				req = httptest.NewRequest(http.MethodGet, "/api/v1/themegen/themes", nil)
+				req = withRolesPrincipal(req, tt.roles...)
+				h.List(w, req)
+			case "preview":
+				h.SetPreviewKey(previewTestKey(), false)
+				req = httptest.NewRequest(http.MethodPost, "/api/v1/themegen/themes/midnight-serif/preview", nil)
+				req = withRolesPrincipal(req, tt.roles...)
+				req = withChiParam(req, "name", "midnight-serif")
+				h.Preview(w, req)
+			}
+
+			require.Equal(t, tt.expected, w.Code)
+			require.Contains(t, w.Body.String(), "INSUFFICIENT_PERMISSIONS")
+		})
+	}
+}

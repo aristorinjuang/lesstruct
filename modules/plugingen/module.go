@@ -56,12 +56,22 @@ func WithLogger(logger kernel.Logger) Option {
 	}
 }
 
+// WithRoles attaches the role registry for the publish and admin gates.
+// Without one every authenticated caller may call every endpoint (the legacy
+// behavior).
+func WithRoles(roles api.RoleCapabilities) Option {
+	return func(m *Module) {
+		m.roles = roles
+	}
+}
+
 // Module is the plugingen kernel module.
 type Module struct {
 	service      *plugingendomain.Service
 	status       api.PluginStatusReader
 	logger       kernel.Logger
 	buildTimeout time.Duration
+	roles        api.RoleCapabilities
 	handler      *api.PluginGenHandler
 }
 
@@ -127,6 +137,6 @@ func New(opts ...Option) *Module {
 	if m.service != nil {
 		svc = m.service
 	}
-	m.handler = api.NewPluginGenHandler(svc, m.status, m.logger, m.buildTimeout)
+	m.handler = api.NewPluginGenHandler(svc, m.status, m.logger, m.buildTimeout, api.WithRoleService(m.roles))
 	return m
 }

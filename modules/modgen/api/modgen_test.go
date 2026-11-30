@@ -650,3 +650,82 @@ func TestModuleGenHandlerApplyBusy(t *testing.T) {
 		})
 	}
 }
+
+type stubModGenRoles struct {
+	publish map[string]bool
+	admin   map[string]bool
+}
+
+func (s stubModGenRoles) CanPublish(name string) bool {
+	return s.publish[name]
+}
+
+func (s stubModGenRoles) IsAdmin(name string) bool {
+	return s.admin[name]
+}
+
+func withRolesPrincipal(req *http.Request, roles ...string) *http.Request {
+	ctx := kernel.ContextWithPrincipal(req.Context(), kernel.Principal{ID: "2", Username: "member", Roles: roles})
+	return req.WithContext(ctx)
+}
+
+func TestModuleGenHandler_RoleGate(t *testing.T) {
+	tests := []struct {
+		name     string
+		roles    []string
+		endpoint string
+		expected int
+	}{
+		{
+			name:     "commentator cannot generate",
+			roles:    []string{"Commentator"},
+			endpoint: "generate",
+			expected: http.StatusForbidden,
+		},
+		{
+			name:     "contributor cannot list projects",
+			roles:    []string{"Contributor"},
+			endpoint: "list",
+			expected: http.StatusForbidden,
+		},
+		{
+			name:     "contributor cannot apply project",
+			roles:    []string{"Contributor"},
+			endpoint: "apply",
+			expected: http.StatusForbidden,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &fakeService{project: testModule()}
+			var svcIface api.ModuleService = svc
+			roles := stubModGenRoles{
+				publish: map[string]bool{"Contributor": true, "Admin": true},
+				admin:   map[string]bool{"Admin": true},
+			}
+			h := api.NewModuleGenHandler(svcIface, nil, 0, api.WithRoleService(roles))
+
+			var req *http.Request
+			rec := httptest.NewRecorder()
+			switch tt.endpoint {
+			case "generate":
+				payload, _ := json.Marshal(map[string]any{"description": "A forum module"})
+				req = httptest.NewRequest(http.MethodPost, "/api/v1/modgen/generate", bytes.NewReader(payload))
+				req = withRolesPrincipal(req, tt.roles...)
+				h.Generate(rec, req)
+			case "list":
+				req = httptest.NewRequest(http.MethodGet, "/api/v1/modgen/projects", nil)
+				req = withRolesPrincipal(req, tt.roles...)
+				h.List(rec, req)
+			case "apply":
+				req = withChiParam(httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(`{}`)), "name", "forum")
+				req = withRolesPrincipal(req, tt.roles...)
+				h.Apply(rec, req)
+			}
+
+			require.Equal(t, tt.expected, rec.Code)
+			require.Contains(t, rec.Body.String(), "INSUFFICIENT_PERMISSIONS")
+		})
+	}
+}

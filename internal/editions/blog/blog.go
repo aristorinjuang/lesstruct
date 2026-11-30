@@ -314,6 +314,7 @@ func (s *state) wire(core *app.Core) error {
 		textgenmodule.WithService(textGenService),
 		textgenmodule.WithMediaLister(core.MediaService),
 		textgenmodule.WithLogger(modules.NewLogger(core.Logger)),
+		textgenmodule.WithRoles(NewTextGenRoleCapabilities(core.RoleService)),
 	)
 	core.Candidates = append(core.Candidates, s.textgenModule)
 	hs.TextGen = s.textgenModule.Handler()
@@ -388,6 +389,7 @@ func (s *state) wire(core *app.Core) error {
 		themenmodule.WithSnapshotRenderer(s),
 		themenmodule.WithEdition(themGenEdition),
 		themenmodule.WithLogger(modules.NewLogger(core.Logger)),
+		themenmodule.WithRoles(NewThemeGenRoleCapabilities(core.RoleService)),
 	)
 	core.Candidates = append(core.Candidates, s.themegenModule)
 	hs.ThemGen = s.themegenModule.Handler()
@@ -433,6 +435,7 @@ func (s *state) wire(core *app.Core) error {
 		plugingenmodule.WithStatusReader(NewPluginStatusReader(core.PluginSystem)),
 		plugingenmodule.WithBuildTimeout(cfg.PluginBuildTimeout),
 		plugingenmodule.WithLogger(modules.NewLogger(core.Logger)),
+		plugingenmodule.WithRoles(NewPluginGenRoleCapabilities(core.RoleService)),
 	)
 	core.Candidates = append(core.Candidates, s.plugingenModule)
 	hs.PlugGen = s.plugingenModule.Handler()
@@ -483,6 +486,7 @@ func (s *state) wire(core *app.Core) error {
 	s.modgenModule = modgenmodule.New(
 		modgenmodule.WithService(modgenService),
 		modgenmodule.WithLogger(modules.NewLogger(core.Logger)),
+		modgenmodule.WithRoles(NewModGenRoleCapabilities(core.RoleService)),
 	)
 	core.Candidates = append(core.Candidates, s.modgenModule)
 	hs.ModGen = s.modgenModule.Handler()
@@ -519,6 +523,7 @@ func (s *state) wire(core *app.Core) error {
 		speechmodule.WithTranscriber(speechService),
 		speechmodule.WithEnhancer(textGenService),
 		speechmodule.WithLogger(modules.NewLogger(core.Logger)),
+		speechmodule.WithRoles(NewSpeechRoleCapabilities(core.RoleService)),
 	)
 	core.Candidates = append(core.Candidates, s.speechModule)
 	hs.Speech = s.speechModule.Handler()

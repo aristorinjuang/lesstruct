@@ -82,6 +82,15 @@ func WithLogger(logger kernel.Logger) Option {
 	}
 }
 
+// WithRoles attaches the role registry for the publish and admin gates.
+// Without one every authenticated caller may call every endpoint (the legacy
+// behavior).
+func WithRoles(roles api.RoleCapabilities) Option {
+	return func(m *Module) {
+		m.roles = roles
+	}
+}
+
 // Module is the themegen kernel module.
 type Module struct {
 	service       *themegendomain.Service
@@ -92,6 +101,7 @@ type Module struct {
 	snapshotter   api.ThemeSnapshotter
 	edition       themegendomain.Edition
 	logger        kernel.Logger
+	roles         api.RoleCapabilities
 	handler       *api.ThemGenHandler
 }
 
@@ -161,7 +171,7 @@ func New(opts ...Option) *Module {
 	if m.service != nil {
 		svc = m.service
 	}
-	m.handler = api.NewThemGenHandler(svc, m.activations, m.logger, m.edition, m.reloader)
+	m.handler = api.NewThemGenHandler(svc, m.activations, m.logger, m.edition, m.reloader, api.WithRoleService(m.roles))
 	if m.previewKey != nil {
 		m.handler.SetPreviewKey(m.previewKey, m.previewSecure)
 	}
