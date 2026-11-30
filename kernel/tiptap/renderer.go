@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"html"
 	"strings"
+
+	"github.com/aristorinjuang/lesstruct/kernel/sanitize"
 )
 
 // mobileMaxWidth caps what small viewports may load: the widest rendition at
@@ -63,14 +65,16 @@ func largestVariantSize(variants []ImageVariant) (width, height int) {
 }
 
 // firstImageSrc walks the document depth-first and returns the src of the
-// first image node. The first content image is the LCP element on post and
-// page views, so the renderer prioritizes exactly that one.
+// first image node with a safe renderable src. The first content image is
+// the LCP element on post and page views, so the renderer prioritizes
+// exactly that one. Unsafe srcs never render, so they are skipped here to
+// keep the eager-load marker on the first image that actually renders.
 func firstImageSrc(doc document) string {
 	var walk func(nodes []node) string
 	walk = func(nodes []node) string {
 		for i := range nodes {
 			if nodes[i].Type == "image" {
-				if src, _ := nodes[i].Attrs["src"].(string); src != "" {
+				if src, _ := nodes[i].Attrs["src"].(string); src != "" && sanitize.IsSafeMediaURL(src) {
 					return src
 				}
 			}
@@ -240,6 +244,9 @@ func (r Renderer) renderImgTag(n node) string {
 	if src == "" {
 		return ""
 	}
+	if !sanitize.IsSafeMediaURL(src) {
+		return ""
+	}
 
 	var variants []ImageVariant
 	if r.imageResolver != nil {
@@ -375,6 +382,9 @@ func (r Renderer) renderBlockMath(n node) string {
 func (r Renderer) renderYoutube(n node) string {
 	src, _ := n.Attrs["src"].(string)
 	if src == "" {
+		return ""
+	}
+	if !sanitize.IsSafeMediaURL(src) {
 		return ""
 	}
 	return fmt.Sprintf(

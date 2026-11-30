@@ -1,7 +1,6 @@
 package sanitize
 
 import (
-	"net/url"
 	"regexp"
 
 	"github.com/microcosm-cc/bluemonday"
@@ -18,16 +17,7 @@ var (
 )
 
 func isSafeURLScheme(rawURL string) bool {
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return false
-	}
-	switch u.Scheme {
-	case "http", "https", "mailto", "":
-		return true
-	default:
-		return false
-	}
+	return IsSafeLinkURL(rawURL)
 }
 
 // Sanitizer applies the kernel HTML policies: strict plain-text stripping

@@ -796,6 +796,8 @@ Enhance existing rich-text content or generate HTML/CSS from a natural-language 
 
 **Response:** `200 OK` with `{ "data": { "content": "...", "title": "...", "metaDescription": "..." } }`.
 
+A caller without the `Publish` capability gets `403 INSUFFICIENT_PERMISSIONS`.
+
 - `format=tiptap` → returns enhanced TipTap JSON in `content`, plus an AI-generated SEO `title` (max 60 characters, also suitable as the OG title) and `metaDescription` (max 160 characters).
 - `format=html` → returns an HTML fragment with `<style>` block first. The AI surfaces the user's media library images as context. `title` and `metaDescription` are omitted. Note: creating or updating `format: html` content strips the `<style>` block for every author (inline `style=""` attributes are unaffected) — page CSS belongs in the theme.
 
@@ -820,12 +822,14 @@ Translate content between languages, along with its SEO title and meta descripti
 
 **Response:** `200 OK` with `{ "data": { "content": "...", "title": "...", "metaDescription": "..." } }`.
 
+A caller without the `Publish` capability gets `403 INSUFFICIENT_PERMISSIONS`.
+
 - `format=tiptap` → returns translated TipTap JSON in `content` preserving structure, plus translated `title` and `metaDescription`.
 - `format=html` → returns translated HTML in `content` preserving tags, styles, and URLs — only visible text and `alt` attributes are translated — plus translated `title` and `metaDescription`.
 
 ## AI theme generation
 
-> Requires `AI_THEMGEN_API_KEY` or `AI_TEXT_GENERATION_API_KEY` for generate and preview (see [Configuration](../configuration.md)). The `/api/health` feature flag is `themeGeneration`. Listing, downloading, activating, deactivating, deleting, and snapshotting installed themes need no AI key.
+> Requires `AI_THEMGEN_API_KEY` or `AI_TEXT_GENERATION_API_KEY` for generate and preview (see [Configuration](../configuration.md)). The `/api/health` feature flag is `themeGeneration`. Listing, downloading, activating, deactivating, deleting, and snapshotting installed themes need no AI key. Generate and the preview trio require the `Publish` capability; management requires `Admin` (`403 INSUFFICIENT_PERMISSIONS` otherwise).
 
 ### Generate
 
@@ -1024,7 +1028,7 @@ Transcribe a dictated recording and enhance the transcript into TipTap content. 
 - `content` → enhanced TipTap JSON, ready to insert into the editor: punctuation and capitalization restored, spoken cues ("heading two", "bullet list", ...) applied as structure.
 - `title` (max 60 characters) and `metaDescription` (max 160 characters) → AI suggestions for empty fields.
 
-**Errors:** `401 unauthorized`, `400 invalid_request` (unparseable form), `400 invalid_audio`, `413 audio_too_large`, `400 invalid_content` (transcript too long), `502 transcription_failed` (provider failure, or no speech detected), `500 generation_failed` (enhancement failure).
+**Errors:** `401 unauthorized`, `403 INSUFFICIENT_PERMISSIONS` (caller lacks the `Publish` capability), `400 invalid_request` (unparseable form), `400 invalid_audio`, `413 audio_too_large`, `400 invalid_content` (transcript too long), `502 transcription_failed` (provider failure, or no speech detected), `500 generation_failed` (enhancement failure).
 
 ## OpenAPI snippet
 

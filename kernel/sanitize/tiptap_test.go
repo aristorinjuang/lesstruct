@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	sanitizedomain "github.com/aristorinjuang/lesstruct/kernel/sanitize"
+	"github.com/stretchr/testify/assert"
 )
 
 func TestValidateTipTapDocument(t *testing.T) {
@@ -692,4 +693,154 @@ func buildOversizedDoc(count int) string {
 		nodes[i] = `{"type": "paragraph", "content": [{"type": "text", "text": "x"}]}`
 	}
 	return fmt.Sprintf(`{"type": "doc", "content": [%s]}`, strings.Join(nodes, ","))
+}
+
+func TestIsSafeLinkURL(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected bool
+	}{
+		{
+			name:     "safe - https link",
+			input:    "https://example.com/path",
+			expected: true,
+		},
+		{
+			name:     "safe - http link",
+			input:    "http://example.com",
+			expected: true,
+		},
+		{
+			name:     "safe - mailto link",
+			input:    "mailto:test@example.com",
+			expected: true,
+		},
+		{
+			name:     "safe - relative link",
+			input:    "/about",
+			expected: true,
+		},
+		{
+			name:     "safe - anchor link",
+			input:    "#section",
+			expected: true,
+		},
+		{
+			name:     "safe - protocol-relative link",
+			input:    "//example.com/path",
+			expected: true,
+		},
+		{
+			name:     "safe - query link",
+			input:    "?query=1",
+			expected: true,
+		},
+		{
+			name:     "unsafe - javascript link",
+			input:    "javascript:alert(1)",
+			expected: false,
+		},
+		{
+			name:     "unsafe - uppercase javascript link",
+			input:    "JaVaScRiPt:alert(1)",
+			expected: false,
+		},
+		{
+			name:     "unsafe - vbscript link",
+			input:    "vbscript:MsgBox(1)",
+			expected: false,
+		},
+		{
+			name:     "unsafe - data link",
+			input:    "data:text/html,<script>alert(1)</script>",
+			expected: false,
+		},
+		{
+			name:     "unsafe - leading space link",
+			input:    " javascript:alert(1)",
+			expected: false,
+		},
+		{
+			name:     "unsafe - trailing space link",
+			input:    "javascript:alert(1) ",
+			expected: false,
+		},
+		{
+			name:     "unsafe - tab in scheme link",
+			input:    "jav\tascript:alert(1)",
+			expected: false,
+		},
+		{
+			name:     "unsafe - newline in scheme link",
+			input:    "java\nscript:alert(1)",
+			expected: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, sanitizedomain.IsSafeLinkURL(tt.input))
+		})
+	}
+}
+
+func TestIsSafeMediaURL(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected bool
+	}{
+		{
+			name:     "safe - https media",
+			input:    "https://example.com/photo.jpg",
+			expected: true,
+		},
+		{
+			name:     "safe - http media",
+			input:    "http://example.com/photo.jpg",
+			expected: true,
+		},
+		{
+			name:     "safe - relative media",
+			input:    "/uploads/photo.webp",
+			expected: true,
+		},
+		{
+			name:     "unsafe - javascript media",
+			input:    "javascript:alert(1)",
+			expected: false,
+		},
+		{
+			name:     "unsafe - data media",
+			input:    "data:image/svg+xml,<svg></svg>",
+			expected: false,
+		},
+		{
+			name:     "unsafe - vbscript media",
+			input:    "vbscript:MsgBox(1)",
+			expected: false,
+		},
+		{
+			name:     "unsafe - mailto media",
+			input:    "mailto:test@example.com",
+			expected: false,
+		},
+		{
+			name:     "unsafe - leading space media",
+			input:    " https://example.com/photo.jpg",
+			expected: false,
+		},
+		{
+			name:     "unsafe - control character media",
+			input:    "java\nscript:alert(1)",
+			expected: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, sanitizedomain.IsSafeMediaURL(tt.input))
+		})
+	}
 }

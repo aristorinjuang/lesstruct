@@ -3,6 +3,8 @@ package tiptap
 import (
 	"fmt"
 	"strings"
+
+	"github.com/aristorinjuang/lesstruct/kernel/sanitize"
 )
 
 const (
@@ -48,6 +50,9 @@ func renderMark(content string, m mark) string {
 func renderLinkMark(content string, attrs map[string]any) string {
 	href, _ := attrs["href"].(string)
 	if href == "" {
+		return content
+	}
+	if !sanitize.IsSafeLinkURL(href) {
 		return content
 	}
 

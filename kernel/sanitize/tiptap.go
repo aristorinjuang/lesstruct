@@ -271,6 +271,19 @@ func validateMark(mark map[string]any) error {
 }
 
 func isSafeHref(href string) bool {
+	return IsSafeLinkURL(href)
+}
+
+func isSafeSrc(src string) bool {
+	return IsSafeMediaURL(src)
+}
+
+// IsSafeLinkURL reports whether href uses an allow-listed scheme for rendered
+// links: http, https, mailto, or relative/same-page/anchor values with no
+// scheme. Anything else (javascript:, data:, vbscript:, parse failures from
+// control characters or leading whitespace) is unsafe and must not render as
+// a link.
+func IsSafeLinkURL(href string) bool {
 	u, err := url.Parse(href)
 	if err != nil {
 		return false
@@ -278,7 +291,10 @@ func isSafeHref(href string) bool {
 	return u.Scheme == "" || u.Scheme == "http" || u.Scheme == "https" || u.Scheme == "mailto"
 }
 
-func isSafeSrc(src string) bool {
+// IsSafeMediaURL reports whether src uses an allow-listed scheme for rendered
+// media: http, https, or relative values with no scheme. Mailto is not a
+// media scheme; anything else is unsafe and must not render.
+func IsSafeMediaURL(src string) bool {
 	u, err := url.Parse(src)
 	if err != nil {
 		return false

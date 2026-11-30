@@ -858,3 +858,147 @@ func TestRender_ImageMobilePicture(t *testing.T) {
 		})
 	}
 }
+
+func TestRender_UnsafeLinkDropped(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "pentest probe javascript link renders as text",
+			input:    `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","marks":[{"type":"link","attrs":{"href":"javascript:alert(1)"}}],"text":"js-link"}]}]}`,
+			expected: `<p class="content-wrapper">js-link</p>`,
+		},
+		{
+			name:     "uppercase javascript link renders as text",
+			input:    `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","marks":[{"type":"link","attrs":{"href":"JaVaScRiPt:alert(1)"}}],"text":"js-link"}]}]}`,
+			expected: `<p class="content-wrapper">js-link</p>`,
+		},
+		{
+			name:     "vbscript link renders as text",
+			input:    `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","marks":[{"type":"link","attrs":{"href":"vbscript:MsgBox(1)"}}],"text":"vb-link"}]}]}`,
+			expected: `<p class="content-wrapper">vb-link</p>`,
+		},
+		{
+			name:     "data link renders as text",
+			input:    `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","marks":[{"type":"link","attrs":{"href":"data:text/html;base64,PHNjcmlwdA=="}}],"text":"data-link"}]}]}`,
+			expected: `<p class="content-wrapper">data-link</p>`,
+		},
+		{
+			name:     "leading space link renders as text",
+			input:    `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","marks":[{"type":"link","attrs":{"href":" javascript:alert(1)"}}],"text":"space-link"}]}]}`,
+			expected: `<p class="content-wrapper">space-link</p>`,
+		},
+		{
+			name:     "safe https link still renders anchor",
+			input:    `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","marks":[{"type":"link","attrs":{"href":"https://example.com"}}],"text":"safe"}]}]}`,
+			expected: `<p class="content-wrapper"><a href="https://example.com" target="_blank" rel="noopener noreferrer">safe</a></p>`,
+		},
+		{
+			name:     "safe mailto link still renders anchor",
+			input:    `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","marks":[{"type":"link","attrs":{"href":"mailto:test@example.com"}}],"text":"mail"}]}]}`,
+			expected: `<p class="content-wrapper"><a href="mailto:test@example.com">mail</a></p>`,
+		},
+		{
+			name:     "safe relative link still renders anchor",
+			input:    `{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","marks":[{"type":"link","attrs":{"href":"/about"}}],"text":"relative"}]}]}`,
+			expected: `<p class="content-wrapper"><a href="/about">relative</a></p>`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := tiptap.NewRenderer(nil)
+			result, err := r.Render(tt.input)
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+func TestRender_UnsafeImageDropped(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "javascript image src drops figure",
+			input:    `{"type":"doc","content":[{"type":"image","attrs":{"src":"javascript:alert(1)"}}]}`,
+			expected: ``,
+		},
+		{
+			name:     "data image src drops figure",
+			input:    `{"type":"doc","content":[{"type":"image","attrs":{"src":"data:image/svg+xml,<svg></svg>"}}]}`,
+			expected: ``,
+		},
+		{
+			name:     "safe relative image still renders eager",
+			input:    `{"type":"doc","content":[{"type":"image","attrs":{"src":"/uploads/a.webp"}}]}`,
+			expected: `<figure><img src="/uploads/a.webp" loading="eager" fetchpriority="high"></figure>`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := tiptap.NewRenderer(nil)
+			result, err := r.Render(tt.input)
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+func TestRender_UnsafeYoutubeDropped(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "javascript youtube src drops embed",
+			input:    `{"type":"doc","content":[{"type":"youtube","attrs":{"src":"javascript:alert(1)"}}]}`,
+			expected: ``,
+		},
+		{
+			name:     "safe youtube src still renders",
+			input:    `{"type":"doc","content":[{"type":"youtube","attrs":{"src":"https://www.youtube.com/embed/dQw4w9WgXcQ"}}]}`,
+			expected: `<div class="embed-wrapper"><iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ" frameborder="0" allowfullscreen allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"></iframe></div>`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := tiptap.NewRenderer(nil)
+			result, err := r.Render(tt.input)
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+func TestRender_UnsafeFirstImageSkippedForEager(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name: "unsafe first image skipped, safe second is eager",
+			input: `{"type":"doc","content":[` +
+				`{"type":"image","attrs":{"src":"javascript:alert(1)"}},` +
+				`{"type":"image","attrs":{"src":"/uploads/b.webp"}}]}`,
+			expected: `<figure><img src="/uploads/b.webp" loading="eager" fetchpriority="high"></figure>`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := tiptap.NewRenderer(nil)
+			result, err := r.Render(tt.input)
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, result)
+		})
+	}
+}
