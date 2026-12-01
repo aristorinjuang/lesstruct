@@ -6,14 +6,6 @@ import (
 	"time"
 )
 
-// discardLogger drops log lines. It is the default when a handler is built
-// without a logger so module tests and fixtures need no log wiring.
-type discardLogger struct{}
-
-func (discardLogger) Info(string, ...any) {}
-
-func (discardLogger) Error(string, ...any) {}
-
 // sendSuccessResponse reproduces the exact pre-module browser response bytes:
 // data plus an explicit error:null plus a timestamp meta. encoding/json
 // cannot emit a null for an omitempty field, so this dedicated shape (with a

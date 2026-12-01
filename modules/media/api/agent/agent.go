@@ -50,28 +50,58 @@ func authenticatedRole(r *http.Request) string {
 // a *mediadomain.DuplicateMediaError to 409 CONFLICT (the correct REST status for a
 // duplicate resource). Auth-path errors (UNAUTHORIZED/INVALID_API_KEY/...) are emitted by
 // the middleware, not here.
-func handleMediaError(w http.ResponseWriter, err error) {
+// Server-side failures (status 500) are logged exactly once here, so a host
+// that wires the handler without a log sink still leaves a trace via the
+// handler's DefaultLogger fallback. Callers must not log before calling.
+func handleMediaError(w http.ResponseWriter, logger kernel.Logger, err error) {
 	if _, ok := errors.AsType[*mediadomain.DuplicateMediaError](err); ok {
 		httpx.Error(w, http.StatusConflict, "CONFLICT", "media already exists", nil)
 		return
 	}
 
+	status := http.StatusInternalServerError
+	code := "INTERNAL_ERROR"
+	message := "An internal error occurred"
+	var details any
+
 	switch {
 	case errors.Is(err, mediadomain.ErrPrivacyScanFailed):
-		httpx.Error(w, http.StatusInternalServerError, "PRIVACY_SCAN_FAILED", "privacy scan failed", nil)
+		code = "PRIVACY_SCAN_FAILED"
+		message = "privacy scan failed"
+	case errors.Is(err, mediadomain.ErrStorageFailed):
+		code = "STORAGE_ERROR"
+		message = "Failed to store the uploaded file"
+		details = map[string]any{"category": "storage"}
+	case errors.Is(err, mediadomain.ErrDatabaseFailed):
+		code = "DATABASE_ERROR"
+		message = "Failed to save the media record"
+		details = map[string]any{"category": "database"}
+	case errors.Is(err, mediadomain.ErrProcessingFailed):
+		code = "PROCESSING_ERROR"
+		message = "Failed to process the uploaded image"
+		details = map[string]any{"category": "processing"}
 	case errors.Is(err, mediadomain.ErrMediaNotFound):
-		httpx.Error(w, http.StatusNotFound, "NOT_FOUND", "Media not found", nil)
+		status = http.StatusNotFound
+		code = "NOT_FOUND"
+		message = "Media not found"
 	case errors.Is(err, mediadomain.ErrUnauthorized):
-		httpx.Error(w, http.StatusForbidden, "FORBIDDEN", "You do not have permission to access this media", nil)
+		status = http.StatusForbidden
+		code = "FORBIDDEN"
+		message = "You do not have permission to access this media"
 	case errors.Is(err, mediadomain.ErrInvalidFile),
 		errors.Is(err, mediadomain.ErrInvalidMimeType),
 		errors.Is(err, mediadomain.ErrInvalidFileContent),
 		errors.Is(err, mediadomain.ErrFileTooLarge),
 		errors.Is(err, mediadomain.ErrInvalidAltText):
-		httpx.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", err.Error(), nil)
-	default:
-		httpx.Error(w, http.StatusInternalServerError, "INTERNAL_ERROR", "An internal error occurred", nil)
+		status = http.StatusBadRequest
+		code = "VALIDATION_ERROR"
+		message = err.Error()
 	}
+
+	if status >= http.StatusInternalServerError {
+		logger.Error("media handler error: %v", err)
+	}
+	httpx.Error(w, status, code, message, details)
 }
 
 // RoleCapabilities is the narrow role-registry seam this handler depends on.
@@ -80,14 +110,6 @@ func handleMediaError(w http.ResponseWriter, err error) {
 type RoleCapabilities interface {
 	CanMedia(name string) bool
 }
-
-// discardLogger drops log lines. It backs the nil-logger fallback in
-// NewMediaHandler so the handler is safe to construct in any context.
-type discardLogger struct{}
-
-func (discardLogger) Info(string, ...any) {}
-
-func (discardLogger) Error(string, ...any) {}
 
 // MediaService is the narrow slice of the media domain service the agent handlers depend
 // on. *mediadomain.Service satisfies it. It is exported so mockery can generate an exported
@@ -181,8 +203,7 @@ func (h *MediaHandler) Upload(w http.ResponseWriter, r *http.Request) {
 
 	uploaded, err := h.mediaService.Upload(r.Context(), req)
 	if err != nil {
-		h.logger.Error("agent upload media failed: userID=%d err=%v", userID, err)
-		handleMediaError(w, err)
+		handleMediaError(w, h.logger, err)
 		return
 	}
 
@@ -210,8 +231,7 @@ func (h *MediaHandler) Get(w http.ResponseWriter, r *http.Request) {
 
 	mediaItem, err := h.mediaService.GetByID(r.Context(), id)
 	if err != nil {
-		h.logger.Error("agent get media failed: id=%d err=%v", id, err)
-		handleMediaError(w, err)
+		handleMediaError(w, h.logger, err)
 		return
 	}
 
@@ -243,8 +263,7 @@ func (h *MediaHandler) List(w http.ResponseWriter, r *http.Request) {
 
 	items, err := h.mediaService.ListByCursor(r.Context(), userID, limit+1, beforeID)
 	if err != nil {
-		h.logger.Error("agent list media failed: userID=%d err=%v", userID, err)
-		handleMediaError(w, err)
+		handleMediaError(w, h.logger, err)
 		return
 	}
 
@@ -292,8 +311,7 @@ func (h *MediaHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.mediaService.Delete(r.Context(), id, principal); err != nil {
-		h.logger.Error("agent delete media failed: id=%d err=%v", id, err)
-		handleMediaError(w, err)
+		handleMediaError(w, h.logger, err)
 		return
 	}
 
@@ -318,8 +336,7 @@ func (h *MediaHandler) Reencode(w http.ResponseWriter, r *http.Request) {
 
 	summary, err := h.mediaService.ReencodeLibrary(r.Context())
 	if err != nil {
-		h.logger.Error("agent reencode media failed: err=%v", err)
-		handleMediaError(w, err)
+		handleMediaError(w, h.logger, err)
 		return
 	}
 
@@ -327,11 +344,11 @@ func (h *MediaHandler) Reencode(w http.ResponseWriter, r *http.Request) {
 }
 
 // NewMediaHandler constructs a MediaHandler backed by the given media service. A nil logger
-// degrades to a discard sink so the handler is safe to construct in any context (mirrors
+// degrades to the kernel stderr sink so the handler is safe to construct in any context (mirrors
 // NewContentHandler).
 func NewMediaHandler(s MediaService, logger kernel.Logger, opts ...MediaHandlerOption) *MediaHandler {
 	if logger == nil {
-		logger = discardLogger{}
+		logger = kernel.DefaultLogger()
 	}
 	h := &MediaHandler{
 		mediaService: s,

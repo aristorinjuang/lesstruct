@@ -9,6 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -291,7 +292,7 @@ func (r *Repository) Create(ctx context.Context, media *mediadomain.Media) error
 	if media.Variants != nil {
 		vBytes, err := json.Marshal(media.Variants)
 		if err != nil {
-			return fmt.Errorf("failed to marshal variants: %w", err)
+			return fmt.Errorf("failed to marshal variants: %w", errors.Join(mediadomain.ErrProcessingFailed, err))
 		}
 		variantsJSON = string(vBytes)
 	}

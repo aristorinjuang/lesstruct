@@ -41,7 +41,11 @@ type generateImageParams struct {
 	og         bool
 }
 
-func handleMediaError(w http.ResponseWriter, err error) {
+// handleMediaError maps a media-domain error to the browser error envelope.
+// Server-side failures (status 500) are logged exactly once here, so a host
+// that wires the handler without a log sink still leaves a trace via the
+// handler's DefaultLogger fallback. Callers must not log before calling.
+func handleMediaError(w http.ResponseWriter, logger kernel.Logger, err error) {
 	if dupErr, ok := errors.AsType[*media.DuplicateMediaError](err); ok {
 		sendSuccessResponse(w, http.StatusOK, map[string]any{
 			"existingMedia": dupErr.Existing,
@@ -53,6 +57,7 @@ func handleMediaError(w http.ResponseWriter, err error) {
 	statusCode := http.StatusInternalServerError
 	code := "internal_error"
 	message := "An internal error occurred"
+	var details any
 
 	switch {
 	case errors.Is(err, kernel.ErrInvalidPrincipalID):
@@ -63,6 +68,18 @@ func handleMediaError(w http.ResponseWriter, err error) {
 		statusCode = http.StatusInternalServerError
 		code = "privacy_scan_failed"
 		message = "Privacy scan failed. The upload was rejected and nothing was stored"
+	case errors.Is(err, media.ErrStorageFailed):
+		code = "storage_error"
+		message = "Failed to store the uploaded file"
+		details = map[string]any{"category": "storage"}
+	case errors.Is(err, media.ErrDatabaseFailed):
+		code = "database_error"
+		message = "Failed to save the media record"
+		details = map[string]any{"category": "database"}
+	case errors.Is(err, media.ErrProcessingFailed):
+		code = "processing_error"
+		message = "Failed to process the uploaded image"
+		details = map[string]any{"category": "processing"}
 	case errors.Is(err, media.ErrInvalidFile), errors.Is(err, media.ErrInvalidMimeType), errors.Is(err, media.ErrInvalidFileContent):
 		statusCode = http.StatusBadRequest
 		code = "invalid_file"
@@ -89,7 +106,11 @@ func handleMediaError(w http.ResponseWriter, err error) {
 		message = "You are not authorized to perform this action"
 	}
 
-	sendErrorResponse(w, statusCode, code, message, nil)
+	if statusCode >= http.StatusInternalServerError {
+		logger.Error("media handler error: %v", err)
+	}
+
+	sendErrorResponse(w, statusCode, code, message, details)
 }
 
 type MediaServiceInterface interface {
@@ -300,8 +321,7 @@ func (h *MediaHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		uploadedMedia, err = h.mediaService.Upload(r.Context(), req)
 	}
 	if err != nil {
-		h.logger.Error("Failed to upload media: %v", err)
-		handleMediaError(w, err)
+		handleMediaError(w, h.logger, err)
 		return
 	}
 
@@ -341,8 +361,7 @@ func (h *MediaHandler) GetMedia(w http.ResponseWriter, r *http.Request) {
 		beforeID,
 	)
 	if err != nil {
-		h.logger.Error("Failed to get media: %v", err)
-		handleMediaError(w, err)
+		handleMediaError(w, h.logger, err)
 		return
 	}
 
@@ -357,8 +376,7 @@ func (h *MediaHandler) GetMedia(w http.ResponseWriter, r *http.Request) {
 
 	total, err := h.mediaService.Count(r.Context(), principal, search, dateFilter)
 	if err != nil {
-		h.logger.Error("Failed to count media: %v", err)
-		handleMediaError(w, err)
+		handleMediaError(w, h.logger, err)
 		return
 	}
 
@@ -390,8 +408,7 @@ func (h *MediaHandler) GetMediaByID(w http.ResponseWriter, r *http.Request) {
 
 	mediaItem, err := h.mediaService.GetByID(r.Context(), id)
 	if err != nil {
-		h.logger.Error("Failed to get media: %v", err)
-		handleMediaError(w, err)
+		handleMediaError(w, h.logger, err)
 		return
 	}
 
@@ -418,8 +435,7 @@ func (h *MediaHandler) DeleteMedia(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.mediaService.Delete(r.Context(), id, principal); err != nil {
-		h.logger.Error("Failed to delete media: %v", err)
-		handleMediaError(w, err)
+		handleMediaError(w, h.logger, err)
 		return
 	}
 
@@ -497,8 +513,7 @@ func (h *MediaHandler) GenerateImage(w http.ResponseWriter, r *http.Request) {
 
 	generatedMedia, err := h.mediaService.GenerateFromBytes(ctx, imageBytes, principal, altText, originalFilename)
 	if err != nil {
-		h.logger.Error("Failed to save generated image: %v", err)
-		handleMediaError(w, err)
+		handleMediaError(w, h.logger, err)
 		return
 	}
 
@@ -512,7 +527,7 @@ func NewMediaHandler(
 	opts ...MediaHandlerOption,
 ) *MediaHandler {
 	if logger == nil {
-		logger = discardLogger{}
+		logger = kernel.DefaultLogger()
 	}
 	h := &MediaHandler{
 		mediaService:    mediaService,

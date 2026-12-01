@@ -32,6 +32,15 @@ var (
 	// ErrPrivacyScanFailed is returned when the SAM privacy scan fails. The
 	// upload is rejected fail-closed and nothing is stored.
 	ErrPrivacyScanFailed = errors.New("privacy scan failed")
+	// ErrStorageFailed is returned when persisting bytes fails: the file save,
+	// a thumbnail variant save, or the cleanup of a half-written upload.
+	ErrStorageFailed = errors.New("media storage failed")
+	// ErrDatabaseFailed is returned when the media record cannot be read or
+	// written: hash lookup, insert, count, or list.
+	ErrDatabaseFailed = errors.New("media database operation failed")
+	// ErrProcessingFailed is returned when image bytes cannot be decoded,
+	// hashed, or transcoded.
+	ErrProcessingFailed = errors.New("media processing failed")
 )
 
 // getFileExtension extracts the file extension from a filename

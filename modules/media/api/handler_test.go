@@ -7,9 +7,11 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -1207,4 +1209,109 @@ func TestMediaHandler_RoleGate(t *testing.T) {
 			require.Equal(t, tt.expectedStatus, status)
 		})
 	}
+}
+
+func TestMediaHandler_Upload_FailureCategories(t *testing.T) {
+	tests := []struct {
+		name             string
+		serviceError     error
+		expectedStatus   int
+		expectedCode     string
+		expectedCategory string
+	}{
+		{
+			name:             "storage failure maps to storage_error with category",
+			serviceError:     media.ErrStorageFailed,
+			expectedStatus:   http.StatusInternalServerError,
+			expectedCode:     "storage_error",
+			expectedCategory: "storage",
+		},
+		{
+			name:             "database failure maps to database_error with category",
+			serviceError:     media.ErrDatabaseFailed,
+			expectedStatus:   http.StatusInternalServerError,
+			expectedCode:     "database_error",
+			expectedCategory: "database",
+		},
+		{
+			name:             "processing failure maps to processing_error with category",
+			serviceError:     media.ErrProcessingFailed,
+			expectedStatus:   http.StatusInternalServerError,
+			expectedCode:     "processing_error",
+			expectedCategory: "processing",
+		},
+		{
+			name:             "wrapped database failure still maps by errors.Is",
+			serviceError:     errors.Join(media.ErrDatabaseFailed, errors.New("insert failed")),
+			expectedStatus:   http.StatusInternalServerError,
+			expectedCode:     "database_error",
+			expectedCategory: "database",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockService := apimocks.NewMockMediaServiceInterface(t)
+			mockService.EXPECT().Upload(
+				mock.Anything,
+				mock.AnythingOfType("media.UploadRequest"),
+			).Return((*media.Media)(nil), tt.serviceError)
+
+			handler := mediaapi.NewMediaHandler(mockService, nil, nil)
+
+			imgData := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
+			body, contentType := createMultipartFormData(t, "image", "test.png", imgData)
+
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/media/upload", body)
+			req.Header.Set("Content-Type", contentType)
+			req = req.WithContext(kernel.ContextWithPrincipal(req.Context(), kernel.Principal{ID: "1", Username: "testuser"}))
+
+			w := httptest.NewRecorder()
+			handler.Upload(w, req)
+
+			require.Equal(t, tt.expectedStatus, w.Code)
+
+			var resp map[string]any
+			require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+			errObj, ok := resp["error"].(map[string]any)
+			require.True(t, ok)
+			assert.Equal(t, tt.expectedCode, errObj["code"])
+			details, ok := errObj["details"].(map[string]any)
+			require.True(t, ok, "expected details object")
+			assert.Equal(t, tt.expectedCategory, details["category"])
+		})
+	}
+}
+
+func TestMediaHandler_Upload_LogsServerErrors(t *testing.T) {
+	oldStderr := os.Stderr
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	os.Stderr = w
+	defer func() { os.Stderr = oldStderr }()
+
+	mockService := apimocks.NewMockMediaServiceInterface(t)
+	mockService.EXPECT().Upload(
+		mock.Anything,
+		mock.AnythingOfType("media.UploadRequest"),
+	).Return((*media.Media)(nil), errors.New("disk full"))
+
+	handler := mediaapi.NewMediaHandler(mockService, nil, nil)
+
+	imgData := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
+	body, contentType := createMultipartFormData(t, "image", "test.png", imgData)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/media/upload", body)
+	req.Header.Set("Content-Type", contentType)
+	req = req.WithContext(kernel.ContextWithPrincipal(req.Context(), kernel.Principal{ID: "1", Username: "testuser"}))
+
+	rec := httptest.NewRecorder()
+	handler.Upload(rec, req)
+
+	require.Equal(t, http.StatusInternalServerError, rec.Code)
+	require.NoError(t, w.Close())
+	out, err := io.ReadAll(r)
+	require.NoError(t, err)
+	assert.Contains(t, string(out), "media handler error")
+	assert.Contains(t, string(out), "disk full")
 }

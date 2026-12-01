@@ -92,7 +92,7 @@ func (s *Service) persistMedia(
 ) error {
 	filePath, err := s.storage.Save(media.Filename, bytes.NewReader(webpData))
 	if err != nil {
-		return fmt.Errorf("failed to save file: %w", err)
+		return fmt.Errorf("failed to save file: %w", errors.Join(ErrStorageFailed, err))
 	}
 
 	variants := make(map[string]MediaVariant)
@@ -102,14 +102,14 @@ func (s *Service) persistMedia(
 			variantData, variantMeta, err := s.processor.Resize(variantSource(), tc.MaxWidth)
 			if err != nil {
 				s.discardSaved(filePath, savedVariantPaths)
-				return fmt.Errorf("failed to generate variant %s: %w", tc.Suffix, err)
+				return fmt.Errorf("failed to generate variant %s: %w", tc.Suffix, errors.Join(ErrProcessingFailed, err))
 			}
 
 			variantFilename := media.Hash[:16] + tc.Suffix + ".webp"
 			variantPath, err := s.storage.Save(variantFilename, bytes.NewReader(variantData))
 			if err != nil {
 				s.discardSaved(filePath, savedVariantPaths)
-				return fmt.Errorf("failed to save variant %s: %w", tc.Suffix, err)
+				return fmt.Errorf("failed to save variant %s: %w", tc.Suffix, errors.Join(ErrStorageFailed, err))
 			}
 			savedVariantPaths = append(savedVariantPaths, variantPath)
 
@@ -128,7 +128,7 @@ func (s *Service) persistMedia(
 
 	if err := s.repo.Create(ctx, media); err != nil {
 		s.discardSaved(filePath, savedVariantPaths)
-		return fmt.Errorf("failed to create media record: %w", err)
+		return fmt.Errorf("failed to create media record: %w", errors.Join(ErrDatabaseFailed, err))
 	}
 	return nil
 }
@@ -205,7 +205,7 @@ func (s *Service) validateFile(file multipart.File, header *multipart.FileHeader
 	buffer := make([]byte, 512)
 	n, err := file.Read(buffer)
 	if err != nil && err != io.EOF {
-		return fmt.Errorf("failed to read file: %w", err)
+		return fmt.Errorf("failed to read file: %w", errors.Join(ErrProcessingFailed, err))
 	}
 
 	// ValidateFileContent already checks the magic-number signature of every
@@ -217,7 +217,7 @@ func (s *Service) validateFile(file multipart.File, header *multipart.FileHeader
 
 	_, err = file.Seek(0, 0)
 	if err != nil {
-		return fmt.Errorf("failed to seek file: %w", err)
+		return fmt.Errorf("failed to seek file: %w", errors.Join(ErrProcessingFailed, err))
 	}
 
 	return nil
@@ -241,7 +241,7 @@ func (s *Service) generateUniqueHash(ctx context.Context, hash string) (string, 
 			if errors.Is(err, ErrMediaNotFound) {
 				return uniqueHash, nil
 			}
-			return "", fmt.Errorf("failed to check hash uniqueness: %w", err)
+			return "", fmt.Errorf("failed to check hash uniqueness: %w", errors.Join(ErrDatabaseFailed, err))
 		}
 		uniqueHash = fmt.Sprintf("%s_%d", hash, i)
 	}
@@ -265,7 +265,7 @@ func (s *Service) Upload(ctx context.Context, req UploadRequest) (*Media, error)
 
 	hash, err := s.processor.GenerateHash(req.File)
 	if err != nil {
-		return nil, fmt.Errorf("failed to generate hash: %w", err)
+		return nil, fmt.Errorf("failed to generate hash: %w", errors.Join(ErrProcessingFailed, err))
 	}
 
 	_, _ = req.File.Seek(0, 0)
@@ -279,7 +279,7 @@ func (s *Service) Upload(ctx context.Context, req UploadRequest) (*Media, error)
 
 	webpData, metadata, err := s.processor.ConvertToWebP(req.File)
 	if err != nil {
-		return nil, fmt.Errorf("failed to convert to WebP: %w", err)
+		return nil, fmt.Errorf("failed to convert to WebP: %w", errors.Join(ErrProcessingFailed, err))
 	}
 
 	media := &Media{
@@ -312,7 +312,7 @@ func (s *Service) uploadRedacted(ctx context.Context, req UploadRequest) (*Media
 	_, _ = req.File.Seek(0, 0)
 	raw, err := io.ReadAll(req.File)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read file: %w", err)
+		return nil, fmt.Errorf("failed to read file: %w", errors.Join(ErrProcessingFailed, err))
 	}
 	redacted, err := s.redactor.Redact(ctx, raw)
 	if err != nil {
@@ -330,7 +330,7 @@ func (s *Service) uploadRedacted(ctx context.Context, req UploadRequest) (*Media
 
 	webpData, metadata, err := s.processor.ConvertToWebP(bytes.NewReader(redacted))
 	if err != nil {
-		return nil, fmt.Errorf("failed to convert to WebP: %w", err)
+		return nil, fmt.Errorf("failed to convert to WebP: %w", errors.Join(ErrProcessingFailed, err))
 	}
 
 	media := &Media{
@@ -374,21 +374,21 @@ func (s *Service) ForceUpload(ctx context.Context, req UploadRequest) (*Media, e
 
 	hash, err := s.processor.GenerateHash(req.File)
 	if err != nil {
-		return nil, fmt.Errorf("failed to generate hash: %w", err)
+		return nil, fmt.Errorf("failed to generate hash: %w", errors.Join(ErrProcessingFailed, err))
 	}
 
 	_, _ = req.File.Seek(0, 0)
 
 	uniqueHash, err := s.generateUniqueHash(ctx, hash)
 	if err != nil {
-		return nil, fmt.Errorf("failed to generate unique hash: %w", err)
+		return nil, fmt.Errorf("failed to generate unique hash: %w", errors.Join(ErrDatabaseFailed, err))
 	}
 
 	_, _ = req.File.Seek(0, 0)
 
 	webpData, metadata, err := s.processor.ConvertToWebP(req.File)
 	if err != nil {
-		return nil, fmt.Errorf("failed to convert to WebP: %w", err)
+		return nil, fmt.Errorf("failed to convert to WebP: %w", errors.Join(ErrProcessingFailed, err))
 	}
 
 	media := &Media{
@@ -420,7 +420,7 @@ func (s *Service) forceUploadRedacted(ctx context.Context, req UploadRequest) (*
 	_, _ = req.File.Seek(0, 0)
 	raw, err := io.ReadAll(req.File)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read file: %w", err)
+		return nil, fmt.Errorf("failed to read file: %w", errors.Join(ErrProcessingFailed, err))
 	}
 	redacted, err := s.redactor.Redact(ctx, raw)
 	if err != nil {
@@ -433,12 +433,12 @@ func (s *Service) forceUploadRedacted(ctx context.Context, req UploadRequest) (*
 
 	uniqueHash, err := s.generateUniqueHash(ctx, hash)
 	if err != nil {
-		return nil, fmt.Errorf("failed to generate unique hash: %w", err)
+		return nil, fmt.Errorf("failed to generate unique hash: %w", errors.Join(ErrDatabaseFailed, err))
 	}
 
 	webpData, metadata, err := s.processor.ConvertToWebP(bytes.NewReader(redacted))
 	if err != nil {
-		return nil, fmt.Errorf("failed to convert to WebP: %w", err)
+		return nil, fmt.Errorf("failed to convert to WebP: %w", errors.Join(ErrProcessingFailed, err))
 	}
 
 	media := &Media{
@@ -570,7 +570,7 @@ func (s *Service) GenerateFromBytes(
 
 	webpData, metadata, err := s.processor.ConvertToWebP(bytes.NewReader(imageBytes))
 	if err != nil {
-		return nil, fmt.Errorf("failed to convert to WebP: %w", err)
+		return nil, fmt.Errorf("failed to convert to WebP: %w", errors.Join(ErrProcessingFailed, err))
 	}
 
 	// The payload is already in memory, so hashing it cannot fail.

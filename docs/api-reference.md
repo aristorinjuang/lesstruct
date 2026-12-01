@@ -455,6 +455,10 @@ curl -H "Authorization: Bearer lesstruct_a1b2c3d4e5f6_<secret>" \
 | `400` | `VALIDATION_ERROR` | Missing `file` part; unsupported/oversized file; empty `altText`. |
 | `409` | `CONFLICT` | A file with the same content hash already exists. The upload is not stored; upload a different file or use the existing media's `url`. |
 | `500` | `PRIVACY_SCAN_FAILED` (`privacy_scan_failed` in the browser realm) | SAM scan failed; the upload was rejected and nothing was stored. Only when `AI_SAM_API_KEY` is set. |
+| `500` | `STORAGE_ERROR` (`storage_error` in the browser realm) | Storing the file or a thumbnail variant failed. `details` carries `{"category":"storage"}`. |
+| `500` | `DATABASE_ERROR` (`database_error` in the browser realm) | Saving the media record failed. `details` carries `{"category":"database"}`. |
+| `500` | `PROCESSING_ERROR` (`processing_error` in the browser realm) | Decoding, hashing, or transcoding the image failed. `details` carries `{"category":"processing"}`. |
+| `500` | `INTERNAL_ERROR` (`internal_error` in the browser realm) | Anything else. The cause is logged server-side exactly once — media handlers never swallow it. |
 
 > **Duplicate handling.** The API returns `409 CONFLICT` for a duplicate upload (rather than returning the existing item, as the admin panel does). This keeps the contract honest: the upload was not stored.
 

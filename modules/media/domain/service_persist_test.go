@@ -526,3 +526,108 @@ func TestService_Delete_AdminAndRoleless(t *testing.T) {
 		})
 	}
 }
+
+func TestService_Upload_FailureCategories(t *testing.T) {
+	truncatedPNG := []byte{
+		0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+		0x00, 0x00, 0x00, 0x0D,
+	}
+
+	tests := []struct {
+		name      string
+		force     bool
+		fileData  []byte
+		thumbs    bool
+		setup     func(*mediamocks.MockRepository, *stubStorage)
+		expected  error
+	}{
+		{
+			name:  "storage save failure maps to ErrStorageFailed",
+			setup: func(repo *mediamocks.MockRepository, storage *stubStorage) {
+				repo.On("FindByHash", mock.Anything, mock.Anything).Return((*media.Media)(nil), media.ErrMediaNotFound)
+				storage.saveErr = errors.New("disk full")
+			},
+			expected: media.ErrStorageFailed,
+		},
+		{
+			name:  "database insert failure maps to ErrDatabaseFailed",
+			setup: func(repo *mediamocks.MockRepository, _ *stubStorage) {
+				repo.On("FindByHash", mock.Anything, mock.Anything).Return((*media.Media)(nil), media.ErrMediaNotFound)
+				repo.On("Create", mock.Anything, mock.Anything).Return(errors.New("insert failed"))
+			},
+			expected: media.ErrDatabaseFailed,
+		},
+		{
+			name:     "undecodable image maps to ErrProcessingFailed",
+			fileData: truncatedPNG,
+			setup: func(repo *mediamocks.MockRepository, _ *stubStorage) {
+				repo.On("FindByHash", mock.Anything, mock.Anything).Return((*media.Media)(nil), media.ErrMediaNotFound)
+			},
+			expected: media.ErrProcessingFailed,
+		},
+		{
+			name:  "unique hash lookup failure maps to ErrDatabaseFailed",
+			force: true,
+			setup: func(repo *mediamocks.MockRepository, _ *stubStorage) {
+				repo.On("FindByHash", mock.Anything, mock.Anything).Return((*media.Media)(nil), errors.New("database down"))
+			},
+			expected: media.ErrDatabaseFailed,
+		},
+		{
+			name:   "variant save failure maps to ErrStorageFailed",
+			thumbs: true,
+			setup: func(repo *mediamocks.MockRepository, storage *stubStorage) {
+				repo.On("FindByHash", mock.Anything, mock.Anything).Return((*media.Media)(nil), media.ErrMediaNotFound)
+				storage.saveErr = errors.New("disk full")
+				storage.saveSucceed = 1
+			},
+			expected: media.ErrStorageFailed,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fileData := tt.fileData
+			if fileData == nil {
+				fileData = createTestImage(t)
+			}
+
+			repo := mediamocks.NewMockRepository(t)
+			storage := newStubStorage()
+			tt.setup(repo, storage)
+
+			var thumbs *thumbnail.Service
+			if tt.thumbs {
+				thumbs = twoVariantThumbnailService(t)
+			}
+			svc := media.NewService(repo, storage, thumbs)
+
+			file, header := createTestFile(t, fileData)
+			defer func() { _ = file.Close() }()
+
+			var (
+				got *media.Media
+				err error
+			)
+			if tt.force {
+				got, err = svc.ForceUpload(context.Background(), media.UploadRequest{
+					File:       file,
+					FileHeader: header,
+					UserID:     1,
+					AltText:    "Category probe",
+				})
+			} else {
+				got, err = svc.Upload(context.Background(), media.UploadRequest{
+					File:       file,
+					FileHeader: header,
+					UserID:     1,
+					AltText:    "Category probe",
+				})
+			}
+
+			assert.Nil(t, got)
+			require.Error(t, err)
+			assert.ErrorIs(t, err, tt.expected)
+		})
+	}
+}

@@ -719,3 +719,61 @@ func TestMediaHandler_Upload_RoleGate(t *testing.T) {
 		})
 	}
 }
+
+func TestMediaHandler_Upload_FailureCategories(t *testing.T) {
+	pngHeader := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
+
+	tests := []struct {
+		name             string
+		serviceError     error
+		wantStatus       int
+		wantCode         string
+		expectedCategory string
+	}{
+		{
+			name:             "storage failure maps to STORAGE_ERROR with category",
+			serviceError:     mediadomain.ErrStorageFailed,
+			wantStatus:       http.StatusInternalServerError,
+			wantCode:         "STORAGE_ERROR",
+			expectedCategory: "storage",
+		},
+		{
+			name:             "database failure maps to DATABASE_ERROR with category",
+			serviceError:     mediadomain.ErrDatabaseFailed,
+			wantStatus:       http.StatusInternalServerError,
+			wantCode:         "DATABASE_ERROR",
+			expectedCategory: "database",
+		},
+		{
+			name:             "processing failure maps to PROCESSING_ERROR with category",
+			serviceError:     mediadomain.ErrProcessingFailed,
+			wantStatus:       http.StatusInternalServerError,
+			wantCode:         "PROCESSING_ERROR",
+			expectedCategory: "processing",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := agentmocks.NewMockMediaService(t)
+			svc.EXPECT().Upload(mock.Anything, mock.Anything).Return(nil, tt.serviceError)
+
+			handler := newMediaHandler(svc)
+
+			r := newMediaUploadRequest(t, "photo.png", pngHeader, `{"altText":"x"}`, testUserID, "")
+			w := httptest.NewRecorder()
+			handler.Upload(w, r)
+
+			assert.Equal(t, tt.wantStatus, w.Code)
+
+			var resp map[string]any
+			require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+			errObj, ok := resp["error"].(map[string]any)
+			require.True(t, ok)
+			assert.Equal(t, tt.wantCode, errObj["code"])
+			details, ok := errObj["details"].(map[string]any)
+			require.True(t, ok, "expected details object")
+			assert.Equal(t, tt.expectedCategory, details["category"])
+		})
+	}
+}
