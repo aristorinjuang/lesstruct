@@ -744,6 +744,43 @@ func TestService_HandleNotification(t *testing.T) {
 		require.NoError(t, service.HandleNotification(context.Background(), settled()))
 	})
 
+	t.Run("a settlement replayed against a paid order acknowledges", func(t *testing.T) {
+		store, orders, mail := newSeams(t)
+		store.On("FindByReference", mock.Anything, "T-1").Return(nil, domain.ErrPaymentNotFound)
+		paid := payableOrder()
+		paid.Status = "paid"
+		orders.On("DetailsByNumber", mock.Anything, "ORD-000042").Return(paid, nil)
+		service := newService(store, orders, mail)
+
+		require.NoError(t, service.HandleNotification(context.Background(), settled()))
+	})
+
+	t.Run("a settlement replayed against a refunded order acknowledges", func(t *testing.T) {
+		store, orders, mail := newSeams(t)
+		store.On("FindByReference", mock.Anything, "T-1").Return(nil, domain.ErrPaymentNotFound)
+		refunded := payableOrder()
+		refunded.Status = "refunded"
+		orders.On("DetailsByNumber", mock.Anything, "ORD-000042").Return(refunded, nil)
+		service := newService(store, orders, mail)
+
+		require.NoError(t, service.HandleNotification(context.Background(), settled()))
+	})
+
+	t.Run("an amount mismatch against a terminal order still refuses", func(t *testing.T) {
+		store, orders, mail := newSeams(t)
+		event := settled()
+		event.GrossMinor = 12345
+		store.On("FindByReference", mock.Anything, "T-1").Return(nil, domain.ErrPaymentNotFound)
+		paid := payableOrder()
+		paid.Status = "paid"
+		orders.On("DetailsByNumber", mock.Anything, "ORD-000042").Return(paid, nil)
+		service := newService(store, orders, mail)
+
+		err := service.HandleNotification(context.Background(), event)
+
+		assert.ErrorIs(t, err, domain.ErrAmountMismatch)
+	})
+
 	t.Run("a settlement that disagrees with the order refuses", func(t *testing.T) {
 		store, orders, mail := newSeams(t)
 		event := settled()
@@ -769,7 +806,7 @@ func TestService_HandleNotification(t *testing.T) {
 		assert.ErrorIs(t, err, domain.ErrInsufficientStock)
 	})
 
-	t.Run("a settled order keeps the flip idempotent", func(t *testing.T) {
+	t.Run("a confirm that loses the race passes through", func(t *testing.T) {
 		store, orders, mail := newSeams(t)
 		store.On("FindByReference", mock.Anything, "T-1").Return(nil, domain.ErrPaymentNotFound)
 		orders.On("DetailsByNumber", mock.Anything, "ORD-000042").Return(payableOrder(), nil)

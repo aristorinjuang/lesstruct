@@ -319,7 +319,9 @@ module mints Snap hosted sessions
 expiry mirrors `[orders] pending_expiry`, receives webhook events at
 `POST /api/v1/public/payments/midtrans/webhook` (SHA-512 server-key
 checksum on the raw wire strings; settlements record self-verifying rows
-deduplicated on the transaction reference and confirm the order; refunds
+deduplicated on the transaction reference and confirm the order —
+replays against an already-terminal order acknowledge without action
+so the gateway stops retrying; refunds
 transition it refunded; forged signatures refuse), and records
 `midtrans` as the verifier. Method enumeration for themes lives at
 `GET /api/v1/public/payments/methods`. Requires `orders` (disabling

@@ -338,7 +338,9 @@ func (s *Service) Mint(ctx context.Context, orderNumber string, email string, to
 // reference; refunds transition the order refunded through the lifecycle.
 // Unknown statuses acknowledge without action so the gateway stops
 // retrying, a refunded-already order acknowledges the same way, and a
-// card capture still under fraud review waits for the follow-up event.
+// settlement replayed against an already-terminal order acknowledges the
+// same way so the gateway stops retrying. A card capture still under
+// fraud review waits for the follow-up event.
 func (s *Service) HandleNotification(ctx context.Context, event *Notification) error {
 	switch event.Status {
 	case "settlement", "capture":
@@ -380,6 +382,15 @@ func (s *Service) settleNotification(ctx context.Context, event *Notification) e
 	}
 	if order.TotalMinor != event.GrossMinor {
 		return ErrAmountMismatch
+	}
+	if order.Status != string(StatusPending) {
+		// The gateway re-reports a settled truth: the order already
+		// left pending (a prior fold recorded it, or an admin
+		// decision landed first). Acknowledge so the gateway stops
+		// retrying, mirroring the refunded-already path below. The
+		// amount check above still runs first, so a mismatched
+		// replay fails closed instead of acking.
+		return nil
 	}
 	if _, err := s.orders.Confirm(ctx, order.ID); err != nil {
 		return err

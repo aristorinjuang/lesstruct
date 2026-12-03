@@ -165,8 +165,9 @@ exists (`configuration.md`, `plugin-development.md`, `api-reference.md`, etc.).
   confirmation email and the guest tracking panel. The Midtrans Snap driver (adopted when
   `MIDTRANS_SERVER_KEY` is set and the method is listed) mints hosted
   checkout sessions and folds signed webhook events — settlements confirm
-  the order and record the transaction, refunds transition it refunded,
-  forged signatures refuse. Each manual proof submission alerts the
+  the order and record the transaction (replays against an already-terminal
+  order acknowledge so the gateway stops retrying), refunds transition it
+  refunded, forged signatures refuse. Each manual proof submission alerts the
   `[payments] notify_email` (verify it), and each gateway settlement
   alerts the same address (fulfill it); the admin's own Verify/Reject
   stays silent toward the operator. Rejection keeps the order open for a
