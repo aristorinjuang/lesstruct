@@ -39,13 +39,16 @@ type Capabilities struct {
 	RateLimit RateLimitConfig `toml:"rate_limit"`
 }
 
-// RateLimitConfig controls how often a plugin can call host functions.
+// RateLimitConfig is reserved for future use. RequestsPerMinute is parsed
+// for forward compatibility but no rate limiting is enforced today.
 type RateLimitConfig struct {
 	RequestsPerMinute int `toml:"requests_per_minute"`
 }
 
 // Manifest represents a plugin's capability declaration.
 // Placed alongside the .wasm file as <name>.manifest.
+// MaxMemoryMB caps the plugin's linear memory (enforced per plugin as the
+// minimum of the tenant runtime limit and the manifest value when positive).
 type Manifest struct {
 	Name         string       `toml:"name"`
 	Version      string       `toml:"version"`

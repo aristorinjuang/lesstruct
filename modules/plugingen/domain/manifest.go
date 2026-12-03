@@ -9,9 +9,9 @@ const (
 	// manifestVersion is the plugin version stamped into every synthesized
 	// sidecar: generated projects always ship the first revision.
 	manifestVersion = "0.1.0"
-	// manifestMaxMemoryMB is the advisory memory ceiling stamped into every
-	// synthesized sidecar. It documents the host runtime's default budget;
-	// the host parses but does not enforce it.
+	// manifestMaxMemoryMB is the per-plugin memory cap stamped into every
+	// synthesized sidecar. The host enforces it as min(tenant limit, manifest
+	// value) when positive.
 	manifestMaxMemoryMB = 64
 )
 
@@ -25,7 +25,7 @@ func renderQuotedList(key string, values []string) string {
 }
 
 // SynthesizeManifest renders the host capability TOML sidecar for a
-// validated project: name, version, advisory memory ceiling, and the [capabilities]
+// validated project: name, version, per-plugin memory cap, and the [capabilities]
 // http/database grants the build step installs next to the .wasm. It is the
 // single renderer — server, CLI, and docs all describe this shape.
 func SynthesizeManifest(project Project) (string, error) {

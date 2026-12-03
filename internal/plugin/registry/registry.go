@@ -82,7 +82,7 @@ func (r *Registry) Execute(
 					err.Error(),
 				))
 				return nil, fmt.Errorf(
-					"%w: %s.%s: %v",
+					"%w: %s.%s: %w",
 					plugin.ErrHookExecutionFailed,
 					reg.PluginName,
 					reg.HookName,
@@ -123,7 +123,7 @@ func (r *Registry) Execute(
 					err.Error(),
 				))
 				return nil, fmt.Errorf(
-					"%w: %s.%s: %v",
+					"%w: %s.%s: %w",
 					plugin.ErrHookExecutionFailed,
 					reg.PluginName,
 					reg.HookName,

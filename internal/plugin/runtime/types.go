@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"time"
+
+	"github.com/tetratelabs/wazero"
 )
 
 const (
@@ -14,4 +16,5 @@ type RuntimeConfig struct {
 	MaxMemoryBytes   uint64
 	MaxExecutionTime time.Duration
 	Logger           func(string)
+	CompilationCache wazero.CompilationCache
 }

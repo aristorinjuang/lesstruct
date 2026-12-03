@@ -74,6 +74,26 @@ type HookRegistration struct {
 	FallbackHandler HookHandler
 }
 
+// HookData is the JSON structure sent to and received from plugin hooks.
+type HookData struct {
+	ContentID    int            `json:"contentId"`
+	UserID       int            `json:"userId"`
+	Title        string         `json:"title"`
+	Content      string         `json:"content"`
+	Tags         []string       `json:"tags"`
+	Status       string         `json:"status"`
+	PostType     string         `json:"postType"`
+	CustomFields map[string]any `json:"customFields,omitempty"`
+}
+
+// HookResult is the parse view of a before_save hook's returned JSON. Title
+// is a pointer so an absent key (no change) is distinguishable from an
+// explicit empty string (invalid, rejected by ValidateTitle).
+type HookResult struct {
+	Title        *string        `json:"title"`
+	CustomFields map[string]any `json:"customFields,omitempty"`
+}
+
 var (
 	ErrHookNotFound          = errors.New("hook not found")
 	ErrHookExecutionFailed   = errors.New("hook execution failed")

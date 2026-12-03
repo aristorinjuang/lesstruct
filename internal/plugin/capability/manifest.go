@@ -7,6 +7,20 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
+// ParseManifest parses a TOML capability manifest from bytes.
+func ParseManifest(data []byte) (*Manifest, error) {
+	var m Manifest
+	if err := toml.Unmarshal(data, &m); err != nil {
+		return nil, fmt.Errorf("parsing manifest: %w", err)
+	}
+
+	if err := m.Validate(); err != nil {
+		return nil, fmt.Errorf("validating manifest: %w", err)
+	}
+
+	return &m, nil
+}
+
 // LoadManifest reads a TOML capability manifest from the given path.
 // Returns nil, nil if the file does not exist (missing manifest = no capabilities).
 func LoadManifest(path string) (*Manifest, error) {
@@ -18,14 +32,10 @@ func LoadManifest(path string) (*Manifest, error) {
 		return nil, fmt.Errorf("reading manifest %q: %w", path, err)
 	}
 
-	var m Manifest
-	if err := toml.Unmarshal(data, &m); err != nil {
-		return nil, fmt.Errorf("parsing manifest %q: %w", path, err)
+	m, err := ParseManifest(data)
+	if err != nil {
+		return nil, fmt.Errorf("loading manifest %s: %w", path, err)
 	}
 
-	if err := m.Validate(); err != nil {
-		return nil, fmt.Errorf("validating manifest %q: %w", path, err)
-	}
-
-	return &m, nil
+	return m, nil
 }

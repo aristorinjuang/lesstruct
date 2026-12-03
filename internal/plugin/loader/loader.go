@@ -75,22 +75,12 @@ func (l Loader) Load(
 		)
 	}
 
-	compiled, err := l.rt.Runtime().CompileModule(ctx, wasmBytes)
-	if err != nil {
-		return failedPlugin(), nil, fmt.Errorf(
-			"%w: %v",
-			plugin.ErrPluginInvalidFormat,
-			err,
-		)
-	}
-
 	pluginName := strings.TrimSuffix(filepath.Base(filePath), ".wasm")
 
 	// Load capability manifest if present
 	manifestPath := strings.TrimSuffix(filePath, ".wasm") + ".manifest"
 	manifest, manifestErr := capability.LoadManifest(manifestPath)
 	if manifestErr != nil {
-		_ = compiled.Close(ctx)
 		return failedPlugin(), nil, fmt.Errorf(
 			"loading manifest %s: %w",
 			manifestPath,
@@ -98,11 +88,61 @@ func (l Loader) Load(
 		)
 	}
 
+	plg, err := l.loadCompiled(ctx, pluginName, filePath, wasmBytes, manifest, manifestPath)
+	if err != nil {
+		return failedPlugin(), manifest, err
+	}
+
+	return plg, manifest, nil
+}
+
+// LoadBytes loads a plugin from in-memory bytes with an already-parsed
+// manifest. FilePath is empty for bytes-loaded plugins.
+func (l Loader) LoadBytes(
+	ctx context.Context,
+	name string,
+	wasmBytes []byte,
+	manifest *capability.Manifest,
+) (LoadedPlugin, error) {
+	plg, err := l.loadCompiled(ctx, name, "", wasmBytes, manifest, "")
+	if err != nil {
+		return failedPlugin(), err
+	}
+
+	return plg, nil
+}
+
+func (l Loader) loadCompiled(
+	ctx context.Context,
+	pluginName string,
+	filePath string,
+	wasmBytes []byte,
+	manifest *capability.Manifest,
+	manifestPath string,
+) (LoadedPlugin, error) {
+	if manifest != nil {
+		if err := manifest.Validate(); err != nil {
+			return failedPlugin(), fmt.Errorf(
+				"validating manifest for %s: %w",
+				pluginName,
+				err,
+			)
+		}
+	}
+	compiled, err := l.rt.Runtime().CompileModule(ctx, wasmBytes)
+	if err != nil {
+		return failedPlugin(), fmt.Errorf(
+			"%w: %v",
+			plugin.ErrPluginInvalidFormat,
+			err,
+		)
+	}
+
 	// If manifest exists, instantiate host functions before the plugin module
 	if manifest != nil && l.hostFunctions != nil {
 		if _, err := l.hostFunctions.InstantiateModule(ctx, l.rt.Runtime(), manifest); err != nil {
 			_ = compiled.Close(ctx)
-			return failedPlugin(), nil, fmt.Errorf(
+			return failedPlugin(), fmt.Errorf(
 				"instantiating host functions for %s: %w",
 				pluginName,
 				err,
@@ -131,7 +171,14 @@ func (l Loader) Load(
 		// was left behind.
 		if manifest == nil && importsHostModule(compiled) {
 			_ = compiled.Close(ctx)
-			return failedPlugin(), nil, fmt.Errorf(
+			if manifestPath == "" {
+				return failedPlugin(), fmt.Errorf(
+					"%w: %s imports host functions but no manifest was provided — provide the capability manifest",
+					plugin.ErrPluginLoadFailed,
+					pluginName,
+				)
+			}
+			return failedPlugin(), fmt.Errorf(
 				"%w: %s imports host functions but %s is missing — install via Build, or author the capability manifest",
 				plugin.ErrPluginLoadFailed,
 				pluginName,
@@ -139,7 +186,7 @@ func (l Loader) Load(
 			)
 		}
 		_ = compiled.Close(ctx)
-		return failedPlugin(), manifest, fmt.Errorf(
+		return failedPlugin(), fmt.Errorf(
 			"%w: %v",
 			plugin.ErrPluginLoadFailed,
 			err,
@@ -154,7 +201,7 @@ func (l Loader) Load(
 			LoadedAt: time.Now(),
 		},
 		Module: mod,
-	}, manifest, nil
+	}, nil
 }
 
 func (l Loader) LoadAll(

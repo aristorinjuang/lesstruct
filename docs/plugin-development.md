@@ -474,3 +474,46 @@ file bundled with the `lesstruct-plugin-development` skill.
 If you observe `on_plugin_loaded` not firing at all, you have hit a hook that
 is defined but not currently invoked. See the [Available Hooks](#available-hooks)
 section above.
+
+## Embedding the Plugin Host
+
+Programs that import Lesstruct as a library can run the same WASM host
+scoped to one tenant, without a `plugins/` directory, via
+`pkg/pluginhost`:
+
+```go
+sys, err := pluginhost.NewSystem(
+    ctx,
+    pluginhost.RuntimeConfig{
+        MaxMemoryBytes:   64 * 1024 * 1024,
+        MaxExecutionTime: 5 * time.Second,
+        CompilationCache: cache, // optional wazero cache shared across tenants
+    },
+    pluginhost.HostConfig{
+        HTTPClient: httpClient, // nil = safe 10s-timeout default
+        DB:         dbExecutor, // nil = no database functions exported
+    },
+    []pluginhost.PluginSource{
+        {Name: "enrich", Wasm: wasmBytes, Manifest: manifest},
+    },
+    pluginhost.HookOptions{
+        FailureMode: pluginhost.LogAndContinue, // never fail the save
+        Priority:    pluginhost.DefaultPriority,
+    },
+)
+```
+
+- `PluginSource.Wasm` plus parsed `Manifest` come from storage; `Manifest`
+  is `nil` for hooks-only guests. `FilePath` is empty for bytes-loaded
+  plugins.
+- `HookData`/`HookResult` carry the `before_save` JSON contract with the
+  same tags the content service uses, so they cannot drift.
+- `Execute(ctx, HookBeforeSave, payload)` runs the chain; `HasHook`,
+  `Plugins`, and `Close` manage lifetime. One `System` is one tenant:
+  create on first use, `Close` on eviction. Each plugin gets its own
+  runtime (one host-module name per runtime), sharing only the optional
+  `CompilationCache`.
+- Limits are enforced: memory via `WithMemoryLimitPages`, time via
+  `ExecuteFunc` timeout (`ErrResourceLimitsExceeded`), HTTP redirects
+  re-checked per hop, SQL comments/multi-statements rejected with a
+  1000-row cap, and hook calls serialized per plugin instance.

@@ -18,6 +18,19 @@ type dbResult struct {
 	Message string   `json:"message,omitempty"`
 }
 
+const maxDBRows = 1000
+
+func containsSQLComment(query string) bool {
+	return strings.Contains(query, "--") || strings.Contains(query, "/*") || strings.Contains(query, "*/")
+}
+
+func containsMultipleStatements(query string) bool {
+	trimmed := strings.TrimSpace(query)
+	trimmed = strings.TrimRight(trimmed, ";")
+	trimmed = strings.TrimSpace(trimmed)
+	return strings.Contains(trimmed, ";")
+}
+
 // dbQuery is the host function for lesstruct.db_query.
 // WASM signature: (sql_ptr: i32, sql_len: i32, params_json_ptr: i32, params_json_len: i32) -> result_offset: i32
 func dbQuery(
@@ -76,6 +89,10 @@ func dbQuery(
 
 		var resultRows [][]any
 		for rows.Next() {
+			if len(resultRows) >= maxDBRows {
+				logger(fmt.Sprintf("DB query truncated at %d rows", maxDBRows))
+				break
+			}
 			values := make([]any, len(columns))
 			valuePtrs := make([]any, len(columns))
 			for i := range values {
@@ -182,6 +199,12 @@ func normalizeTableName(table string) string {
 }
 
 func checkDBPermission(manifest *capability.Manifest, query string, operation string) error {
+	if containsMultipleStatements(query) {
+		return fmt.Errorf("multiple statements are not allowed")
+	}
+	if containsSQLComment(query) {
+		return fmt.Errorf("sql comments are not allowed")
+	}
 	tableName := extractTableName(query)
 	if tableName == "" {
 		return fmt.Errorf("could not determine table name from query")

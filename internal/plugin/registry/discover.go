@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/aristorinjuang/lesstruct/internal/domain/plugin"
 	"github.com/aristorinjuang/lesstruct/internal/plugin/loader"
@@ -17,8 +18,12 @@ func makeWasmHandler(
 	plg loader.LoadedPlugin,
 	funcName string,
 	rt runtime.Runtime,
+	mu *sync.Mutex,
 ) plugin.HookHandler {
 	return func(ctx context.Context, data []byte) ([]byte, error) {
+		mu.Lock()
+		defer mu.Unlock()
+
 		mem := plg.Module.Memory()
 		if mem == nil {
 			return nil, fmt.Errorf("plugin %q has no memory", plg.Name)
@@ -50,7 +55,10 @@ func makeWasmHandler(
 			return nil, fmt.Errorf("failed to read result from plugin %q memory", plg.Name)
 		}
 
-		return resultData, nil
+		out := make([]byte, len(resultData))
+		copy(out, resultData)
+
+		return out, nil
 	}
 }
 
@@ -73,13 +81,24 @@ func wasmResultLen(
 	return uint32(result.Results[0])
 }
 
-func DiscoverHooks(
+type HookOptions struct {
+	FailureMode plugin.FailureMode
+	Priority    int
+}
+
+func DiscoverHooksWith(
 	ctx context.Context,
 	plg loader.LoadedPlugin,
 	reg *Registry,
 	rt runtime.Runtime,
+	opts HookOptions,
 	logger func(string),
 ) error {
+	// One mutex per plugin instance: two concurrent hook calls on the same
+	// guest share one linear memory buffer (fixed offset 65536), so they
+	// must not interleave write, call and read. Calls queue behind a slow
+	// hook for up to the execution limit.
+	mu := &sync.Mutex{}
 	exports := plg.Module.ExportedFunctionDefinitions()
 	var discovered []string
 
@@ -94,14 +113,14 @@ func DiscoverHooks(
 		}
 
 		canonicalName := plugin.ResolveWasmHookName(displayName)
-		handler := makeWasmHandler(plg, name, rt)
+		handler := makeWasmHandler(plg, name, rt, mu)
 
 		if err := reg.Register(plugin.HookRegistration{
 			PluginName:  plg.Name,
 			HookName:    canonicalName,
-			Priority:    plugin.DefaultPriority,
+			Priority:    opts.Priority,
 			Handler:     handler,
-			FailureMode: plugin.DefaultFailureMode,
+			FailureMode: opts.FailureMode,
 		}); err != nil {
 			return fmt.Errorf("registering hook %q: %w", displayName, err)
 		}
@@ -118,4 +137,24 @@ func DiscoverHooks(
 	}
 
 	return nil
+}
+
+func DiscoverHooks(
+	ctx context.Context,
+	plg loader.LoadedPlugin,
+	reg *Registry,
+	rt runtime.Runtime,
+	logger func(string),
+) error {
+	return DiscoverHooksWith(
+		ctx,
+		plg,
+		reg,
+		rt,
+		HookOptions{
+			FailureMode: plugin.DefaultFailureMode,
+			Priority:    plugin.DefaultPriority,
+		},
+		logger,
+	)
 }

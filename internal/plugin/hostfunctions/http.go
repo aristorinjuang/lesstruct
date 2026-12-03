@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/aristorinjuang/lesstruct/internal/plugin/capability"
 	"github.com/tetratelabs/wazero/api"
@@ -15,7 +16,31 @@ import (
 const (
 	maxResponseBody = 1 * 1024 * 1024 // 1MB
 	resultBufOffset = 4096            // write results starting at this offset in WASM memory
+	maxRedirectHops = 10
 )
+
+func clientForManifest(
+	base *http.Client,
+	manifest *capability.Manifest,
+	logger func(string),
+) *http.Client {
+	if base == nil {
+		base = &http.Client{Timeout: 10 * time.Second}
+	}
+	cloned := *base
+	cloned.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) >= maxRedirectHops {
+			return fmt.Errorf("too many redirects")
+		}
+		redirectURL := req.URL.String()
+		if !manifest.IsHTTPURLAllowed(redirectURL) {
+			logger(fmt.Sprintf("HTTP redirect blocked: url %q not in allowlist", redirectURL))
+			return fmt.Errorf("redirect URL %q not in capability manifest http allowlist", redirectURL)
+		}
+		return nil
+	}
+	return &cloned
+}
 
 type httpCallResult struct {
 	Status  int               `json:"status"`

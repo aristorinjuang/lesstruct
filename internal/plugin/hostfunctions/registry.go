@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/aristorinjuang/lesstruct/internal/plugin/capability"
 	"github.com/tetratelabs/wazero"
@@ -46,9 +47,10 @@ func (r *Registry) InstantiateModule(
 	b := rt.NewHostModuleBuilder(HostModuleName)
 
 	if manifest.HasHTTP() {
+		pluginClient := clientForManifest(r.httpClient, manifest, r.logger)
 		b.NewFunctionBuilder().
 			WithGoModuleFunction(
-				httpGet(manifest, r.httpClient, r.logger),
+				httpGet(manifest, pluginClient, r.logger),
 				[]api.ValueType{
 					api.ValueTypeI32,
 					api.ValueTypeI32,
@@ -61,7 +63,7 @@ func (r *Registry) InstantiateModule(
 
 		b.NewFunctionBuilder().
 			WithGoModuleFunction(
-				httpPost(manifest, r.httpClient, r.logger),
+				httpPost(manifest, pluginClient, r.logger),
 				[]api.ValueType{
 					api.ValueTypeI32,
 					api.ValueTypeI32,
@@ -142,7 +144,7 @@ func NewRegistry(
 	logger func(string),
 ) *Registry {
 	if httpClient == nil {
-		httpClient = http.DefaultClient
+		httpClient = &http.Client{Timeout: 10 * time.Second}
 	}
 	if logger == nil {
 		logger = func(string) {}

@@ -33,8 +33,10 @@ If no `.manifest` file exists, the plugin gets **zero** host functions — same 
 |-------|----------|-------------|
 | `name` | Yes | Plugin name (must be non-empty) |
 | `version` | Yes | Semantic version of the plugin (must be non-empty) |
+| `max_memory_mb` | No | Per-plugin memory cap in MB, enforced as min(tenant limit, manifest value) when positive |
 | `capabilities.http` | No | List of allowed URL patterns |
 | `capabilities.database` | No | List of allowed database permissions |
+| `capabilities.rate_limit.requests_per_minute` | No | Reserved, parsed but not enforced |
 
 ### URL Patterns
 
@@ -135,27 +137,37 @@ All host functions return results as JSON at offset `4096` in WASM memory.
 
 | Concern | Mechanism |
 |---------|-----------|
-| URL allowlisting | Each HTTP call is checked against the manifest's `http` patterns before the request is made |
-| Table-level DB access | SQL queries are parsed to extract the target table, then checked against `database` permissions |
+| URL allowlisting | Each HTTP call is checked against the manifest's `http` patterns before the request is made, and every redirect hop is re-checked (capped at 10 hops) |
+| Table-level DB access | SQL queries are parsed to extract the target table, then checked against `database` permissions. Queries with comments or multiple statements are rejected, and `db_query` truncates at 1000 rows |
 | Response size limit | HTTP response bodies are capped at 1MB |
-| Request timeout | HTTP requests have a 10-second timeout (set once at startup); DB queries use the parent request context |
+| Request timeout | HTTP requests have a 10-second timeout; DB queries use the parent request context; every WASM call has an execution limit surfacing as a resource-limits error |
+| Memory limit | Per-plugin memory is capped (default 64 MB, further capped by `max_memory_mb` when positive); exceeding guests fail to grow or instantiate |
+| Call serialization | Hook calls on one plugin serialize around the shared buffer, so concurrent saves never interleave |
 | Memory isolation | Plugins remain in the WASM sandbox; host functions only write results to controlled offsets |
 | Audit logging | Only **denied** host function calls are logged at the host level. Successful calls produce no log line. Use `log_info` from your plugin to record what you did. |
+
+> The single-table check is fine for plugins you have read. It is not a
+> boundary for plugins nobody has read: joins and UNION pass with only
+> the first table's permission, and subqueries are unchecked. Restrict
+> untrusted plugins at the database level (for example a read-only
+> role) rather than relying on this check alone.
 
 ### SQL Parser Limitations
 
 The host uses a hand-rolled substring parser to extract the target
 table from each query. The parser looks for the first occurrence of
 `FROM`, `INSERT INTO`, `UPDATE`, or `DELETE FROM` and reads the first
-identifier after it.
+identifier after it. Queries containing `--`, `/*`, `*/`, or a second
+statement are rejected before the table check, and `db_query` stops
+after 1000 rows. `#` comments are not rejected (only special on MySQL).
 
-The parser does **not** handle:
+The parser still does **not** handle:
 
 - Common Table Expressions (`WITH ... SELECT`).
-- Subqueries.
-- SQL comments (`--` or `/* */`).
+- Subqueries (the outer table alone is checked).
+- Joins (only the first `FROM` table is checked).
+- UNION (only the table before UNION is checked).
 - Quoted identifiers.
-- Multi-statement queries.
 
 Write a single explicit `SELECT`/`INSERT`/`UPDATE`/`DELETE`
 statement per host function call.

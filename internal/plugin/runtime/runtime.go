@@ -8,6 +8,18 @@ import (
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 )
 
+func memoryLimitPages(maxMemoryBytes uint64) (uint32, error) {
+	const pageSize = 65536
+	pages := maxMemoryBytes / pageSize
+	if pages == 0 {
+		return 0, fmt.Errorf("max memory %d bytes is less than one page (%d bytes)", maxMemoryBytes, pageSize)
+	}
+	if pages > 65536 {
+		return 0, fmt.Errorf("max memory %d bytes exceeds %d pages", maxMemoryBytes, 65536)
+	}
+	return uint32(pages), nil
+}
+
 type Runtime struct {
 	runtime wazero.Runtime
 	config  RuntimeConfig
@@ -40,9 +52,19 @@ func NewRuntime(ctx context.Context, config RuntimeConfig) (Runtime, error) {
 		config.Logger = func(string) {}
 	}
 
+	pages, err := memoryLimitPages(config.MaxMemoryBytes)
+	if err != nil {
+		return Runtime{}, err
+	}
+
+	engineConfig := wazero.NewRuntimeConfigCompiler().WithCloseOnContextDone(true).WithMemoryLimitPages(pages)
+	if config.CompilationCache != nil {
+		engineConfig = engineConfig.WithCompilationCache(config.CompilationCache)
+	}
+
 	r := wazero.NewRuntimeWithConfig(
 		ctx,
-		wazero.NewRuntimeConfigCompiler().WithCloseOnContextDone(true),
+		engineConfig,
 	)
 
 	if _, err := wasi_snapshot_preview1.Instantiate(ctx, r); err != nil {

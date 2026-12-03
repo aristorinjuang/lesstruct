@@ -29,26 +29,6 @@ const (
 	maxRelatedLimit = 20
 )
 
-// hookData is the JSON structure sent to and received from plugin hooks.
-type hookData struct {
-	ContentID    int            `json:"contentId"`
-	UserID       int            `json:"userId"`
-	Title        string         `json:"title"`
-	Content      string         `json:"content"`
-	Tags         []string       `json:"tags"`
-	Status       string         `json:"status"`
-	PostType     string         `json:"postType"`
-	CustomFields map[string]any `json:"customFields,omitempty"`
-}
-
-// hookResult is the parse view of a before_save hook's returned JSON. Title
-// is a pointer so an absent key (no change) is distinguishable from an
-// explicit empty string (invalid, rejected by ValidateTitle).
-type hookResult struct {
-	Title        *string        `json:"title"`
-	CustomFields map[string]any `json:"customFields,omitempty"`
-}
-
 func validateFieldValue(
 	field customfield.FieldSchema,
 	value any,
@@ -351,7 +331,7 @@ func (s *Service) getSystemFieldValues(postTypeSlug string, customFields map[str
 }
 
 func (s *Service) buildHookData(userID int, req contentdomain.CreateContentRequest) []byte {
-	data := hookData{
+	data := plugin.HookData{
 		ContentID:    0,
 		UserID:       userID,
 		Title:        req.Title,
@@ -373,7 +353,7 @@ func (s *Service) buildHookDataForUpdate(existing *contentdomain.Content, req Up
 	if req.CustomFields != nil {
 		maps.Copy(merged, req.CustomFields)
 	}
-	data := hookData{
+	data := plugin.HookData{
 		ContentID:    existing.ID,
 		UserID:       existing.UserID,
 		Title:        req.Title,
@@ -388,7 +368,7 @@ func (s *Service) buildHookDataForUpdate(existing *contentdomain.Content, req Up
 }
 
 func (s *Service) applyHookResult(req *contentdomain.CreateContentRequest, result []byte) error {
-	var parsed hookResult
+	var parsed plugin.HookResult
 	if err := json.Unmarshal(result, &parsed); err != nil {
 		return nil
 	}
@@ -405,7 +385,7 @@ func (s *Service) applyHookResult(req *contentdomain.CreateContentRequest, resul
 }
 
 func (s *Service) applyHookResultForUpdate(req *UpdateContentRequest, result []byte) error {
-	var parsed hookResult
+	var parsed plugin.HookResult
 	if err := json.Unmarshal(result, &parsed); err != nil {
 		return nil
 	}
@@ -487,7 +467,7 @@ func (s *Service) executeAfterCreateHook(
 	if s.hookExecutor == nil {
 		return
 	}
-	data := hookData{
+	data := plugin.HookData{
 		UserID:       content.UserID,
 		Title:        content.Title,
 		Content:      content.Content,
@@ -507,7 +487,7 @@ func (s *Service) executeAfterPublishHook(
 	if s.hookExecutor == nil {
 		return
 	}
-	data := hookData{
+	data := plugin.HookData{
 		UserID:       content.UserID,
 		Title:        content.Title,
 		Content:      content.Content,
@@ -527,7 +507,7 @@ func (s *Service) executeAfterUnpublishHook(
 	if s.hookExecutor == nil {
 		return
 	}
-	data := hookData{
+	data := plugin.HookData{
 		ContentID:    content.ID,
 		UserID:       content.UserID,
 		Title:        content.Title,
@@ -554,7 +534,7 @@ func (s *Service) executeBeforeDeleteHook(
 	if s.hookExecutor == nil {
 		return nil
 	}
-	data := hookData{
+	data := plugin.HookData{
 		ContentID:    existing.ID,
 		UserID:       existing.UserID,
 		Title:        existing.Title,
@@ -631,7 +611,7 @@ func (s *Service) SetSystemFields(
 	// system-field values the plugin returns are read back and persisted.
 	preHookSystemValues := s.getSystemFieldValues(existing.PostType, existing.CustomFields)
 
-	hookInput := hookData{
+	hookInput := plugin.HookData{
 		ContentID:    existing.ID,
 		UserID:       existing.UserID,
 		Title:        existing.Title,
@@ -647,7 +627,7 @@ func (s *Service) SetSystemFields(
 		return nil, fmt.Errorf("before_save hook failed: %w", hookErr)
 	}
 	if hookResult != nil {
-		var parsed hookData
+		var parsed plugin.HookData
 		if err := json.Unmarshal(hookResult, &parsed); err == nil && parsed.CustomFields != nil {
 			postHookMerged := make(map[string]any)
 			maps.Copy(postHookMerged, existing.CustomFields)

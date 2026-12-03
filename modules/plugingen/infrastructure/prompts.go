@@ -39,10 +39,10 @@ Host functions (module "lesstruct", via //go:wasmimport):
 - log_info, log_error (always available when any manifest exists)
 
 Manifest vocabulary (<name>.manifest TOML):
-- name (required), version (required), max_memory_mb (non-negative, advisory)
+- name (required), version (required), max_memory_mb (non-negative, per-plugin cap enforced as min(tenant limit, manifest value))
 - [capabilities] http = ["https://api.example.com/*"], database = ["read:content"]
 - Valid DB perms: read:content, read:media, read:users, write:content, write:media, write:users
-- Never promise rate_limit or max_memory enforcement: they are parsed but not enforced.
+- Never promise rate_limit enforcement: it is parsed but not enforced.
 
 Rules:
 - Language is always "go" in v1. Ship main.go, go.mod, README.md, build.sh, project.json.
