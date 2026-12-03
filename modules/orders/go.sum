@@ -1,5 +1,5 @@
-github.com/aristorinjuang/lesstruct/kernel v1.8.3 h1:6ZKZO8Vfii2fUA5oy4Rk9un+nCh2YVC2k2cxGSoybgI=
-github.com/aristorinjuang/lesstruct/kernel v1.8.3/go.mod h1:kllJAvN88s8WLc7rTyY7WV7cFRqmA8nQA0mcpWORRyA=
+github.com/aristorinjuang/lesstruct/kernel v1.8.4 h1:RCyxXSr3xSDXTlu+kUGmb/nkINTVxgRc2x5aW8/Ou68=
+github.com/aristorinjuang/lesstruct/kernel v1.8.4/go.mod h1:kllJAvN88s8WLc7rTyY7WV7cFRqmA8nQA0mcpWORRyA=
 github.com/boombuler/barcode v1.0.0/go.mod h1:paBWMcWSl3LHKBqUq+rly7CNSldXjb2rDl3JlRe0mD8=
 github.com/boombuler/barcode v1.1.0 h1:ChaYjBR63fr4LFyGn8E8nt7dBSt3MiU3zMOZqFvVkHo=
 github.com/boombuler/barcode v1.1.0/go.mod h1:paBWMcWSl3LHKBqUq+rly7CNSldXjb2rDl3JlRe0mD8=
