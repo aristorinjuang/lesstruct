@@ -95,6 +95,9 @@ exists (`configuration.md`, `plugin-development.md`, `api-reference.md`, etc.).
   featured image (set from the admin editor or the create/update APIs);
   public responses, og:image, and SEO metadata prefer it and fall back to
   the body-derived image when unset — existing sites render identically.
+- **Save with Ctrl+S / ⌘S.** The admin content editor saves on the
+  familiar shortcut: drafts save as drafts, published items save in place
+  without unpublishing, and new content saves as a draft.
 - **Catalog (eCommerce edition).** Products with native pricing (integer
   minor units), variant matrices, stock with low-stock thresholds, and SKUs
   — served to themes and headless frontends via a public catalog payload

@@ -219,11 +219,13 @@ function displayToast(message: string, type: 'success' | 'error' = 'success') {
 }
 
 onUnmounted(() => {
+  document.removeEventListener('keydown', handleSaveShortcut)
   if (debounceTimer) clearTimeout(debounceTimer)
   if (autoSaveTimer) clearInterval(autoSaveTimer)
 })
 
 onMounted(async () => {
+  document.addEventListener('keydown', handleSaveShortcut)
   // Check AI text generation and speech-to-text availability
   try {
     const health = await api.get<{ features?: { textGeneration?: boolean; speechToText?: boolean } }>('/api/health')
@@ -702,6 +704,18 @@ async function saveChanges() {
     error.value = err instanceof Error ? err.message : 'Failed to save changes'
   } finally {
     isLoading.value = false
+  }
+}
+
+function handleSaveShortcut(event: KeyboardEvent) {
+  if (event.key.toLowerCase() !== 's') return
+  if (!(event.ctrlKey || event.metaKey)) return
+  if (event.shiftKey || event.altKey) return
+  event.preventDefault()
+  if (isNewContent.value || currentStatus.value === 'draft') {
+    void saveDraft()
+  } else {
+    void saveChanges()
   }
 }
 

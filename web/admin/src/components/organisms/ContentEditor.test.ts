@@ -3140,4 +3140,146 @@ describe('ContentEditor', () => {
       wrapper.unmount()
     })
   })
+
+  describe('Save Shortcut', () => {
+    const shortcutStubs = {
+      InputText: true,
+      Button: true,
+      Select: true,
+      FormField: true,
+      TipTapEditor: true,
+      MediaPanel: true,
+    }
+
+    const draftContent: Content = {
+      id: 1,
+      userId: 1,
+      title: 'Draft Content',
+      slug: 'draft-content',
+      content: '{"type":"doc"}',
+      tags: [],
+      status: 'draft',
+      postType: 'post',
+      language: 'en',
+      createdAt: '2026-04-08T00:00:00Z',
+      updatedAt: '2026-04-08T00:00:00Z',
+    }
+
+    const publishedContent: Content = {
+      ...draftContent,
+      title: 'Published Content',
+      slug: 'published-content',
+      status: 'published',
+    }
+
+    function mountShortcutEditor(content?: Content) {
+      return mount(ContentEditor, {
+        props: content
+          ? { userId: 1, contentId: content.id, initialContent: content }
+          : { userId: 1 },
+        global: { stubs: shortcutStubs },
+      })
+    }
+
+    function dispatchSave(options: KeyboardEventInit = {}) {
+      const event = new KeyboardEvent('keydown', {
+        key: 's',
+        bubbles: true,
+        cancelable: true,
+        ...options,
+      })
+      document.dispatchEvent(event)
+      return event
+    }
+
+    function flushSaves() {
+      return new Promise(resolve => setTimeout(resolve, 0))
+    }
+
+    it('creates a draft for new content on Ctrl+S', async () => {
+      const wrapper = mountShortcutEditor()
+      const store = useContentStore()
+      const createSpy = vi.spyOn(store, 'create').mockResolvedValue({ ...draftContent })
+
+      const event = dispatchSave({ ctrlKey: true })
+      await flushSaves()
+
+      expect(event.defaultPrevented).toBe(true)
+      expect(createSpy).toHaveBeenCalledTimes(1)
+
+      wrapper.unmount()
+    })
+
+    it('saves a draft for draft content on Ctrl+S', async () => {
+      const wrapper = mountShortcutEditor(draftContent)
+      const store = useContentStore()
+      const updateSpy = vi.spyOn(store, 'update').mockResolvedValue({ ...draftContent })
+
+      const event = dispatchSave({ ctrlKey: true })
+      await flushSaves()
+
+      expect(event.defaultPrevented).toBe(true)
+      expect(updateSpy).toHaveBeenCalledTimes(1)
+      expect(updateSpy.mock.calls[0][1]).toMatchObject({ status: 'draft' })
+
+      wrapper.unmount()
+    })
+
+    it('saves changes without unpublishing on Ctrl+S for published content', async () => {
+      const wrapper = mountShortcutEditor(publishedContent)
+      const store = useContentStore()
+      const updateSpy = vi.spyOn(store, 'update').mockResolvedValue({ ...publishedContent })
+
+      const event = dispatchSave({ ctrlKey: true })
+      await flushSaves()
+
+      expect(event.defaultPrevented).toBe(true)
+      expect(updateSpy).toHaveBeenCalledTimes(1)
+      expect(updateSpy.mock.calls[0][1]).toMatchObject({ status: 'published' })
+
+      wrapper.unmount()
+    })
+
+    it('saves a draft on Cmd+S', async () => {
+      const wrapper = mountShortcutEditor()
+      const store = useContentStore()
+      const createSpy = vi.spyOn(store, 'create').mockResolvedValue({ ...draftContent })
+
+      const event = dispatchSave({ metaKey: true })
+      await flushSaves()
+
+      expect(event.defaultPrevented).toBe(true)
+      expect(createSpy).toHaveBeenCalledTimes(1)
+
+      wrapper.unmount()
+    })
+
+    it('ignores Ctrl+Shift+S and a plain s press', async () => {
+      const wrapper = mountShortcutEditor()
+      const store = useContentStore()
+      const createSpy = vi.spyOn(store, 'create').mockResolvedValue({ ...draftContent })
+
+      const shifted = dispatchSave({ ctrlKey: true, shiftKey: true })
+      const plain = dispatchSave()
+      await flushSaves()
+
+      expect(shifted.defaultPrevented).toBe(false)
+      expect(plain.defaultPrevented).toBe(false)
+      expect(createSpy).not.toHaveBeenCalled()
+
+      wrapper.unmount()
+    })
+
+    it('stops saving after unmount', async () => {
+      const wrapper = mountShortcutEditor()
+      const store = useContentStore()
+      const createSpy = vi.spyOn(store, 'create').mockResolvedValue({ ...draftContent })
+      wrapper.unmount()
+
+      dispatchSave({ ctrlKey: true })
+      await flushSaves()
+
+      expect(createSpy).not.toHaveBeenCalled()
+    })
+  })
 })
