@@ -200,6 +200,22 @@ func TestScanGeneratedThemeFiles(t *testing.T) {
 			wantRules: []string{"template-handler"},
 		},
 		{
+			name: "error - slash-separated handler without space",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<svg/onload=alert(1)>{{end}}`,
+			},
+			wantRules: []string{"template-handler"},
+		},
+		{
+			name: "error - uppercase handler with spaces",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<body ONLOAD = "alert(1)">{{end}}`,
+			},
+			wantRules: []string{"template-handler"},
+		},
+		{
 			name: "error - javascript url in template",
 			input: map[string]string{
 				"static/base.css":      ":root{}",
@@ -245,6 +261,70 @@ func TestScanGeneratedThemeFiles(t *testing.T) {
 			input: map[string]string{
 				"static/base.css":      ":root{}",
 				"templates/index.html": `{{define "body"}}<div data-onclick="hint">x</div>{{end}}`,
+			},
+			wantRules: nil,
+		},
+		{
+			name: "success - on-prefixed names with non-letters are ignored",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<div on-click="x" on2="y" data-once="1">t</div>{{end}}`,
+			},
+			wantRules: nil,
+		},
+		{
+			name: "error - template action in handler name",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<div on{{.Event}}=alert(1)>x</div>{{end}}`,
+			},
+			wantRules: []string{"template-handler"},
+		},
+		{
+			name: "error - javascript with tab is rejected",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": "{{define \"body\"}}<a href=\"java\tScript:alert(1)\">x</a>{{end}}",
+			},
+			wantRules: []string{"template-js-url"},
+		},
+		{
+			name: "error - srcdoc with handler is rejected",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<iframe srcdoc="<svg onload=alert(1)>"></iframe>{{end}}`,
+			},
+			wantRules: []string{"template-script"},
+		},
+		{
+			name: "error - srcdoc with javascript url is rejected",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<iframe srcdoc="<a href='javascript:alert(1)'>x</a>"></iframe>{{end}}`,
+			},
+			wantRules: []string{"template-js-url"},
+		},
+		{
+			name: "error - entity-encoded javascript in srcdoc is rejected",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<iframe srcdoc="&lt;a href='java&#115;cript:alert(1)'&gt;"></iframe>{{end}}`,
+			},
+			wantRules: []string{"template-script"},
+		},
+		{
+			name: "error - entity-encoded script in srcdoc is rejected",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<iframe srcdoc="&lt;script&gt;alert(1)&lt;/script&gt;"></iframe>{{end}}`,
+			},
+			wantRules: []string{"template-script"},
+		},
+		{
+			name: "success - class mentioning on-sale is ignored",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<div class="btn on-sale">x</div>{{end}}`,
 			},
 			wantRules: nil,
 		},
@@ -356,6 +436,46 @@ func TestValidateBrief(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
+		})
+	}
+}
+
+func TestHasInlineHandler(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  bool
+	}{
+		{
+			name:  "success - clean markup",
+			input: `<main><h1>Hi</h1></main>`,
+			want:  false,
+		},
+		{
+			name:  "error - slash handler",
+			input: `<svg/onload=alert(1)>`,
+			want:  true,
+		},
+		{
+			name:  "error - action-completed name",
+			input: `<div on{{.Event}}=alert(1)>`,
+			want:  true,
+		},
+		{
+			name:  "success - on-prefixed non-letters",
+			input: `<div on-click="x">t</div>`,
+			want:  false,
+		},
+		{
+			name:  "error - conditional style wrapper is revealed",
+			input: `{{if false}}<style>{{end}}<svg onload=alert(1)>{{if false}}</style>{{end}}`,
+			want:  true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, themegendomain.HasInlineHandler(tt.input))
 		})
 	}
 }

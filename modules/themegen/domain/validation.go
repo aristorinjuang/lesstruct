@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"golang.org/x/net/html"
 )
 
 var (
@@ -40,16 +42,152 @@ const (
 	maxFileBytes = 512 << 10
 	// maxTotalBytes caps a theme at 2 MiB total.
 	maxTotalBytes = 2 << 20
+
+	// MaxFileBytes caps a single theme file at 512 KiB. The store mirrors
+	// this cap while unpacking so uploads fail fast instead of after write.
+	MaxFileBytes = 512 << 10
+	// MaxTotalBytes caps a theme at 2 MiB total. The store mirrors this cap
+	// while unpacking.
+	MaxTotalBytes = 2 << 20
 )
 
 var (
 	themeNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,49}$`)
 
-	// eventHandlerPattern spots inline event handlers (onclick=, onerror=,
-	// ...) in generated markup. The leading-whitespace anchor keeps
-	// attribute values that merely mention handlers out of the match.
-	eventHandlerPattern = regexp.MustCompile(`(?i)\son[a-z]+\s*=`)
+	templateActionPattern = regexp.MustCompile(`(?s){{.*?}}`)
+	rawtextTagPattern     = regexp.MustCompile(`(?i)<(/?)(script|style|textarea|title)([\s>])`)
 )
+
+// sanitizeForHandlerScan removes Go template actions and neutralizes rawtext
+// elements so handlers hidden behind conditional tags cannot evade the
+// tokenizer. <style>/<textarea>/<title> switch x/net/html to raw-text mode;
+// replacing them with divs reveals handlers inside for the second pass.
+func sanitizeForHandlerScan(content string) string {
+	stripped := templateActionPattern.ReplaceAllString(content, "")
+	return rawtextTagPattern.ReplaceAllString(stripped, "<$1div$3")
+}
+
+// hasInlineHandler reports whether markup contains an inline event handler
+// attribute (onload=, onclick=, ...). It tokenizes with x/net/html so every
+// attribute separator counts: <svg/onload=...> is a working handler with no
+// whitespace before "on". Attribute names are lowercased by the tokenizer;
+// data-once and class="... on-sale" never match because the name itself must
+// start with "on" followed only by ASCII letters. Names that complete at
+// render time (on{{.Event}}) are flagged because the rendered output would
+// be a handler. A second pass scans template actions stripped and rawtext
+// elements neutralized so conditional <style> wrappers cannot hide a handler.
+func hasInlineHandler(content string) bool {
+	if scanInlineHandler(content) {
+		return true
+	}
+	sanitized := sanitizeForHandlerScan(content)
+	if sanitized != content {
+		return scanInlineHandler(sanitized)
+	}
+	return false
+}
+
+func scanInlineHandler(content string) bool {
+	tokenizer := html.NewTokenizer(strings.NewReader(content))
+	for {
+		token := tokenizer.Next()
+		if token == html.ErrorToken {
+			return false
+		}
+		if token != html.StartTagToken && token != html.SelfClosingTagToken {
+			continue
+		}
+		_, hasAttr := tokenizer.TagName()
+		if !hasAttr {
+			continue
+		}
+		for {
+			key, _, more := tokenizer.TagAttr()
+			lowered := strings.ToLower(string(key))
+			if len(lowered) > 2 && strings.HasPrefix(lowered, "on") {
+				if strings.Contains(lowered, "{{") || strings.Contains(lowered, "}}") {
+					return true
+				}
+				lettersOnly := true
+				for _, r := range lowered[2:] {
+					if r < 'a' || r > 'z' {
+						lettersOnly = false
+						break
+					}
+				}
+				if lettersOnly {
+					return true
+				}
+			}
+			if !more {
+				break
+			}
+		}
+	}
+}
+
+// hasDangerousSrcdoc reports whether markup embeds an executable document in
+// a srcdoc attribute: entity-decoded script elements, inline handlers, or
+// javascript: URLs. Browsers decode and parse srcdoc as a document, so the
+// scan must look inside it.
+func hasDangerousSrcdoc(content string) bool {
+	tokenizer := html.NewTokenizer(strings.NewReader(content))
+	for {
+		token := tokenizer.Next()
+		if token == html.ErrorToken {
+			return false
+		}
+		if token != html.StartTagToken && token != html.SelfClosingTagToken {
+			continue
+		}
+		_, hasAttr := tokenizer.TagName()
+		if !hasAttr {
+			continue
+		}
+		for {
+			key, val, more := tokenizer.TagAttr()
+			if strings.ToLower(string(key)) == "srcdoc" {
+				decoded := html.UnescapeString(string(val))
+				lowered := strings.ToLower(decoded)
+				if strings.Contains(lowered, "<script") {
+					return true
+				}
+				if hasInlineHandler(decoded) {
+					return true
+				}
+				stripped := strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(lowered, "\t", ""), "\n", ""), "\r", "")
+				if strings.Contains(stripped, "javascript:") {
+					return true
+				}
+			}
+			if !more {
+				break
+			}
+		}
+	}
+}
+
+// mergeScanFindings appends scanned findings to a validation report,
+// deduping on rule and message so a validator that already includes the scan
+// never double-reports.
+func mergeScanFindings(report ValidationReport, scanned []Finding) ValidationReport {
+	if len(scanned) == 0 {
+		return report
+	}
+	seen := make(map[string]struct{}, len(report.Findings)+len(scanned))
+	for _, finding := range report.Findings {
+		seen[finding.Rule+"\x00"+finding.Message] = struct{}{}
+	}
+	combined := make([]Finding, 0, len(report.Findings)+len(scanned))
+	combined = append(combined, report.Findings...)
+	for _, finding := range scanned {
+		if _, ok := seen[finding.Rule+"\x00"+finding.Message]; ok {
+			continue
+		}
+		combined = append(combined, finding)
+	}
+	return NewFindingsReport(combined)
+}
 
 func isReservedThemeName(name string) bool {
 	switch name {
@@ -106,6 +244,13 @@ func isScannableMarkup(path string) bool {
 		return true
 	}
 	return false
+}
+
+// HasInlineHandler reports whether markup contains an inline event handler.
+// It is the exported gate for embedders that scan rendered output: the
+// source scan cannot see handlers assembled at render time.
+func HasInlineHandler(content string) bool {
+	return hasInlineHandler(content)
 }
 
 // ValidateThemeName reports whether name is an installable theme slug:
@@ -190,15 +335,19 @@ func ScanGeneratedThemeFiles(files map[string]string) []Finding {
 		if !isScannableMarkup(path) {
 			continue
 		}
-		lowered := strings.ToLower(files[path])
+		content := files[path]
+		lowered := strings.ToLower(content)
 		if strings.Contains(lowered, "<script") {
 			findings = append(findings, NewFinding("template-script", FindingSeverityError, path+" contains a <script> element; generated markup must not add scripts"))
 		}
-		if eventHandlerPattern.MatchString(files[path]) {
+		if hasInlineHandler(content) {
 			findings = append(findings, NewFinding("template-handler", FindingSeverityError, path+" contains an inline event handler; generated markup must not add handlers"))
 		}
-		if strings.Contains(lowered, "javascript:") {
+		stripped := strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(lowered, "\t", ""), "\n", ""), "\r", "")
+		if strings.Contains(stripped, "javascript:") {
 			findings = append(findings, NewFinding("template-js-url", FindingSeverityError, path+" contains a javascript: URL; generated markup must not use them"))
+		} else if hasDangerousSrcdoc(content) {
+			findings = append(findings, NewFinding("template-script", FindingSeverityError, path+" embeds an executable document in srcdoc; generated markup must not add scripts"))
 		}
 	}
 	return findings

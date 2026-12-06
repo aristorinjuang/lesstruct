@@ -88,12 +88,14 @@ func (s *Service) themeSources(ctx context.Context, edition Edition) ThemeSource
 // validateGenerated runs the composed validator plus the generated-content
 // scan. It is generation-only: manual operator themes are trusted and pass
 // through boot, reload, and activation with structural validation alone.
+// When the validator already includes the scan (NewStrictValidator), the
+// scan is skipped so files are tokenized once per attempt.
 func (s *Service) validateGenerated(ctx context.Context, theme Theme) ValidationReport {
-	report := s.validator.Validate(ctx, theme)
-	if scanned := ScanGeneratedThemeFiles(theme.Files); len(scanned) > 0 {
-		report = NewFindingsReport(append(report.Findings, scanned...))
+	if _, ok := s.validator.(strictValidator); ok {
+		return s.validator.Validate(ctx, theme)
 	}
-	return report
+	report := s.validator.Validate(ctx, theme)
+	return mergeScanFindings(report, ScanGeneratedThemeFiles(theme.Files))
 }
 
 // Generate validates the brief, asks the model, validates the result, and

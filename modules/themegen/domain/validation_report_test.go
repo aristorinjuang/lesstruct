@@ -38,6 +38,37 @@ func TestValidator(t *testing.T) {
 			}, ""),
 			wantValid: true,
 		},
+		{
+			name: "error - style close tag",
+			theme: themegendomain.NewTheme("midnight-serif", themegendomain.EditionBlog, map[string]string{
+				"static/base.css":  ":root{}",
+				"static/style.css": "a{color:red}</style><script>alert(1)</script>",
+			}, ""),
+			wantValid: false,
+		},
+		{
+			name: "error - uppercase style close tag",
+			theme: themegendomain.NewTheme("midnight-serif", themegendomain.EditionBlog, map[string]string{
+				"static/base.css": "a{color:red}</STYLE>",
+			}, ""),
+			wantValid: false,
+		},
+		{
+			name: "success - style word without close tag",
+			theme: themegendomain.NewTheme("midnight-serif", themegendomain.EditionBlog, map[string]string{
+				"static/base.css":  ":root{}",
+				"static/style.css": ".a{content:\"style\"}",
+			}, ""),
+			wantValid: true,
+		},
+		{
+			name: "error - split close tag across sheets",
+			theme: themegendomain.NewTheme("midnight-serif", themegendomain.EditionBlog, map[string]string{
+				"static/base.css":  "a{color:red}</styl",
+				"static/style.css": "e>{color:blue}",
+			}, ""),
+			wantValid: false,
+		},
 	}
 
 	for _, tt := range tests {

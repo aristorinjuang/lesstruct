@@ -7,6 +7,7 @@ import (
 
 	sitessr "github.com/aristorinjuang/lesstruct/modules/site-ssr"
 	themegendomain "github.com/aristorinjuang/lesstruct/modules/themegen/domain"
+	"github.com/aristorinjuang/lesstruct/pkg/themecheck"
 )
 
 // SnapshotTheme renders the installed theme's homepage to a standalone HTML
@@ -31,5 +32,5 @@ func (s *state) SnapshotTheme(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return templates.RenderHomeToString(sampleIndexData())
+	return templates.RenderHomeToString(themecheck.SampleIndexData())
 }

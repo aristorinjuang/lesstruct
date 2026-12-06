@@ -769,7 +769,11 @@ The engine registers these helpers for use in any template:
 - `{{inlineStyles}}` — inlines the resolved `base.css` + `style.css` inside a
   single `<style>` element so pages render without a blocking stylesheet
   request. Resolves through the same theme-override path as the AI style read.
-  Emit it before any page-specific `<style>` overrides.
+  Escapes any literal `</style` (any case) to `<\/style` — a valid CSS escape
+  the HTML parser no longer sees as an end tag — so a sheet that reaches disk
+  unvalidated cannot break out of the element. The validator rejects such
+  sheets with `css-style-close`. Emit it before any page-specific `<style>`
+  overrides.
 
 **Additional helpers from the active theme.** The embedded theme may contribute
 extra funcs (the storefront theme adds `{{lines .CustomFields.images}}` to

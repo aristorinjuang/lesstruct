@@ -782,8 +782,12 @@ Registered in `modules/site-ssr/template.go`:
 - `{{inlineStyles}}` — inlines the resolved `base.css` + `style.css` inside a
   single `<style>` element so pages render without a blocking stylesheet
   request. Resolves through the same theme-override path as `ReadThemeStyles`.
-  Emit it before any page-specific `<style>` overrides (the storefront
-  `ProductImageRatio` block relies on coming later in the cascade).
+  Escapes any literal `</style` (any case) to `<\/style` — a valid CSS escape
+  the HTML parser no longer sees as an end tag — so a sheet that reaches disk
+  unvalidated cannot break out of the element. The validator rejects such
+  sheets with `css-style-close`. Emit it before any page-specific `<style>`
+  overrides (the storefront `ProductImageRatio` block relies on coming later
+  in the cascade).
 
 **Theme-contributed funcs.** A theme *module* can contribute additional funcs
 through `kernel.ThemeProvider.ThemeFuncs()`; the engine installs them once at

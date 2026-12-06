@@ -10,44 +10,45 @@ import (
 	"sync"
 )
 
-// readEmbeddedPage reads a template file from the embedded pages filesystem.
-// It maps .html filenames to .gohtml extensions used by the embedded files.
-// Without an installed theme it returns "" and callers fall back gracefully.
-func readEmbeddedPage(filename string) string {
-	if embeddedFS == nil {
+// readEmbeddedPageWithBase reads a template file from the explicit base
+// filesystem, mapping .html filenames to .gohtml extensions. A nil base
+// resolves through the package default. Without an installed theme it
+// returns "" and callers fall back gracefully.
+func readEmbeddedPageWithBase(filename string, base *BaseTheme) string {
+	files := baseFiles(base)
+	if files == nil {
 		return ""
 	}
 	embeddedPath := "pages/" + strings.TrimSuffix(filename, ".html") + ".gohtml"
-	data, err := fs.ReadFile(embeddedFS, embeddedPath)
+	data, err := fs.ReadFile(files, embeddedPath)
 	if err != nil {
 		return ""
 	}
 	return string(data)
 }
 
-// readThemeFile reads a template file from the theme's templates directory,
-// falling back to the embedded page if the theme is nil, empty,
-// or the file does not exist.
-func readThemeFile(theme *Theme, filename string) string {
+// readThemeFileWithBase reads a template file from the theme's templates
+// directory, falling back to the explicit base filesystem. A nil base
+// resolves through the package default.
+func readThemeFileWithBase(theme *Theme, filename string, base *BaseTheme) string {
 	if theme == nil || theme.Dir == "" {
-		return readEmbeddedPage(filename)
+		return readEmbeddedPageWithBase(filename, base)
 	}
 
 	data, err := os.ReadFile(filepath.Join(theme.Dir, "templates", filename))
 	if err != nil {
-		return readEmbeddedPage(filename)
+		return readEmbeddedPageWithBase(filename, base)
 	}
 
 	return string(data)
 }
 
-// readLayoutSources returns the shared layout sources in precedence order:
-// the embedded artifact first, then the theme directory override. Parsing
-// both keeps partials defined by the embedded layout available when a child
-// theme replaces only the outer shell.
-func readLayoutSources(theme *Theme) []string {
+// readLayoutSourcesWithBase returns the shared layout sources in precedence
+// order from the explicit base: the embedded artifact first, then the theme
+// directory override. A nil base resolves through the package default.
+func readLayoutSourcesWithBase(theme *Theme, base *BaseTheme) []string {
 	sources := make([]string, 0, 2)
-	if embedded := readEmbeddedPage("layout.html"); embedded != "" {
+	if embedded := readEmbeddedPageWithBase("layout.html", base); embedded != "" {
 		sources = append(sources, embedded)
 	}
 	if theme != nil && theme.Dir != "" {
@@ -58,24 +59,24 @@ func readLayoutSources(theme *Theme) []string {
 	return sources
 }
 
-// readContentTemplate resolves the content template for a given post type slug.
-// The lookup chain is:
+// readContentTemplateWithBase resolves the content template for a post type
+// slug from the explicit base. A nil base resolves through the package
+// default. The lookup chain is:
 //  1. Theme <slug>.html
-//  2. Embedded <slug>.gohtml
+//  2. Base <slug>.gohtml
 //  3. Theme post.html
-//  4. Embedded post.gohtml
+//  4. Base post.gohtml
 //
-// This handles the per-post-type template only; per-slug overrides
-// (<postType>-<slug>.html) are discovered separately by
+// Per-slug overrides (<postType>-<slug>.html) are discovered separately by
 // findPerSlugTemplateOverrides at startup.
-func readContentTemplate(theme *Theme, slug string) string {
+func readContentTemplateWithBase(theme *Theme, slug string, base *BaseTheme) string {
 	if theme != nil && theme.Dir != "" {
 		if data, err := os.ReadFile(filepath.Join(theme.Dir, "templates", slug+".html")); err == nil {
 			return string(data)
 		}
 	}
 
-	if content := readEmbeddedPage(slug + ".html"); content != "" {
+	if content := readEmbeddedPageWithBase(slug+".html", base); content != "" {
 		return content
 	}
 
@@ -85,7 +86,7 @@ func readContentTemplate(theme *Theme, slug string) string {
 		}
 	}
 
-	return readEmbeddedPage("post.html")
+	return readEmbeddedPageWithBase("post.html", base)
 }
 
 // findPerSlugTemplateOverrides scans the theme's templates directory for

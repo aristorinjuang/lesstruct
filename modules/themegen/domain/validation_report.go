@@ -22,14 +22,20 @@ var (
 
 // cssValidator checks generated CSS: parse shape after minification and the
 // url() policy (relative, data:, and self-hosted font filenames allowed;
-// external hosts warn but do not fail — CSP enforces at runtime).
+// external hosts warn but do not fail — CSP enforces at runtime). It also
+// rejects sheets that close the style element: inlineThemeStyles pastes
+// base.css and style.css into one <style> block, so a literal </style>
+// would break out and run as markup.
 type cssValidator struct{}
 
 func (cssValidator) validateFile(path, content string) []Finding {
-	findings := make([]Finding, 0, 2)
+	findings := make([]Finding, 0, 3)
 	trimmed := strings.TrimSpace(content)
 	if trimmed == "" {
 		return append(findings, NewFinding("css-empty", FindingSeverityError, path+" is empty"))
+	}
+	if strings.Contains(strings.ToLower(trimmed), "</style") {
+		findings = append(findings, NewFinding("css-style-close", FindingSeverityError, path+" must not contain a closing style tag"))
 	}
 	if strings.Count(trimmed, "{") != strings.Count(trimmed, "}") {
 		return append(findings, NewFinding("css-parse", FindingSeverityError, path+" has unbalanced braces"))
@@ -68,7 +74,7 @@ type validator struct {
 }
 
 func (v validator) Validate(_ context.Context, theme Theme) ValidationReport {
-	findings := make([]Finding, 0, 4)
+	findings := make([]Finding, 0, 5)
 	if err := ValidateThemeName(theme.Name); err != nil {
 		findings = append(findings, NewFinding("theme-name", FindingSeverityError, fmt.Sprintf("invalid theme name %q", theme.Name)))
 	}
@@ -78,6 +84,23 @@ func (v validator) Validate(_ context.Context, theme Theme) ValidationReport {
 	for path, content := range theme.Files {
 		if strings.HasSuffix(path, ".css") {
 			findings = append(findings, v.css.validateFile(path, content)...)
+		}
+	}
+	if base, okBase := theme.Files["static/base.css"]; okBase {
+		if style, okStyle := theme.Files["static/style.css"]; okStyle {
+			joined := strings.ToLower(base + style)
+			if strings.Contains(joined, "</style") {
+				already := false
+				for _, finding := range findings {
+					if finding.Rule == "css-style-close" {
+						already = true
+						break
+					}
+				}
+				if !already {
+					findings = append(findings, NewFinding("css-style-close", FindingSeverityError, "static/base.css + static/style.css must not contain a closing style tag across the joined sheets"))
+				}
+			}
 		}
 	}
 	return NewFindingsReport(findings)

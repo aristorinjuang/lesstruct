@@ -31,12 +31,14 @@ or leave `auto`; tick **Generate page templates** to also generate
 can take minutes: the request budget is 130 seconds, 190 with templates.
 
 Every result passes the same gate the engine itself uses: file contract and
-CSS parse always, plus template parse and smoke renders of every page with
+CSS parse always (including `css-style-close`, which rejects `</style` in
+stylesheets), plus template parse and smoke renders of every page with
 sample data when templates are present. Generated output additionally passes
-a content scan — no script elements, inline handlers, `javascript:` URLs, or
-`root/` files; manual themes skip this scan. A failing theme goes back to
-the model with its findings (at most two repair attempts); a still-failing
-theme is refused and the panel toasts the reason, e.g.
+a content scan — no `<script>` elements, inline event handlers (the scan
+tokenizes markup as real HTML, so `<svg/onload=…>` counts), `javascript:`
+URLs, or `root/` files; manual themes skip this scan. A failing theme goes
+back to the model with its findings (at most two repair attempts); a
+still-failing theme is refused and the panel toasts the reason, e.g.
 `Generation failed: static/style.css has unbalanced braces`.
 
 A generated theme auto-installs as **inactive**. Its card shows a snapshot

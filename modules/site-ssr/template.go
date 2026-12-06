@@ -55,21 +55,48 @@ func standalonePageTemplate(page string) string {
 	return strings.ReplaceAll(page, "/", "-") + ".html"
 }
 
-// inlineThemeStyles concatenates the resolved base.css and style.css into a
-// single style element for layouts to inline instead of render-blocking on.
-// It reuses ReadThemeStyles, so THEME_DIR overrides resolve exactly like the
-// linked stylesheets they replace. A missing file contributes nothing; the
-// stylesheets never contain a closing style tag (pinned by tests), so no
-// escaping is needed.
-func inlineThemeStyles(theme *Theme) template.HTML {
-	baseCSS, styleCSS := ReadThemeStyles(theme)
+// escapeStyleClose escapes every case-insensitive </style opener so an
+// unvalidated sheet cannot close the inline <style> element. <\/ is a valid
+// CSS escape inside and outside strings, and the HTML parser no longer sees
+// an end tag.
+func escapeStyleClose(css string) string {
+	const tag = "</style"
+	if len(css) < len(tag) {
+		return css
+	}
+	var b strings.Builder
+	b.Grow(len(css))
+	i := 0
+	for i < len(css) {
+		if css[i] == '<' && i+len(tag) <= len(css) && css[i+1] == '/' &&
+			(css[i+2] == 's' || css[i+2] == 'S') &&
+			(css[i+3] == 't' || css[i+3] == 'T') &&
+			(css[i+4] == 'y' || css[i+4] == 'Y') &&
+			(css[i+5] == 'l' || css[i+5] == 'L') &&
+			(css[i+6] == 'e' || css[i+6] == 'E') {
+			b.WriteString(`<\/`)
+			b.WriteString(css[i+2 : i+len(tag)])
+			i += len(tag)
+			continue
+		}
+		b.WriteByte(css[i])
+		i++
+	}
+	return b.String()
+}
+
+// inlineThemeStylesWithBase concatenates the resolved base.css and style.css
+// from the explicit base into a single style element. A nil base resolves
+// through the package default. Escaping runs after joining with a newline
+// separator so a closing tag split across the two sheets cannot reform.
+func inlineThemeStylesWithBase(theme *Theme, base *BaseTheme) template.HTML {
+	baseCSS, styleCSS := ReadThemeStylesWithBase(theme, base)
 	if baseCSS == "" && styleCSS == "" {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString("<style>")
-	b.WriteString(baseCSS)
-	b.WriteString(styleCSS)
+	b.WriteString(escapeStyleClose(baseCSS + "\n" + styleCSS))
 	b.WriteString("</style>")
 	return template.HTML(b.String())
 }
@@ -110,19 +137,20 @@ func parseWithLayout(layout *template.Template, source string) (*template.Templa
 	return parsed, nil
 }
 
-// buildTemplatesView parses the full template set for theme from the theme
-// filesystem and the i18n catalog. It loads the shared layout, the fixed
-// pages, the content templates (per post type plus per-slug overrides), and
-// the standalone pages the theme declares through ThemePageProvider.
-func buildTemplatesView(theme *Theme, catalog *i18n.Catalog, postTypeSlugs []string) (*templatesView, error) {
+// buildTemplatesViewWithBase parses the full template set for theme from the
+// explicit base filesystem and the i18n catalog. A nil base resolves through
+// the package defaults set by SetEmbeddedFS, SetThemeFuncs, and
+// SetThemePages, so a host that builds sets for many tenants passes its own
+// base and never swaps globals.
+func buildTemplatesViewWithBase(theme *Theme, base *BaseTheme, catalog *i18n.Catalog, postTypeSlugs []string) (*templatesView, error) {
 	tFunc := func(lang, key string) string { return key }
 	if catalog != nil {
 		tFunc = catalog.T
 	}
 
-	assetHash := ComputeAssetHash(theme)
+	assetHash := ComputeAssetHashWithBase(theme, base)
 
-	inlineCSS := inlineThemeStyles(theme)
+	inlineCSS := inlineThemeStylesWithBase(theme, base)
 
 	funcs := template.FuncMap{
 		"urlpath": url.PathEscape,
@@ -142,14 +170,14 @@ func buildTemplatesView(theme *Theme, catalog *i18n.Catalog, postTypeSlugs []str
 	// Theme funcs extend the engine vocabulary; engine names always win so a
 	// theme cannot shadow urlpath, t, upper, assetURL, inlineStyles, or the
 	// date formatters.
-	for name, fn := range themeFuncs {
+	for name, fn := range baseFuncs(base) {
 		if _, exists := funcs[name]; !exists {
 			funcs[name] = fn
 		}
 	}
 
 	layout := template.New("layout").Funcs(funcs)
-	for _, source := range readLayoutSources(theme) {
+	for _, source := range readLayoutSourcesWithBase(theme, base) {
 		var err error
 		layout, err = layout.Parse(source)
 		if err != nil {
@@ -160,39 +188,39 @@ func buildTemplatesView(theme *Theme, catalog *i18n.Catalog, postTypeSlugs []str
 	view := &templatesView{}
 
 	var err error
-	if view.index, err = parseWithLayout(layout, readThemeFile(theme, "index.html")); err != nil {
+	if view.index, err = parseWithLayout(layout, readThemeFileWithBase(theme, "index.html", base)); err != nil {
 		return nil, fmt.Errorf("failed to parse index: %w", err)
 	}
-	if view.home, err = parseWithLayout(layout, readThemeFile(theme, "homepage.html")); err != nil {
+	if view.home, err = parseWithLayout(layout, readThemeFileWithBase(theme, "homepage.html", base)); err != nil {
 		return nil, fmt.Errorf("failed to parse homepage: %w", err)
 	}
-	if view.author, err = parseWithLayout(layout, readThemeFile(theme, "author.html")); err != nil {
+	if view.author, err = parseWithLayout(layout, readThemeFileWithBase(theme, "author.html", base)); err != nil {
 		return nil, fmt.Errorf("failed to parse author: %w", err)
 	}
-	if view.tag, err = parseWithLayout(layout, readThemeFile(theme, "tag.html")); err != nil {
+	if view.tag, err = parseWithLayout(layout, readThemeFileWithBase(theme, "tag.html", base)); err != nil {
 		return nil, fmt.Errorf("failed to parse tag: %w", err)
 	}
-	if view.notFound, err = parseWithLayout(layout, readThemeFile(theme, "not_found.html")); err != nil {
+	if view.notFound, err = parseWithLayout(layout, readThemeFileWithBase(theme, "not_found.html", base)); err != nil {
 		return nil, fmt.Errorf("failed to parse not_found: %w", err)
 	}
-	if view.login, err = parseWithLayout(layout, readThemeFile(theme, "login.html")); err != nil {
+	if view.login, err = parseWithLayout(layout, readThemeFileWithBase(theme, "login.html", base)); err != nil {
 		return nil, fmt.Errorf("failed to parse login: %w", err)
 	}
-	if view.register, err = parseWithLayout(layout, readThemeFile(theme, "register.html")); err != nil {
+	if view.register, err = parseWithLayout(layout, readThemeFileWithBase(theme, "register.html", base)); err != nil {
 		return nil, fmt.Errorf("failed to parse register: %w", err)
 	}
-	if view.forgotPassword, err = parseWithLayout(layout, readThemeFile(theme, "forgot_password.html")); err != nil {
+	if view.forgotPassword, err = parseWithLayout(layout, readThemeFileWithBase(theme, "forgot_password.html", base)); err != nil {
 		return nil, fmt.Errorf("failed to parse forgot_password: %w", err)
 	}
-	if view.verifyEmail, err = parseWithLayout(layout, readThemeFile(theme, "verify_email.html")); err != nil {
+	if view.verifyEmail, err = parseWithLayout(layout, readThemeFileWithBase(theme, "verify_email.html", base)); err != nil {
 		return nil, fmt.Errorf("failed to parse verify_email: %w", err)
 	}
-	if view.resetPassword, err = parseWithLayout(layout, readThemeFile(theme, "reset_password.html")); err != nil {
+	if view.resetPassword, err = parseWithLayout(layout, readThemeFileWithBase(theme, "reset_password.html", base)); err != nil {
 		return nil, fmt.Errorf("failed to parse reset_password: %w", err)
 	}
 
 	// Load the default content template (post.gohtml).
-	if view.contentDefault, err = parseWithLayout(layout, readContentTemplate(theme, "post")); err != nil {
+	if view.contentDefault, err = parseWithLayout(layout, readContentTemplateWithBase(theme, "post", base)); err != nil {
 		return nil, fmt.Errorf("failed to parse post content: %w", err)
 	}
 
@@ -206,7 +234,7 @@ func buildTemplatesView(theme *Theme, catalog *i18n.Catalog, postTypeSlugs []str
 			continue
 		}
 		var tpl *template.Template
-		if tpl, err = parseWithLayout(layout, readContentTemplate(theme, slug)); err != nil {
+		if tpl, err = parseWithLayout(layout, readContentTemplateWithBase(theme, slug, base)); err != nil {
 			return nil, fmt.Errorf("failed to parse %s content: %w", slug, err)
 		}
 		view.content[slug] = tpl
@@ -236,13 +264,14 @@ func buildTemplatesView(theme *Theme, catalog *i18n.Catalog, postTypeSlugs []str
 	// config stay consistent; their data hydrates client-side. A declared
 	// page without a template is skipped, so a partial theme still boots and
 	// the path falls through to content/404.
-	view.pages = make(map[string]*template.Template, len(themePages))
-	for _, page := range themePages {
+	pages := basePages(base)
+	view.pages = make(map[string]*template.Template, len(pages))
+	for _, page := range pages {
 		page = strings.Trim(page, "/")
 		if page == "" {
 			continue
 		}
-		body := readThemeFile(theme, standalonePageTemplate(page))
+		body := readThemeFileWithBase(theme, standalonePageTemplate(page), base)
 		if body == "" {
 			continue
 		}
@@ -277,12 +306,13 @@ func SetThemePages(pages []string) {
 	themePages = pages
 }
 
-// ComputeAssetHash reads base.css and style.css from the resolved static
-// filesystem and returns a short combined hex hash for filename-based cache
-// versioning. When either file is not found (e.g. broken theme), it returns
-// "dev".
-func ComputeAssetHash(theme *Theme) string {
-	resolved := resolveFS(theme, embeddedFS, "static")
+// ComputeAssetHashWithBase reads base.css and style.css from the resolved
+// static filesystem for the explicit base and returns a short combined hex
+// hash for filename-based cache versioning. A nil base resolves through the
+// package default. When either file is not found (e.g. broken theme), it
+// returns "dev".
+func ComputeAssetHashWithBase(theme *Theme, base *BaseTheme) string {
+	resolved := resolveFS(theme, baseFiles(base), "static")
 	if resolved == nil {
 		return "dev"
 	}
@@ -299,14 +329,21 @@ func ComputeAssetHash(theme *Theme) string {
 	return fmt.Sprintf("%x", h.Sum(nil)[:6])
 }
 
-// ReadThemeStyles reads base.css and style.css from the resolved static
-// filesystem (theme overrides first, embedded defaults as fallback). The
-// returned CSS is injected into AI text generation so generated HTML reuses
-// the site's design tokens and component classes instead of inventing
-// off-brand styles. A missing file yields an empty string for that slot —
-// callers handle the empty case gracefully.
-func ReadThemeStyles(theme *Theme) (baseCSS, styleCSS string) {
-	resolved := resolveFS(theme, embeddedFS, "static")
+// ComputeAssetHash reads base.css and style.css from the resolved static
+// filesystem and returns a short combined hex hash for filename-based cache
+// versioning. When either file is not found (e.g. broken theme), it returns
+// "dev".
+func ComputeAssetHash(theme *Theme) string {
+	return ComputeAssetHashWithBase(theme, nil)
+}
+
+// ReadThemeStylesWithBase reads base.css and style.css from the resolved
+// static filesystem for the explicit base (theme overrides first, base
+// defaults as fallback). A nil base resolves through the package default.
+// A missing file yields an empty string for that slot — callers handle the
+// empty case gracefully.
+func ReadThemeStylesWithBase(theme *Theme, base *BaseTheme) (baseCSS, styleCSS string) {
+	resolved := resolveFS(theme, baseFiles(base), "static")
 	if resolved == nil {
 		return "", ""
 	}
@@ -320,6 +357,16 @@ func ReadThemeStyles(theme *Theme) (baseCSS, styleCSS string) {
 	}
 
 	return baseCSS, styleCSS
+}
+
+// ReadThemeStyles reads base.css and style.css from the resolved static
+// filesystem (theme overrides first, embedded defaults as fallback). The
+// returned CSS is injected into AI text generation so generated HTML reuses
+// the site's design tokens and component classes instead of inventing
+// off-brand styles. A missing file yields an empty string for that slot —
+// callers handle the empty case gracefully.
+func ReadThemeStyles(theme *Theme) (baseCSS, styleCSS string) {
+	return ReadThemeStylesWithBase(theme, nil)
 }
 
 // StaticFilesHandler serves the content site's static assets (CSS, JS),
@@ -369,14 +416,32 @@ func (h *StaticFilesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.FileServer(http.FS(fsys)).ServeHTTP(w, r)
 }
 
+// ReloadWithBase recomputes the resolved static filesystem and asset hash for
+// theme against the explicit base so later requests serve the new theme's
+// files without a restart. A nil base resolves through the package default.
+func (h *StaticFilesHandler) ReloadWithBase(theme *Theme, base *BaseTheme) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.fsys = resolveFS(theme, baseFiles(base), "static")
+	h.assetHash = ComputeAssetHashWithBase(theme, base)
+	h.themed = theme != nil && theme.Dir != ""
+}
+
 // Reload recomputes the resolved static filesystem and asset hash for theme
 // so later requests serve the new theme's files without a restart.
 func (h *StaticFilesHandler) Reload(theme *Theme) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.fsys = resolveFS(theme, embeddedFS, "static")
-	h.assetHash = ComputeAssetHash(theme)
-	h.themed = theme != nil && theme.Dir != ""
+	h.ReloadWithBase(theme, nil)
+}
+
+// StaticFilesWithBase returns a handler that serves the content site's static
+// assets for the explicit base. A nil base resolves through the package
+// default.
+func StaticFilesWithBase(theme *Theme, base *BaseTheme) *StaticFilesHandler {
+	return &StaticFilesHandler{
+		fsys:      resolveFS(theme, baseFiles(base), "static"),
+		assetHash: ComputeAssetHashWithBase(theme, base),
+		themed:    theme != nil && theme.Dir != "",
+	}
 }
 
 // StaticFiles returns a handler that serves the content site's static assets
@@ -384,11 +449,7 @@ func (h *StaticFilesHandler) Reload(theme *Theme) {
 // disk in that directory are served first, falling back to the embedded
 // defaults for any file not present in the theme directory.
 func StaticFiles(theme *Theme) *StaticFilesHandler {
-	return &StaticFilesHandler{
-		fsys:      resolveFS(theme, embeddedFS, "static"),
-		assetHash: ComputeAssetHash(theme),
-		themed:    theme != nil && theme.Dir != "",
-	}
+	return StaticFilesWithBase(theme, nil)
 }
 
 type NavigationItem struct {
@@ -790,11 +851,11 @@ func (t *Templates) RenderResetPasswordToString(data ResetPasswordData) (string,
 	return t.renderToString(t.view.Load().resetPassword, data)
 }
 
-// ReloadFromDisk reparses the full template set for theme off to the side
-// and swaps it in atomically. A parse failure returns an error and leaves
-// the live set untouched, so a broken theme never takes rendering down.
-func (t *Templates) ReloadFromDisk(theme *Theme) error {
-	view, err := buildTemplatesView(theme, t.catalog, t.postTypeSlugs)
+// ReloadFromDiskWithBase reparses the full template set for theme against the
+// explicit base off to the side and swaps it in atomically. A nil base
+// resolves through the package default.
+func (t *Templates) ReloadFromDiskWithBase(theme *Theme, base *BaseTheme) error {
+	view, err := buildTemplatesViewWithBase(theme, base, t.catalog, t.postTypeSlugs)
 	if err != nil {
 		return err
 	}
@@ -802,13 +863,19 @@ func (t *Templates) ReloadFromDisk(theme *Theme) error {
 	return nil
 }
 
-// NewTemplates builds the template set from the theme filesystem and the
-// i18n catalog. It loads the shared layout, the fixed pages, the content
-// templates (per post type plus per-slug overrides), and the standalone pages
-// the theme declares through ThemePageProvider.
-func NewTemplates(theme *Theme, catalog *i18n.Catalog, postTypeSlugs ...string) (*Templates, error) {
+// ReloadFromDisk reparses the full template set for theme off to the side
+// and swaps it in atomically. A parse failure returns an error and leaves
+// the live set untouched, so a broken theme never takes rendering down.
+func (t *Templates) ReloadFromDisk(theme *Theme) error {
+	return t.ReloadFromDiskWithBase(theme, nil)
+}
+
+// NewTemplatesWithBase builds the template set from the theme filesystem,
+// the explicit base, and the i18n catalog. A nil base resolves through the
+// package defaults set by SetEmbeddedFS, SetThemeFuncs, and SetThemePages.
+func NewTemplatesWithBase(theme *Theme, base *BaseTheme, catalog *i18n.Catalog, postTypeSlugs ...string) (*Templates, error) {
 	slugs := append([]string(nil), postTypeSlugs...)
-	view, err := buildTemplatesView(theme, catalog, slugs)
+	view, err := buildTemplatesViewWithBase(theme, base, catalog, slugs)
 	if err != nil {
 		return nil, err
 	}
@@ -820,16 +887,32 @@ func NewTemplates(theme *Theme, catalog *i18n.Catalog, postTypeSlugs ...string) 
 	return t, nil
 }
 
+// NewTemplates builds the template set from the theme filesystem and the
+// i18n catalog. It loads the shared layout, the fixed pages, the content
+// templates (per post type plus per-slug overrides), and the standalone pages
+// the theme declares through ThemePageProvider.
+func NewTemplates(theme *Theme, catalog *i18n.Catalog, postTypeSlugs ...string) (*Templates, error) {
+	return NewTemplatesWithBase(theme, nil, catalog, postTypeSlugs...)
+}
+
+// EmbeddedStaticFSWithBase returns the base static assets served under
+// /static/ for the explicit base. A nil base resolves through the package
+// default; a base without files yields nil.
+func EmbeddedStaticFSWithBase(base *BaseTheme) fs.FS {
+	files := baseFiles(base)
+	if files == nil {
+		return nil
+	}
+	sub, _ := fs.Sub(files, "static")
+
+	return sub
+}
+
 // EmbeddedStaticFS returns the built-in static assets served under /static/
 // when no theme overrides them. The SSG exporter copies this tree as the base
 // layer of the exported /static/ directory. A nil install yields nil.
 func EmbeddedStaticFS() fs.FS {
-	if embeddedFS == nil {
-		return nil
-	}
-	sub, _ := fs.Sub(embeddedFS, "static")
-
-	return sub
+	return EmbeddedStaticFSWithBase(nil)
 }
 
 // ThemeStaticFS returns the active theme's static subtree on disk, or nil when

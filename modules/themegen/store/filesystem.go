@@ -9,12 +9,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	themegendomain "github.com/aristorinjuang/lesstruct/modules/themegen/domain"
 	"github.com/tdewolff/minify/v2"
@@ -24,12 +27,20 @@ import (
 const (
 	// manifestFilename is the on-disk metadata file per installed theme.
 	manifestFilename = "theme.json"
-	// sourceGenerated marks AI-generated themes.
-	sourceGenerated = "generated"
 	// sourceManual marks manually dropped theme dirs without a manifest.
 	sourceManual = "manual"
 	// generatorName is the theme.json generator tag.
 	generatorName = "themegen@0.1.0"
+
+	// SourceGenerated marks AI-generated themes.
+	SourceGenerated = "generated"
+	// SourceManual marks manually dropped theme dirs without a manifest.
+	SourceManual = "manual"
+	// SourceUpload marks themes installed from an uploaded archive.
+	SourceUpload = "upload"
+
+	// maxUnzipEntries caps the number of entries in an uploaded archive.
+	maxUnzipEntries = 256
 )
 
 // minifyCSS minifies one CSS file; unparseable input returns the error so
@@ -59,6 +70,78 @@ func minifyThemeFiles(files map[string]string) map[string]string {
 		out[path] = content
 	}
 	return out
+}
+
+// isWindowsAbsolute reports whether name is a Windows absolute path such as
+// C:/evil.css or C:evil.css. path.IsAbs covers only POSIX roots, so hosts
+// running on Windows need this extra guard.
+func isWindowsAbsolute(name string) bool {
+	if len(name) < 2 || name[1] != ':' {
+		return false
+	}
+	c := name[0]
+	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z'
+}
+
+// sharedTopPrefix returns the single top-level folder to strip, or "" to keep
+// names as-is. When every nested entry shares one top folder that is not a
+// reserved theme prefix (static/templates/root), it is the builder's theme
+// folder and is stripped. When the shared top is reserved, it is stripped
+// only when the raw names lack the stylesheet pair but the stripped names
+// have it (a theme named "templates" uploaded as a nested zip); otherwise the
+// names are kept and an ambiguous reserved top is rejected.
+func sharedTopPrefix(raw []struct {
+	name    string
+	content string
+}) string {
+	top := ""
+	shared := true
+	nested := 0
+	for _, entry := range raw {
+		idx := strings.Index(entry.name, "/")
+		if idx < 0 {
+			continue
+		}
+		nested++
+		candidate := entry.name[:idx]
+		if top == "" {
+			top = candidate
+			continue
+		}
+		if candidate != top {
+			shared = false
+			break
+		}
+	}
+	if nested == 0 || !shared || top == "" || top == "." || top == ".." || strings.Contains(top, "..") {
+		return ""
+	}
+	if top != "static" && top != "templates" && top != "root" {
+		return top + "/"
+	}
+	hasCSS := func(names []string) bool {
+		for _, name := range names {
+			if name == "static/base.css" || name == "static/style.css" {
+				return true
+			}
+		}
+		return false
+	}
+	rawNames := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		rawNames = append(rawNames, entry.name)
+	}
+	if hasCSS(rawNames) {
+		return ""
+	}
+	stripped := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		stripped = append(stripped, strings.TrimPrefix(entry.name, top+"/"))
+	}
+	if hasCSS(stripped) {
+		return top + "/"
+	}
+	return ""
 }
 
 // Store is the filesystem ThemeStore: root is THEMES_DIR, activeName
@@ -137,12 +220,30 @@ func (s *Store) readManifest(name string) (themegendomain.ThemeManifest, bool) {
 // files again (defense in depth), refuses collisions, minifies the CSS (a
 // minify failure keeps the original for the validator to report), enforces
 // zip-slip protection via the allowlist, and writes theme.json last.
-func (s *Store) Install(_ context.Context, theme themegendomain.Theme) error {
+func (s *Store) Install(ctx context.Context, theme themegendomain.Theme) error {
+	return s.InstallWithSource(ctx, theme, SourceGenerated)
+}
+
+// InstallWithSource persists a validated theme as inactive with an explicit
+// provenance source (generated, manual, upload). An empty source defaults to
+// generated so hosts that accept uploads do not rewrite theme.json after
+// installing. Validation, collision, minify, and zip-slip behavior match
+// Install.
+func (s *Store) InstallWithSource(_ context.Context, theme themegendomain.Theme, source string) error {
 	if err := themegendomain.ValidateThemeName(theme.Name); err != nil {
 		return err
 	}
 	if err := themegendomain.ValidateThemeFiles(theme.Files); err != nil {
 		return err
+	}
+	trimmed := strings.TrimSpace(source)
+	if trimmed == "" {
+		trimmed = SourceGenerated
+	}
+	switch trimmed {
+	case SourceGenerated, SourceManual, SourceUpload:
+	default:
+		return fmt.Errorf("invalid theme source %q: %w", source, themegendomain.ErrPathNotAllowed)
 	}
 	dir := s.themeDir(theme.Name)
 	if info, err := os.Stat(dir); err == nil && info.IsDir() {
@@ -167,7 +268,7 @@ func (s *Store) Install(_ context.Context, theme themegendomain.Theme) error {
 			return fmt.Errorf("failed to write theme file: %w", err)
 		}
 	}
-	manifest := themegendomain.NewThemeManifest(theme.Name, string(theme.Edition), generatorName, time.Now().UTC(), sourceGenerated)
+	manifest := themegendomain.NewThemeManifest(theme.Name, string(theme.Edition), generatorName, time.Now().UTC(), trimmed)
 	data, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		_ = os.RemoveAll(dir)
@@ -338,4 +439,101 @@ func NewStore(root string, activeName func() string, themeDirOverride func() str
 		activeName:       activeName,
 		themeDirOverride: themeDirOverride,
 	}
+}
+
+// Unzip unpacks an uploaded theme archive into a relative-path → content map.
+// It enforces the domain caps while reading rather than after: MaxFileBytes
+// per file and MaxTotalBytes total, plus an entry cap. It rejects absolute
+// paths (including Windows drive letters), parent traversals, backslashes,
+// non-UTF-8 names, symlink and device entries, encrypted entries, and
+// duplicate names, and strips one shared top-level folder (the Zip builder
+// nests every theme under its name).
+func Unzip(data []byte) (map[string]string, error) {
+	if len(data) == 0 {
+		return nil, fmt.Errorf("empty theme archive: %w", themegendomain.ErrPathNotAllowed)
+	}
+	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read theme archive: %w", err)
+	}
+	if len(reader.File) > maxUnzipEntries {
+		return nil, fmt.Errorf("theme archive holds too many entries: %w", themegendomain.ErrSizeLimitExceeded)
+	}
+	raw := make([]struct {
+		name    string
+		content string
+	}, 0, len(reader.File))
+	var total int
+	for _, file := range reader.File {
+		name := file.Name
+		if name == "" {
+			continue
+		}
+		if !utf8.ValidString(name) {
+			return nil, fmt.Errorf("theme archive entry %q is not valid UTF-8: %w", name, themegendomain.ErrPathNotAllowed)
+		}
+		if strings.Contains(name, "\\") {
+			return nil, fmt.Errorf("theme archive entry %q must not contain backslashes: %w", name, themegendomain.ErrPathNotAllowed)
+		}
+		if path.IsAbs(name) || isWindowsAbsolute(name) {
+			return nil, fmt.Errorf("theme archive entry %q must not be absolute: %w", name, themegendomain.ErrPathNotAllowed)
+		}
+		if file.Flags&1 != 0 {
+			return nil, fmt.Errorf("theme archive entry %q is encrypted: %w", name, themegendomain.ErrPathNotAllowed)
+		}
+		if mode := file.FileInfo().Mode(); !mode.IsRegular() && !mode.IsDir() {
+			return nil, fmt.Errorf("theme archive entry %q has an unsupported mode: %w", name, themegendomain.ErrPathNotAllowed)
+		}
+		if file.FileInfo().IsDir() || strings.HasSuffix(name, "/") {
+			continue
+		}
+		if file.UncompressedSize64 > uint64(themegendomain.MaxFileBytes) {
+			return nil, fmt.Errorf("theme archive entry %q exceeds the file cap: %w", name, themegendomain.ErrSizeLimitExceeded)
+		}
+		opened, err := file.Open()
+		if err != nil {
+			return nil, fmt.Errorf("failed to open theme archive entry %q: %w", name, err)
+		}
+		content, readErr := io.ReadAll(io.LimitReader(opened, int64(themegendomain.MaxFileBytes)+1))
+		_ = opened.Close()
+		if readErr != nil {
+			return nil, fmt.Errorf("failed to read theme archive entry %q: %w", name, readErr)
+		}
+		if len(content) > themegendomain.MaxFileBytes {
+			return nil, fmt.Errorf("theme archive entry %q exceeds the file cap: %w", name, themegendomain.ErrSizeLimitExceeded)
+		}
+		total += len(content)
+		if total > themegendomain.MaxTotalBytes {
+			return nil, fmt.Errorf("theme archive exceeds the total cap: %w", themegendomain.ErrSizeLimitExceeded)
+		}
+		raw = append(raw, struct {
+			name    string
+			content string
+		}{name: name, content: string(content)})
+	}
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("theme archive holds no files: %w", themegendomain.ErrPathNotAllowed)
+	}
+	stripPrefix := sharedTopPrefix(raw)
+	files := make(map[string]string, len(raw))
+	for _, entry := range raw {
+		name := entry.name
+		if stripPrefix != "" {
+			name = strings.TrimPrefix(name, stripPrefix)
+		}
+		name = path.Clean(name)
+		if name == "" || name == "." || name == ".." || strings.HasPrefix(name, "../") || strings.Contains(name, "/../") {
+			return nil, fmt.Errorf("theme archive entry %q must not traverse: %w", entry.name, themegendomain.ErrPathNotAllowed)
+		}
+		for segment := range strings.SplitSeq(name, "/") {
+			if segment != strings.TrimSpace(segment) {
+				return nil, fmt.Errorf("theme archive entry %q must not contain surrounding whitespace: %w", entry.name, themegendomain.ErrPathNotAllowed)
+			}
+		}
+		if _, exists := files[name]; exists {
+			return nil, fmt.Errorf("theme archive entry %q is duplicated: %w", entry.name, themegendomain.ErrPathNotAllowed)
+		}
+		files[name] = entry.content
+	}
+	return files, nil
 }
