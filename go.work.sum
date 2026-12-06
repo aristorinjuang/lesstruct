@@ -176,7 +176,7 @@ github.com/aristorinjuang/lesstruct/kernel v1.1.3/go.mod h1:PKcoH5C03h9Uebt/5eFR
 github.com/aristorinjuang/lesstruct/kernel v1.3.0/go.mod h1:PKcoH5C03h9Uebt/5eFRENjn0/VLE1HeYoVn1lfBuRA=
 github.com/aristorinjuang/lesstruct/kernel v1.7.0/go.mod h1:kllJAvN88s8WLc7rTyY7WV7cFRqmA8nQA0mcpWORRyA=
 github.com/aristorinjuang/lesstruct/kernel v1.8.2/go.mod h1:kllJAvN88s8WLc7rTyY7WV7cFRqmA8nQA0mcpWORRyA=
-github.com/aristorinjuang/lesstruct/kernel v1.8.5/go.mod h1:kllJAvN88s8WLc7rTyY7WV7cFRqmA8nQA0mcpWORRyA=
+github.com/aristorinjuang/lesstruct/kernel v1.8.6/go.mod h1:kllJAvN88s8WLc7rTyY7WV7cFRqmA8nQA0mcpWORRyA=
 github.com/aristorinjuang/lesstruct/modules/adminpanel v1.1.3/go.mod h1:S1Q24xJBEW2YkRTfOJpg5i4Opfrbi13tgvgKvRKh/4s=
 github.com/aristorinjuang/lesstruct/modules/adminpanel v1.1.4/go.mod h1:SCLhDmR7cKBKM+7EJBgTnekUrglqerrKwffzTGZKxh8=
 github.com/aristorinjuang/lesstruct/modules/adminpanel v1.3.0/go.mod h1:UZAc2yK3FMNs7e3FI9uThtNuDmsYKiS7OTpdzN4k3NA=
@@ -186,6 +186,7 @@ github.com/aristorinjuang/lesstruct/modules/adminpanel v1.8.0/go.mod h1:tsEVZoOC
 github.com/aristorinjuang/lesstruct/modules/adminpanel v1.8.2/go.mod h1:Y1BNjUHFCaxhFor3/GOVHY272LK5y2e7b08D3WTPssM=
 github.com/aristorinjuang/lesstruct/modules/adminpanel v1.8.3/go.mod h1:b2Qgp5CHfITX0FnXyS95x3fTRutQcORhWfFMQf1BxgQ=
 github.com/aristorinjuang/lesstruct/modules/adminpanel v1.8.5/go.mod h1:YaWyUXMLtN8RIldoM3/cEiV0OGqtpNsUPb7H1WhbMRw=
+github.com/aristorinjuang/lesstruct/modules/adminpanel v1.8.6/go.mod h1:Fywd+gwETfdh3+7zZb6UaAqcj30pxxueh5F88l+6G1M=
 github.com/aristorinjuang/lesstruct/modules/auth v1.1.3/go.mod h1:dl+xE6lp6+sHBfj4flVGFlEzC9m+c9U7FSF375u5wbs=
 github.com/aristorinjuang/lesstruct/modules/auth v1.1.4/go.mod h1:M5viEkJHdpLeLjaNdZhIyeHo0pR9CUOafc+jXJUFor8=
 github.com/aristorinjuang/lesstruct/modules/auth v1.3.0/go.mod h1:S3w64dujhV+113tWgIjYVy1eOzM1ghECp+xqLXcLs9c=
@@ -195,6 +196,7 @@ github.com/aristorinjuang/lesstruct/modules/auth v1.8.0/go.mod h1:yXA+4aRPRef++y
 github.com/aristorinjuang/lesstruct/modules/auth v1.8.2/go.mod h1:Hoh1vrxMcCH5rKWNb0tStM+BVAUwzFeLyboW/uGvJgE=
 github.com/aristorinjuang/lesstruct/modules/auth v1.8.3/go.mod h1:L3fIlFxF5Y58DLQPY4xmXx93kBFNO7x/OnRiTFayBFI=
 github.com/aristorinjuang/lesstruct/modules/auth v1.8.5/go.mod h1:dGwKtKUrZTe6qbG5dBw1xuA3eGCMrv1Y0gdQyOSRdmU=
+github.com/aristorinjuang/lesstruct/modules/auth v1.8.6/go.mod h1:6HgzMBNfL0ERO5RVhv5Ib4cAKLXYTT9CSVFg7jzCLWc=
 github.com/aristorinjuang/lesstruct/modules/cart v1.1.3/go.mod h1:2qypp6zaQd4M/HZFrlqmWO0/tP54ZP79mgq10+0oYRI=
 github.com/aristorinjuang/lesstruct/modules/cart v1.1.4/go.mod h1:HQkPUP76bDkg4uVYIU7c5KZpaRMaLwhZuH3LdW2dp6E=
 github.com/aristorinjuang/lesstruct/modules/cart v1.3.0/go.mod h1:aFHzTxa+ZFiPvKHKP/xnLyu5IJSwYqRN6jew+eR5R/Y=
@@ -204,6 +206,7 @@ github.com/aristorinjuang/lesstruct/modules/cart v1.8.0/go.mod h1:ky+Zp56SZO1U6k
 github.com/aristorinjuang/lesstruct/modules/cart v1.8.2/go.mod h1:9qFYy84wYaQtKGytfTFvspUjBTLC3ECgP1cDhzxdLaI=
 github.com/aristorinjuang/lesstruct/modules/cart v1.8.3/go.mod h1:Xic6RHOnoZncRyAOXwhqTw3kkjdN9VFP+u1e01IRtOU=
 github.com/aristorinjuang/lesstruct/modules/cart v1.8.5/go.mod h1:DJpLCFysd1nKiuNLtmggSHzdT+hDWsh5BlSVNiZENoU=
+github.com/aristorinjuang/lesstruct/modules/cart v1.8.6/go.mod h1:VRxvSRdXdpo5Yw7LEtBvZgjGuW20f6XLK7osY9aMUro=
 github.com/aristorinjuang/lesstruct/modules/catalog v1.1.3/go.mod h1:UANPdTRkgN2nrWjeMqLXc3jDkahFvy01ADUWcPSTZ4g=
 github.com/aristorinjuang/lesstruct/modules/catalog v1.1.4/go.mod h1:RzUc3mX1hSSpNQ3zPH1w7dvBPdR6prWGCgB06oF+S68=
 github.com/aristorinjuang/lesstruct/modules/catalog v1.3.0/go.mod h1:2IjODvJt2excr+4pUl6w2B4omX035j6c2jY6prvlBdo=
@@ -213,6 +216,7 @@ github.com/aristorinjuang/lesstruct/modules/catalog v1.8.0/go.mod h1:WYVXb62c8TV
 github.com/aristorinjuang/lesstruct/modules/catalog v1.8.2/go.mod h1:/Uyiy27NhrsSh/VblYB1e2bQmcIyIS+mJvNnhuacuus=
 github.com/aristorinjuang/lesstruct/modules/catalog v1.8.3/go.mod h1:dKqbz9NmlWSoxZx5YDAZI4bDIA0UyDgPlLEIObIDga8=
 github.com/aristorinjuang/lesstruct/modules/catalog v1.8.5/go.mod h1:4NVPVdOHtODubI/b57hUK0qsKzHNjP1+0GKtAmQJsOc=
+github.com/aristorinjuang/lesstruct/modules/catalog v1.8.6/go.mod h1:Ow0CgsrS0hrkrYjv8sK3oztz3l/9hHn+JjEH7UJaYQE=
 github.com/aristorinjuang/lesstruct/modules/comments v1.1.3/go.mod h1:ke66jn7b5om+go//iFKik5v7jblkMwIac2X4K+wccfg=
 github.com/aristorinjuang/lesstruct/modules/comments v1.1.4/go.mod h1:NiKSDq5SZ89JiH0WST8+3ONUFVjAdCK2hXnAT2oJvyk=
 github.com/aristorinjuang/lesstruct/modules/comments v1.3.0/go.mod h1:nuDaN0NhzgvU4MIBgYKnyQ2BtZZ9G1rEe5XvHPgyfrM=
@@ -220,6 +224,7 @@ github.com/aristorinjuang/lesstruct/modules/comments v1.5.0/go.mod h1:FWDyUWSsI4
 github.com/aristorinjuang/lesstruct/modules/comments v1.7.0/go.mod h1:2SHln4FWW9qVsFhtd7pON27Mk/zvDBVPBLa2clo4hzg=
 github.com/aristorinjuang/lesstruct/modules/comments v1.8.2/go.mod h1:GyuTp6l0coN54+9bqkYyUOppyxVo0wn0mMkSC/uW5nM=
 github.com/aristorinjuang/lesstruct/modules/comments v1.8.5/go.mod h1:3YkHpqtuoTVRF94ENzmZzXRW2fK0j2piCFcO0v0DOf0=
+github.com/aristorinjuang/lesstruct/modules/comments v1.8.6/go.mod h1:vvFPExMAj9n5NYbILIcKVZyTTCC17vevwdhF8RGTxyY=
 github.com/aristorinjuang/lesstruct/modules/importers v1.1.3/go.mod h1:PgW/yw5n2GTHQs11FhZ5yldDVkGtr02XiSR6YvUr3QU=
 github.com/aristorinjuang/lesstruct/modules/importers v1.1.4/go.mod h1:wMUCTb8mWsbmshY8kFHMFXyQDQo3chHLIpiPvyzrW7A=
 github.com/aristorinjuang/lesstruct/modules/importers v1.3.0/go.mod h1:pPzu733gc0IjSw8/mgCg9NaUqjYaQj16/XeurdyMRXI=
@@ -229,6 +234,7 @@ github.com/aristorinjuang/lesstruct/modules/importers v1.8.0/go.mod h1:ArCMyi46C
 github.com/aristorinjuang/lesstruct/modules/importers v1.8.2/go.mod h1:C5HcBJyJ0KpLm9bxYfeubwsiVgVk0ToXHSiE9IR7TyE=
 github.com/aristorinjuang/lesstruct/modules/importers v1.8.3/go.mod h1:jZUebj+K9kkIckvhQNpSCqnio9ND6rkiDmi8+UGJZYo=
 github.com/aristorinjuang/lesstruct/modules/importers v1.8.5/go.mod h1:WHQEvX3i8FSr4nv3mqAhBKXqVW+tsyCEk+uOsCRbwYg=
+github.com/aristorinjuang/lesstruct/modules/importers v1.8.6/go.mod h1:jDqalvllAMxu4U58H/iFEP2vfVJUVR5Ni+49T/k1Nrk=
 github.com/aristorinjuang/lesstruct/modules/media v1.1.3/go.mod h1:If5HW+DsFXnq8JB3HTEpMJYdESmJOvbFLEay0UdVIGE=
 github.com/aristorinjuang/lesstruct/modules/media v1.1.4/go.mod h1:iyT0EYKo1MWUSr7Y9Dn5v2UDHzHC6W8wMu6UMRjlgv0=
 github.com/aristorinjuang/lesstruct/modules/media v1.3.0/go.mod h1:0v0zX6hVIwoq7WiccpsVpDlHxzbpEJd15nYnybM0ybQ=
@@ -236,11 +242,13 @@ github.com/aristorinjuang/lesstruct/modules/media v1.5.0/go.mod h1:aplqb7nnYlPga
 github.com/aristorinjuang/lesstruct/modules/media v1.7.0/go.mod h1:lfFYniBW+/TxEZ0bzONhbSXgHJOmlKc7quoQBzy0cpU=
 github.com/aristorinjuang/lesstruct/modules/media v1.8.2/go.mod h1:l8tyRRFRPBWCUhXMIug8FEvkuHe/lVjg02U+RF9ZiDo=
 github.com/aristorinjuang/lesstruct/modules/media v1.8.5/go.mod h1:uGhpDMfFZ8fWuJlYf7i47Xda5GKefp+kGrtw6PQMZI8=
+github.com/aristorinjuang/lesstruct/modules/media v1.8.6/go.mod h1:G8e0bR4HxNo7CNfN5/f+gIaouvVwyC3eXutMBWqPzGE=
 github.com/aristorinjuang/lesstruct/modules/modgen v1.7.0/go.mod h1:KUKZi9Ht6OQj74Tirm9EsbZAOusdfZHjvehW603LB/Y=
 github.com/aristorinjuang/lesstruct/modules/modgen v1.8.0/go.mod h1:3VU4BseXFRRGl4HAsJVrz224lOpN6pndb3KbP/iwGoo=
 github.com/aristorinjuang/lesstruct/modules/modgen v1.8.2/go.mod h1:EyvSrc9wGR/F+6WAa2zoslv+icb1Ikt8IXJkIW0T5Z8=
 github.com/aristorinjuang/lesstruct/modules/modgen v1.8.3/go.mod h1:hCPw9JX0wmvAvzhUe449F2aVnJJqkrtmL7GMZ/qyEYk=
 github.com/aristorinjuang/lesstruct/modules/modgen v1.8.5/go.mod h1:z+HsAj4xQIDAL41VFCDHigOJHWdWNN/Q3CNq0lOrudE=
+github.com/aristorinjuang/lesstruct/modules/modgen v1.8.6/go.mod h1:6RPolEB3FzensR4tQHqgzBmqWDkeUMgKIC097MEF4oU=
 github.com/aristorinjuang/lesstruct/modules/orders v1.1.3/go.mod h1:cxqWbu9JGtxGfcVZgU+gpZ/QcYk60T4ypBs7m736PfM=
 github.com/aristorinjuang/lesstruct/modules/orders v1.1.4/go.mod h1:VOztC5a80ZehyWp7JCdukcSa0cx8XtDoqt+OdmAgBEI=
 github.com/aristorinjuang/lesstruct/modules/orders v1.3.0/go.mod h1:k3BkR/dB9yZKMPY33qwL3QzJqZEsj//mwS8vo2A5PEw=
@@ -250,6 +258,7 @@ github.com/aristorinjuang/lesstruct/modules/orders v1.8.0/go.mod h1:ReLSig8YHWTV
 github.com/aristorinjuang/lesstruct/modules/orders v1.8.2/go.mod h1:LSzEuFHm6UHZW/5z1OzHckFVyr8jBJTvHJFt2UCgLJA=
 github.com/aristorinjuang/lesstruct/modules/orders v1.8.3/go.mod h1:l4G1ltwuOIurpyD3/npwaBkl0KcHuO5408OxZh/vqHU=
 github.com/aristorinjuang/lesstruct/modules/orders v1.8.5/go.mod h1:IgSaqO+dLJGB3Fgt5z1J4raddUgkKlS0iIyt3H+z0A0=
+github.com/aristorinjuang/lesstruct/modules/orders v1.8.6/go.mod h1:k0aF0rTfUuVX5W5/D7niToSGHHjMns1zkQGXx4LaWR0=
 github.com/aristorinjuang/lesstruct/modules/payments v1.1.3/go.mod h1:YBD9iBcwZskBSGHiwFrzy/T+VT1iYv5tuw5yBXzSd4A=
 github.com/aristorinjuang/lesstruct/modules/payments v1.1.4/go.mod h1:Gg5Y/KXtGL0IMqR01cIHFUqsyhLTTzJbm//cXkt2XrI=
 github.com/aristorinjuang/lesstruct/modules/payments v1.3.0/go.mod h1:h+YHR++PMOUsGYAxqUOyltLZtPDTnksmR7o5Ju7X9GI=
@@ -259,11 +268,13 @@ github.com/aristorinjuang/lesstruct/modules/payments v1.8.0/go.mod h1:VH5mOdOn/V
 github.com/aristorinjuang/lesstruct/modules/payments v1.8.2/go.mod h1:SMh/TLEg8XGLFbN8CBDrWoIkoiCifwfqEzGnLnKdBUo=
 github.com/aristorinjuang/lesstruct/modules/payments v1.8.3/go.mod h1:Cgq/wxGdvf0f2mcHaYw0KHMWpm07u/bcSVe/Wdl3apc=
 github.com/aristorinjuang/lesstruct/modules/payments v1.8.5/go.mod h1:zyWG/hx2zuXTt0zOMp63ysBCPIkqankI7iNQCt0peGA=
+github.com/aristorinjuang/lesstruct/modules/payments v1.8.6/go.mod h1:YxHHPD509vjCFuCLCI3NTuVVFULlkE/0F/mEnicrcLM=
 github.com/aristorinjuang/lesstruct/modules/plugingen v1.7.0/go.mod h1:gix66TGr82FbzgmqJGw51PWyjgSoT7F+8yiEHHUtUIs=
 github.com/aristorinjuang/lesstruct/modules/plugingen v1.8.0/go.mod h1:dPcWSGm0WvSJOz071g2FpAIY6DJUShOYNy+hYiElKmQ=
 github.com/aristorinjuang/lesstruct/modules/plugingen v1.8.2/go.mod h1:j07713FIL3+0xsH+V0cMMEr0pUOoAVWKJNKXjy14th4=
 github.com/aristorinjuang/lesstruct/modules/plugingen v1.8.3/go.mod h1:Aq9rQKmTVtu+spZO2eH/PswuTKaqJXnY3aOz74NX6sw=
 github.com/aristorinjuang/lesstruct/modules/plugingen v1.8.5/go.mod h1:lKmqbEC4ydcNppHRauC2YQMr/+07RYM4X5cByLjVBSc=
+github.com/aristorinjuang/lesstruct/modules/plugingen v1.8.6/go.mod h1:JxRxqThE8vECmt4bQKwKaZTeLlstakuZhi5XEVRdHfE=
 github.com/aristorinjuang/lesstruct/modules/posttypes-basic v1.1.3/go.mod h1:cBQbjY7/XwOlEcaGbOJqWoKDQv6QbIHeMkYWhC8ADkU=
 github.com/aristorinjuang/lesstruct/modules/posttypes-basic v1.1.4/go.mod h1:hsfI3phAMyjR8OkjfrkGQH5QAyI/AKQF3wyLDTTUsPA=
 github.com/aristorinjuang/lesstruct/modules/posttypes-basic v1.3.0/go.mod h1:UdK30DhIGZlQ9WRQ0eAjSeY2K99LEQq94L/ASYT3Jt0=
@@ -271,6 +282,7 @@ github.com/aristorinjuang/lesstruct/modules/posttypes-basic v1.5.0/go.mod h1:l1h
 github.com/aristorinjuang/lesstruct/modules/posttypes-basic v1.7.0/go.mod h1:TCqwPBWXf8Z63o79cj7BoxDrmrp5O77hG/YPcjQnRgY=
 github.com/aristorinjuang/lesstruct/modules/posttypes-basic v1.8.2/go.mod h1:SqncgbdA9q4jTP89EqnwcJimgj9e/DRVgO1+OkPARXA=
 github.com/aristorinjuang/lesstruct/modules/posttypes-basic v1.8.5/go.mod h1:XEZowTNDf7GHpsRovALOsmtFJQvGtUDjvMeSKYH5P24=
+github.com/aristorinjuang/lesstruct/modules/posttypes-basic v1.8.6/go.mod h1:2WX/5idkL+kbT8yrHecB+/4AmaZD6YTE3dlO06UpFKQ=
 github.com/aristorinjuang/lesstruct/modules/privacy v1.3.0/go.mod h1:4MrcrD8L6rxe8N9osMI3in2sL7RlPsTLRalbEBDxqR4=
 github.com/aristorinjuang/lesstruct/modules/privacy v1.5.0/go.mod h1:MKitgF3lKzsSy981WFDBq+Er4rmTsxD3HSPBE8pcCHA=
 github.com/aristorinjuang/lesstruct/modules/privacy v1.7.0/go.mod h1:lJ4Ylh2HdgujVeZTNlDethd9mMW/s5oho/x+7JOSTS4=
@@ -278,10 +290,12 @@ github.com/aristorinjuang/lesstruct/modules/privacy v1.8.0/go.mod h1:jiyw7Ekb/Je
 github.com/aristorinjuang/lesstruct/modules/privacy v1.8.2/go.mod h1:k/DZ94qMphDjkxxh76QA0hBuUbHY9sR1A/6fD4/6yqA=
 github.com/aristorinjuang/lesstruct/modules/privacy v1.8.3/go.mod h1:mzxiidfSYu6jHCPFuMLeKCC7K5/NgDkfylADi82lp7Q=
 github.com/aristorinjuang/lesstruct/modules/privacy v1.8.5/go.mod h1:MkOhU2cXn3W+MUpL8ahMMsZXWQQYtLeLNTcA2MPXlf8=
+github.com/aristorinjuang/lesstruct/modules/privacy v1.8.6/go.mod h1:pxBFj+ErDHDF6Wp7jYECktaidaJpDrVaAs4AwtiyjoM=
 github.com/aristorinjuang/lesstruct/modules/reactions v1.8.0/go.mod h1:vPleAAGQD/0JIInxETfamHLEmFX8LMjHToOCWGp13A4=
 github.com/aristorinjuang/lesstruct/modules/reactions v1.8.2/go.mod h1:RYBzOqdUx2C2FRE3wQYQpBw4i0gK++y3FU+uul7QND4=
 github.com/aristorinjuang/lesstruct/modules/reactions v1.8.3/go.mod h1:YveMkqRvQtpIKd4wKBcqI53BY0cdtFDieH13TQGXD78=
 github.com/aristorinjuang/lesstruct/modules/reactions v1.8.5/go.mod h1:qg5CkSK7mL9x6bh9I4AAdV3XO4zwzXErlc+FWZBgjgw=
+github.com/aristorinjuang/lesstruct/modules/reactions v1.8.6/go.mod h1:ax4nhndtx5R/CZeuV/0jVg+GNYl/qA+9cRVkb6b8RDs=
 github.com/aristorinjuang/lesstruct/modules/seo v1.1.3/go.mod h1:y3N7abpJOH9/EY/zHGkXyjMBZ6qYzN/NtVFlgohk850=
 github.com/aristorinjuang/lesstruct/modules/seo v1.1.4/go.mod h1:T9dF9tofOQ9KUpYn2Itz4rFCInF4enWAQn/NCzbjt28=
 github.com/aristorinjuang/lesstruct/modules/seo v1.3.0/go.mod h1:OuSPGC5dC1F9Y0hAtHZRMWksaDoV4jY+pOJ2cUwPPcQ=
@@ -289,6 +303,7 @@ github.com/aristorinjuang/lesstruct/modules/seo v1.5.0/go.mod h1:fFabsrvi1HqWJVu
 github.com/aristorinjuang/lesstruct/modules/seo v1.7.0/go.mod h1:Bbt2Kgi5BTgOqM7nDtyCDmiJLoT8JDU3xhJT7+4FaOw=
 github.com/aristorinjuang/lesstruct/modules/seo v1.8.2/go.mod h1:QONYSDyKfROKnOG81/psffBmS9ZUQzgdeaxHI4OGci8=
 github.com/aristorinjuang/lesstruct/modules/seo v1.8.5/go.mod h1:qVwvuQnvD6ecttp4oI/6y20fQDD4xaEz/qUguFk6qOw=
+github.com/aristorinjuang/lesstruct/modules/seo v1.8.6/go.mod h1:RsK94Uw+Bvdj7vokZNxhNug4CP6SNNdfoSy7T9wWzPg=
 github.com/aristorinjuang/lesstruct/modules/site-ssr v1.1.3/go.mod h1:P49RerM7VjodIoEAakjIHTV6QTJAudYBuqXfGBcUoVc=
 github.com/aristorinjuang/lesstruct/modules/site-ssr v1.1.4/go.mod h1:HM2+7RJE59iosbQekkBByZnJyVP0pdAWDMFG5v+VQ3A=
 github.com/aristorinjuang/lesstruct/modules/site-ssr v1.3.0/go.mod h1:Ust/uaH9xUw/KvYKiAg6cxq3Yom9WvwdZVg0envkStM=
@@ -298,6 +313,7 @@ github.com/aristorinjuang/lesstruct/modules/site-ssr v1.8.0/go.mod h1:qSBpxDreb2
 github.com/aristorinjuang/lesstruct/modules/site-ssr v1.8.2/go.mod h1:DGLrNZF3x+UKbKqoIXWdV9XAjJZZcOeaH8fm+XSN4Vo=
 github.com/aristorinjuang/lesstruct/modules/site-ssr v1.8.3/go.mod h1:gNY44HJs0gLS+kvfXZab4L6N0dLOT63aaSqzUEsUJ80=
 github.com/aristorinjuang/lesstruct/modules/site-ssr v1.8.5/go.mod h1:zz4LsNCwBNmDD96WXk6zR8HMEBWR28bVjfyzP65ufP4=
+github.com/aristorinjuang/lesstruct/modules/site-ssr v1.8.6/go.mod h1:nP1MI0ee6m1/J8vWqOG44RODKvWY02WPLfPpoi6ol7I=
 github.com/aristorinjuang/lesstruct/modules/speech v1.1.4/go.mod h1:9JXyx4vryAEoyP5snkazyU6GGVGUFUKquKCchmWLes0=
 github.com/aristorinjuang/lesstruct/modules/speech v1.3.0/go.mod h1:TrGymWzMlVqT2zQml6BSK3UtbXeG+jJjoCSr+1d1smk=
 github.com/aristorinjuang/lesstruct/modules/speech v1.5.0/go.mod h1:jOE3AUkRz+OrNrDvRmvXgjNR6azM7ekb0ObphgJPFwQ=
@@ -306,12 +322,14 @@ github.com/aristorinjuang/lesstruct/modules/speech v1.8.0/go.mod h1:cE9x0GCUB3qF
 github.com/aristorinjuang/lesstruct/modules/speech v1.8.2/go.mod h1:eScn5kxq/tvxRPlnzYjF+R6J3vwev4Dh5yWSswBXD0U=
 github.com/aristorinjuang/lesstruct/modules/speech v1.8.3/go.mod h1:bpbxKFz7r4dk+HRGe1KYBfH2iCALF2AplOCas6GBZsU=
 github.com/aristorinjuang/lesstruct/modules/speech v1.8.5/go.mod h1:Q/qojNahK7I/bs2e+KoMFJntd4+UTN4TamlR1HgB9d4=
+github.com/aristorinjuang/lesstruct/modules/speech v1.8.6/go.mod h1:PXIfFs0H0sTCETFaKX9D13F4CmGL9Z+/TMmE2AXEj2I=
 github.com/aristorinjuang/lesstruct/modules/textgen v1.1.3/go.mod h1:klvaH4ogYJ68QhrQUO5NOfT7iJFL53X8nmIDY2Nmiac=
 github.com/aristorinjuang/lesstruct/modules/textgen v1.3.0/go.mod h1:U4CTHV8vVa/cl2vvjf4dpgdoHoT9kz58u0MvNFbjSGI=
 github.com/aristorinjuang/lesstruct/modules/textgen v1.5.0/go.mod h1:6PBMZJV4wfrwWMwDGGIUioE+DaOMnGDZ0d3daw2WklA=
 github.com/aristorinjuang/lesstruct/modules/textgen v1.7.0/go.mod h1:oYUsfpnCEG7lmjJpgTsMMNwB0czYucmMEuL39dalA3k=
 github.com/aristorinjuang/lesstruct/modules/textgen v1.8.2/go.mod h1:+8webODkIMLY3x2eTdw8kwVHKEZspoqsak2pLWAxfwQ=
 github.com/aristorinjuang/lesstruct/modules/textgen v1.8.5/go.mod h1:HBCUejkdHHx6wGm1y8C405O49R4/wiSfWJTE47k9q2M=
+github.com/aristorinjuang/lesstruct/modules/textgen v1.8.6/go.mod h1:99PAOd3P4j9wDtMLyaaEsIcWtB1M0F3toeJOPo7KpcQ=
 github.com/aristorinjuang/lesstruct/modules/theme-default v1.1.3/go.mod h1:zH4GcHx/GIECFIj462+Yzj3GDZPB232GIC1IwlL8wP4=
 github.com/aristorinjuang/lesstruct/modules/theme-default v1.1.4/go.mod h1:vNs14YoShTJXjRqTJxFvBG/tOkX+24tP2ygkMRXwpOs=
 github.com/aristorinjuang/lesstruct/modules/theme-default v1.3.0/go.mod h1:LrJ4WOPGHxOL6d0NX5saNPw5JuRCODn6qcovFlHtT1w=
@@ -319,6 +337,7 @@ github.com/aristorinjuang/lesstruct/modules/theme-default v1.5.0/go.mod h1:ehxjB
 github.com/aristorinjuang/lesstruct/modules/theme-default v1.7.0/go.mod h1:DNTKOUHE84XtE/GhEcYcdvKHFmj7Q1foT8hcJFthL3I=
 github.com/aristorinjuang/lesstruct/modules/theme-default v1.8.2/go.mod h1:jgtWUuAAIAI4qo8UT7MJ78DjgK+4ON5za6Xj+zwn9dg=
 github.com/aristorinjuang/lesstruct/modules/theme-default v1.8.5/go.mod h1:Q4La98fkNNbQWaGgR0AsKBlQTQSaMgIr5en0OdE5sXc=
+github.com/aristorinjuang/lesstruct/modules/theme-default v1.8.6/go.mod h1:cpioGrctyAaKuXwiELKWaANhbJY3nfz+6cHx17p+b8g=
 github.com/aristorinjuang/lesstruct/modules/theme-storefront v1.1.3/go.mod h1:xAZEi3Cr2dKQ/CfctTrfoqjSR/F54zJw0GZvzHqxT5U=
 github.com/aristorinjuang/lesstruct/modules/theme-storefront v1.1.4/go.mod h1:OxD1+cHFU/ffEi0ZZiraYEwXgdeACGzNRd1fUKXxFK4=
 github.com/aristorinjuang/lesstruct/modules/theme-storefront v1.3.0/go.mod h1:6JdKZIJAWGPBp1XAiucciHYs61VLbrfGPmjK6rhVytI=
@@ -328,12 +347,14 @@ github.com/aristorinjuang/lesstruct/modules/theme-storefront v1.8.0/go.mod h1:YB
 github.com/aristorinjuang/lesstruct/modules/theme-storefront v1.8.2/go.mod h1:LBecbAdHdtN6hmVITnMf5Mwb+xq+CGfRGk+QGJ0BraU=
 github.com/aristorinjuang/lesstruct/modules/theme-storefront v1.8.3/go.mod h1:oBqtBg82h/juGznFgZz7JG2ge4FWTpPGyGx7ZFylPMg=
 github.com/aristorinjuang/lesstruct/modules/theme-storefront v1.8.5/go.mod h1:eZc6RAAu9/UsYJVIA6JFM6rCGGFPw5H+awHVLyU3sVU=
+github.com/aristorinjuang/lesstruct/modules/theme-storefront v1.8.6/go.mod h1:XFHdZI0sNSVQ1ysofnmUE/jzD61S4vJNOJw0v+y2Oks=
 github.com/aristorinjuang/lesstruct/modules/themegen v1.5.0/go.mod h1:T412XdbPGUCnlr6s3b6011fyeNaayoYwqoHtk1jB+p4=
 github.com/aristorinjuang/lesstruct/modules/themegen v1.7.0/go.mod h1:CLM2AG6cngi7R2rJQdxhrL8qH42N70/h9MbfnVc3mhk=
 github.com/aristorinjuang/lesstruct/modules/themegen v1.8.0/go.mod h1:CXB2/dfRPRFAuJEIY+jo3oUJveGUhLfd8ghgBpWjjic=
 github.com/aristorinjuang/lesstruct/modules/themegen v1.8.2/go.mod h1:nSHC6NLC/IoZHIPTflKqy0+Sa30LW7MeZYMO5FZoShQ=
 github.com/aristorinjuang/lesstruct/modules/themegen v1.8.3/go.mod h1:ZWr8TVTE3DaWANbW5+59xENaJ/MeOb7SGErrpXFiWdA=
 github.com/aristorinjuang/lesstruct/modules/themegen v1.8.5/go.mod h1:8C0Kw9SqBa4MjAa+bJHHU1FKrj5g8LHDrPWNWBKty5o=
+github.com/aristorinjuang/lesstruct/modules/themegen v1.8.6/go.mod h1:q4nt1mSDP8iE4bM3V0Y6wqaBLtiiixG+PkJYvw9ZqUo=
 github.com/aristorinjuang/lesstruct/modules/users v1.1.3/go.mod h1:FncO6KRADFufZLd8Ma3V+FtGo3hXye51SBhlItEOb7A=
 github.com/aristorinjuang/lesstruct/modules/users v1.1.4/go.mod h1:obi4jAIg9N28m4c2DD8DDjSHYtxMGdnr4rN7Oog/UNo=
 github.com/aristorinjuang/lesstruct/modules/users v1.3.0/go.mod h1:xbSIzSg5P9GE8sJ/5qgkaUpMkAA0fSx4ybFzq3WbgsA=
@@ -341,6 +362,7 @@ github.com/aristorinjuang/lesstruct/modules/users v1.5.0/go.mod h1:VbEDUnsriqOBz
 github.com/aristorinjuang/lesstruct/modules/users v1.7.0/go.mod h1:0KSikflj6xK1GatGi7TSUt9jM8SXDWakDIwQ+2xbCAY=
 github.com/aristorinjuang/lesstruct/modules/users v1.8.2/go.mod h1:k0i37duwn9AUi6u05zFs7CWsi0AHTlJRGDF08Z27vpc=
 github.com/aristorinjuang/lesstruct/modules/users v1.8.5/go.mod h1:tE9JMgJ/FuCsQAkCFqHUoMoo+cp6lqWIThIvK7aX0Go=
+github.com/aristorinjuang/lesstruct/modules/users v1.8.6/go.mod h1:0MJ9v3VhM9qmJUyHDuHV/jR+qIhfbYrMEG9ZHzJP0EA=
 github.com/aws/aws-sdk-go v1.49.6/go.mod h1:LF8svs817+Nz+DmiMQKTO3ubZ/6IaTpq3TjupRn3Eqk=
 github.com/aws/aws-sdk-go-v2/config v1.29.12/go.mod h1:xse1YTjmORlb/6fhkWi8qJh3cvZi4JoVNhc+NbJt4kI=
 github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.18.35/go.mod h1:Ak7xXviIARfFdNUJ9Etb0bdVDt/KAvKjMGJVLWXDzik=
