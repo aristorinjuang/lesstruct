@@ -284,6 +284,59 @@ func TestHandler_RejectsNonV1ToolPath(t *testing.T) {
 	}
 }
 
+func TestHandler_RejectsBatchPayload(t *testing.T) {
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+		wantText   string
+	}{
+		{
+			name:       "error - thirty-call array is rejected",
+			body:       `[{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}]`,
+			wantStatus: http.StatusBadRequest,
+			wantText:   "batch requests are not supported",
+		},
+		{
+			name:       "error - leading whitespace array is rejected",
+			body:       "  \n\t " + `[{"jsonrpc":"2.0","id":1,"method":"ping"}]`,
+			wantStatus: http.StatusBadRequest,
+			wantText:   "batch requests are not supported",
+		},
+		{
+			name:       "success - single object passes through",
+			body:       `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}`,
+			wantStatus: http.StatusOK,
+			wantText:   "lesstruct-mcp",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := httptest.NewServer(mcphandler.New(&backend{}))
+			t.Cleanup(srv.Close)
+
+			req, err := http.NewRequest(http.MethodPost, srv.URL, strings.NewReader(tt.body))
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			req.Header.Set("Authorization", "Bearer test-key")
+
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, tt.wantStatus, resp.StatusCode)
+			payload, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			assert.Contains(t, string(payload), tt.wantText)
+		})
+	}
+}
+
+// drops chi's inherited route context. The tool call runs inside the outer
+// POST /mcp request, so reusing that context would make chi dispatch a GET
+// /api/v1/content as the POST handler (the crash that motivated this test).
 // TestHandler_InnerRequestUsesInnerMethod proves the in-process transport
 // drops chi's inherited route context. The tool call runs inside the outer
 // POST /mcp request, so reusing that context would make chi dispatch a GET

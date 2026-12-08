@@ -18,7 +18,8 @@ var (
 	ErrFieldTypeInvalid   = errors.New("field type must be one of: text, textarea, number, date, datetime, email, url, select, checkbox, multiselect, list, gallery")
 	ErrSelectRequiresOpts = errors.New("select fields require an options list")
 	ErrSelectEmptyOption  = errors.New("select field options must not contain empty or blank strings")
-	ErrNumberMinGTMax     = errors.New("min cannot be greater than max")
+	ErrNumberMinGTMax         = errors.New("min cannot be greater than max")
+	ErrNumberRangeInvalidType = errors.New("min and max are only valid for number fields")
 	ErrMaxLengthInvalid   = errors.New("max_length must be greater than 0 and is only valid for text, textarea, and list fields")
 	ErrMaxItemsInvalid    = errors.New("max_items must be greater than 0 and is only valid for list and gallery fields")
 	ErrDuplicateFieldSlug = errors.New("duplicate field slug")
@@ -177,10 +178,13 @@ func ValidateSelectOptions(t FieldType, options []string) error {
 	return nil
 }
 
-// ValidateNumberRange rejects min > max on number fields; other types
-// and absent bounds pass.
+// ValidateNumberRange rejects min > max on number fields and any bound on
+// other types; absent bounds pass.
 func ValidateNumberRange(t FieldType, min, max *float64) error {
 	if t != FieldTypeNumber {
+		if min != nil || max != nil {
+			return ErrNumberRangeInvalidType
+		}
 		return nil
 	}
 

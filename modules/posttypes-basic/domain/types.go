@@ -12,6 +12,12 @@ import (
 var (
 	// ErrInvalidPostTypeName is returned when post type name validation fails
 	ErrInvalidPostTypeName = errors.New("post type name is required and must be between 1 and 200 characters")
+	// ErrInvalidPostTypeDescription is returned when the optional post type
+	// description exceeds 500 characters
+	ErrInvalidPostTypeDescription = errors.New("post type description must be at most 500 characters when set")
+	// ErrTooManyPostTypeFields is returned when a post type declares more
+	// than the combined field cap
+	ErrTooManyPostTypeFields = errors.New("post type must declare at most 100 fields")
 	// ErrInvalidPostTypeSlug is returned when post type slug validation fails
 	ErrInvalidPostTypeSlug = errors.New("post type slug must be between 1 and 200 characters and contain only lowercase letters, numbers, hyphens, and underscores")
 	// ErrInvalidSupports is returned when supports validation fails
@@ -76,6 +82,15 @@ type PostType struct {
 	Hidden bool `json:"hidden,omitempty" toml:"hidden,omitempty"`
 }
 
+const (
+	// maxPostTypeDescriptionRunes caps the optional post type description,
+	// matching the Indonesian description cap.
+	maxPostTypeDescriptionRunes = 500
+	// maxPostTypeFields caps the combined custom and system field count per
+	// post type so one definition cannot bloat every render.
+	maxPostTypeFields = 100
+)
+
 // Validate validates the entire PostType struct
 func Validate(pt PostType) error {
 	if err := ValidateName(pt.Name); err != nil {
@@ -83,6 +98,14 @@ func Validate(pt PostType) error {
 	}
 
 	if err := ValidateSlug(pt.Slug); err != nil {
+		return err
+	}
+
+	if err := ValidateDescription(pt.Description); err != nil {
+		return err
+	}
+
+	if err := ValidateFieldCount(pt.Fields, pt.SystemFields); err != nil {
 		return err
 	}
 
@@ -162,6 +185,28 @@ func ValidateSupports(supports []string) error {
 		}
 	}
 
+	return nil
+}
+
+// ValidateDescription validates the optional post type description. Empty is
+// allowed; when set it must be at most 500 characters.
+func ValidateDescription(description string) error {
+	trimmed := strings.TrimSpace(description)
+	if trimmed == "" {
+		return nil
+	}
+	if utf8.RuneCountInString(trimmed) > maxPostTypeDescriptionRunes {
+		return ErrInvalidPostTypeDescription
+	}
+	return nil
+}
+
+// ValidateFieldCount caps the combined custom and system field count per
+// post type so one definition cannot bloat every render.
+func ValidateFieldCount(fields []customfield.FieldSchema, systemFields []customfield.FieldSchema) error {
+	if len(fields)+len(systemFields) > maxPostTypeFields {
+		return ErrTooManyPostTypeFields
+	}
 	return nil
 }
 

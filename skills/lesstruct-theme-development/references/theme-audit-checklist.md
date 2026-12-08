@@ -87,7 +87,7 @@ If you override `static/search.js`:
 ## CDN assets
 
 - [ ] If your theme uses katex, `layout.html` loads
-      `https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css` and
+      `https://cdn.jsdelivr.net/npm/katex@0.18.11/dist/katex.min.css` and
       `katex.min.js`.
 - [ ] If your theme uses highlight.js, `layout.html` loads the matching CSS
       and `<script src="/static/highlight.min.js"></script>`.

@@ -8,7 +8,7 @@ require (
 	github.com/aristorinjuang/lesstruct/kernel v1.8.6
 	github.com/aristorinjuang/lesstruct/modules/media v1.8.6
 	github.com/deepteams/webp v1.2.1
-	github.com/go-chi/chi/v5 v5.3.1
+	github.com/go-chi/chi/v5 v5.4.0
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/image v0.45.0
 )

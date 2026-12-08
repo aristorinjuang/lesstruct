@@ -282,6 +282,14 @@ func (h *ThemeRootHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			info, statErr := f.Stat()
 			_ = f.Close()
 			if statErr == nil && !info.IsDir() {
+				// Pin known types so root files never sniff; unknown
+				// extensions keep fileserver sniffing because root/
+				// holds operator files (fixed-scope names like
+				// extensionless well-known entries) and generated
+				// themes are refused root/ files at the gate.
+				if ctype, ok := pinnedStaticContentType(name); ok {
+					w.Header().Set("Content-Type", ctype)
+				}
 				http.FileServerFS(fsys).ServeHTTP(w, r)
 				return
 			}

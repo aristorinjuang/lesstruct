@@ -189,8 +189,20 @@ func arrayLimit(f FieldSchema, fallback int) int {
 
 // ValidateGalleryURL accepts http(s) URLs and root-relative media paths —
 // the same shapes the media pipeline and sanitizer allowlists use. Empty is
-// rejected: callers that allow absent URLs check for empty first.
+// rejected: callers that allow absent URLs check for empty first. Backslash,
+// control characters, and leading/trailing whitespace are refused outright:
+// browsers normalize backslashes to slashes, so /\evil.example/x.png would
+// otherwise smuggle a protocol-relative off-site load past the
+// single-slash check.
 func ValidateGalleryURL(rawURL string) error {
+	if strings.TrimSpace(rawURL) != rawURL || rawURL == "" {
+		return ErrGalleryURLInvalid
+	}
+	for _, r := range rawURL {
+		if r == '\\' || r < 0x20 || r == 0x7f {
+			return ErrGalleryURLInvalid
+		}
+	}
 	if strings.HasPrefix(rawURL, "/") && !strings.HasPrefix(rawURL, "//") {
 		return nil
 	}

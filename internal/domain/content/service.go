@@ -127,8 +127,6 @@ func isEmpty(value any) bool {
 	switch v := value.(type) {
 	case string:
 		return strings.TrimSpace(v) == ""
-	case float64:
-		return v == 0
 	}
 	return false
 }

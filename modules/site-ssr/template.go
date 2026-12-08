@@ -5,14 +5,18 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"html/template"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"text/template/parse"
 	"time"
 
 	"github.com/aristorinjuang/lesstruct/kernel/i18n"
@@ -124,7 +128,8 @@ type templatesView struct {
 
 // parseWithLayout clones layout and parses source into the clone. Errors
 // return instead of panicking so ReloadFromDisk can refuse a broken theme
-// while the live set keeps serving.
+// while the live set keeps serving. Parsed trees carry step markers so one
+// execution enforces the render budget.
 func parseWithLayout(layout *template.Template, source string) (*template.Template, error) {
 	clone, err := layout.Clone()
 	if err != nil {
@@ -134,7 +139,79 @@ func parseWithLayout(layout *template.Template, source string) (*template.Templa
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse template: %w", err)
 	}
+	if err := checkTemplateComplexity(parsed); err != nil {
+		return nil, err
+	}
+	instrumentParsed(parsed)
 	return parsed, nil
+}
+
+// instrumentParsed inserts step markers into every tree of a parsed page.
+// Trees repeat across the namespace, so each pointer instruments once.
+func instrumentParsed(tmpl *template.Template) {
+	seen := map[*parse.Tree]bool{}
+	for _, t := range tmpl.Templates() {
+		if t.Tree == nil || seen[t.Tree] {
+			continue
+		}
+		seen[t.Tree] = true
+		instrumentParseTree(t.Tree)
+	}
+}
+
+// executeWithPageBudget runs tmpl into w with the streaming page budget.
+func executeWithPageBudget(tmpl *template.Template, w io.Writer, data any) error {
+	return tmpl.Execute(withBudget(w, PageBudget), data)
+}
+
+// staticContentTypes pins the Content-Type for servable static extensions so
+// theme-controlled bytes are never sniffed: net/http skips sniffing when the
+// header is already set, closing the font-extension HTML-smuggling shape
+// (static/x.woff2 carrying markup served as text/html).
+var staticContentTypes = map[string]string{
+	".css":   "text/css; charset=utf-8",
+	".js":    "text/javascript; charset=utf-8",
+	".mjs":   "text/javascript; charset=utf-8",
+	".html":  "text/html; charset=utf-8",
+	".json":  "application/json",
+	".map":   "application/json",
+	".txt":   "text/plain; charset=utf-8",
+	".png":   "image/png",
+	".jpg":   "image/jpeg",
+	".jpeg":  "image/jpeg",
+	".gif":   "image/gif",
+	".webp":  "image/webp",
+	".avif":  "image/avif",
+	".ico":   "image/x-icon",
+	".svg":   "image/svg+xml",
+	".woff":  "font/woff",
+	".woff2": "font/woff2",
+	".ttf":   "font/ttf",
+	".otf":   "font/otf",
+	".eot":   "application/vnd.ms-fontobject",
+}
+
+// pinnedStaticContentType returns the pinned Content-Type for a static file
+// name, matching case-insensitively on extension.
+func pinnedStaticContentType(name string) (string, bool) {
+	ext := strings.ToLower(path.Ext(name))
+	ctype, ok := staticContentTypes[ext]
+	return ctype, ok
+}
+
+// serveStaticWithPinnedType serves r from fsys with a pinned Content-Type:
+// known theme extensions keep their type, anything else is forced to
+// download instead of executing. Callers set cache headers first; this sets
+// only the type headers before delegating to the fileserver.
+func serveStaticWithPinnedType(w http.ResponseWriter, r *http.Request, fsys fs.FS) {
+	if ctype, ok := pinnedStaticContentType(r.URL.Path); ok {
+		w.Header().Set("Content-Type", ctype)
+	} else {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		base := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+		w.Header().Set("Content-Disposition", "attachment; filename="+strconv.Quote(base))
+	}
+	http.FileServerFS(fsys).ServeHTTP(w, r)
 }
 
 // buildTemplatesViewWithBase parses the full template set for theme from the
@@ -403,7 +480,7 @@ func (h *StaticFilesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			r2 := *r
 			r2.URL = &url.URL{Path: originalName}
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-			http.FileServer(http.FS(fsys)).ServeHTTP(w, &r2)
+			serveStaticWithPinnedType(w, &r2, fsys)
 			return
 		}
 	}
@@ -413,7 +490,7 @@ func (h *StaticFilesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ttl = staticThemedTTL
 	}
 	w.Header().Set("Cache-Control", ttl)
-	http.FileServer(http.FS(fsys)).ServeHTTP(w, r)
+	serveStaticWithPinnedType(w, r, fsys)
 }
 
 // ReloadWithBase recomputes the resolved static filesystem and asset hash for
@@ -701,12 +778,12 @@ type Templates struct {
 
 func (t *Templates) RenderIndex(w http.ResponseWriter, data IndexData) error {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	return t.view.Load().index.Execute(w, data)
+	return executeWithPageBudget(t.view.Load().index, w, data)
 }
 
 func (t *Templates) RenderHome(w http.ResponseWriter, data IndexData) error {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	return t.view.Load().home.Execute(w, data)
+	return executeWithPageBudget(t.view.Load().home, w, data)
 }
 
 // HasPage reports whether the installed theme declares a standalone page at
@@ -727,7 +804,7 @@ func (t *Templates) RenderPage(w http.ResponseWriter, data StandalonePageData) e
 		return fmt.Errorf("theme does not declare the %q page", data.Page)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	return tpl.Execute(w, data)
+	return executeWithPageBudget(tpl, w, data)
 }
 
 func (t *Templates) RenderContent(w http.ResponseWriter, data ContentData) error {
@@ -736,7 +813,7 @@ func (t *Templates) RenderContent(w http.ResponseWriter, data ContentData) error
 
 	if data.PostType != "" && data.Slug != "" {
 		if tpl, ok := view.contentBySlug[data.PostType+":"+data.Slug]; ok {
-			return tpl.Execute(w, data)
+			return executeWithPageBudget(tpl, w, data)
 		}
 	}
 
@@ -744,53 +821,53 @@ func (t *Templates) RenderContent(w http.ResponseWriter, data ContentData) error
 	if specific, ok := view.content[data.PostType]; ok {
 		tpl = specific
 	}
-	return tpl.Execute(w, data)
+	return executeWithPageBudget(tpl, w, data)
 }
 
 func (t *Templates) RenderAuthor(w http.ResponseWriter, data AuthorData) error {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	return t.view.Load().author.Execute(w, data)
+	return executeWithPageBudget(t.view.Load().author, w, data)
 }
 
 func (t *Templates) RenderTag(w http.ResponseWriter, data TagData) error {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	return t.view.Load().tag.Execute(w, data)
+	return executeWithPageBudget(t.view.Load().tag, w, data)
 }
 
 func (t *Templates) RenderNotFound(w http.ResponseWriter, data NotFoundData) error {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusNotFound)
-	return t.view.Load().notFound.Execute(w, data)
+	return executeWithPageBudget(t.view.Load().notFound, w, data)
 }
 
 func (t *Templates) RenderLogin(w http.ResponseWriter, data AuthPageData) error {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	return t.view.Load().login.Execute(w, data)
+	return executeWithPageBudget(t.view.Load().login, w, data)
 }
 
 func (t *Templates) RenderRegister(w http.ResponseWriter, data AuthPageData) error {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	return t.view.Load().register.Execute(w, data)
+	return executeWithPageBudget(t.view.Load().register, w, data)
 }
 
 func (t *Templates) RenderForgotPassword(w http.ResponseWriter, data AuthPageData) error {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	return t.view.Load().forgotPassword.Execute(w, data)
+	return executeWithPageBudget(t.view.Load().forgotPassword, w, data)
 }
 
 func (t *Templates) RenderVerifyEmail(w http.ResponseWriter, data VerifyEmailData) error {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	return t.view.Load().verifyEmail.Execute(w, data)
+	return executeWithPageBudget(t.view.Load().verifyEmail, w, data)
 }
 
 func (t *Templates) RenderResetPassword(w http.ResponseWriter, data ResetPasswordData) error {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	return t.view.Load().resetPassword.Execute(w, data)
+	return executeWithPageBudget(t.view.Load().resetPassword, w, data)
 }
 
 func (t *Templates) renderToString(tmpl *template.Template, data any) (string, error) {
 	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, data); err != nil {
+	if err := tmpl.Execute(withBudget(&buf, GateBudget), data); err != nil {
 		return "", err
 	}
 	return buf.String(), nil

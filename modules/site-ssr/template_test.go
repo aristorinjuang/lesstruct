@@ -763,3 +763,64 @@ func TestStaticFilesReloadTTL(t *testing.T) {
 		})
 	}
 }
+
+func TestStaticFilesPinnedContentTypes(t *testing.T) {
+	tests := []struct {
+		name                string
+		filename            string
+		content             string
+		wantContentType     string
+		wantBody            string
+		wantDispositionPart string
+	}{
+		{
+			name:            "success - font html is pinned to font type",
+			filename:        "x.woff2",
+			content:         `<script>alert(1)</script>`,
+			wantContentType: "font/woff2",
+			wantBody:        `<script>alert(1)</script>`,
+		},
+		{
+			name:            "success - uppercase font extension is pinned",
+			filename:        "y.WOFF2",
+			content:         `<script>alert(1)</script>`,
+			wantContentType: "font/woff2",
+			wantBody:        `<script>alert(1)</script>`,
+		},
+		{
+			name:                "success - unknown extension downloads",
+			filename:            "data.blah",
+			content:             `<script>alert(1)</script>`,
+			wantContentType:     "application/octet-stream",
+			wantBody:            `<script>alert(1)</script>`,
+			wantDispositionPart: `attachment; filename="data.blah"`,
+		},
+		{
+			name:            "success - svg keeps image type",
+			filename:        "logo.svg",
+			content:         `<svg onload="alert(1)"></svg>`,
+			wantContentType: "image/svg+xml",
+			wantBody:        `<svg onload="alert(1)"></svg>`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, "static"), 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "static", tt.filename), []byte(tt.content), 0o644))
+			handler := sitessr.StaticFiles(&sitessr.Theme{Dir: dir})
+			req := httptest.NewRequest(http.MethodGet, "/"+tt.filename, nil)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+			require.Equal(t, http.StatusOK, w.Code)
+			assert.Equal(t, tt.wantContentType, w.Header().Get("Content-Type"))
+			assert.Equal(t, tt.wantBody, w.Body.String())
+			if tt.wantDispositionPart != "" {
+				assert.Equal(t, tt.wantDispositionPart, w.Header().Get("Content-Disposition"))
+			} else {
+				assert.Empty(t, w.Header().Get("Content-Disposition"))
+			}
+		})
+	}
+}

@@ -6,7 +6,7 @@ toolchain go1.27.4
 
 require (
 	github.com/aristorinjuang/lesstruct/kernel v1.8.6
-	github.com/go-chi/chi/v5 v5.3.1
+	github.com/go-chi/chi/v5 v5.4.0
 	github.com/openai/openai-go v1.12.0
 	github.com/stretchr/testify v1.11.1
 )

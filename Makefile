@@ -14,6 +14,10 @@ EDITION_LDFLAGS := -X main.version=$(VERSION)
 # sync with the gopls version your editor runs so CI and editor suggestions
 # match. /web/ is excluded because it vendors third-party Go code.
 MODERNIZE_VERSION := v0.21.1
+# GOVULNCHECK_VERSION pins the vulnerability scanner so CI and local runs
+# agree: @latest floats and once broke `go install …@latest` for sibling
+# tools (see the install note below).
+GOVULNCHECK_VERSION := v1.10.0
 MODERNIZE_PACKAGES := $(shell go list ./... | grep -v '/web/')
 
 # MOCKERY_VERSION pins the mock generator, run through the pinned toolchain:
@@ -88,8 +92,8 @@ test-verbose:
 # govulncheck reports it as a module-level finding only, which does not affect
 # the exit code, so the gate stays green without suppressing it.
 vulncheck:
-	GOTOOLCHAIN=$(GOTOOLCHAIN_VERSION) go run golang.org/x/vuln/cmd/govulncheck@latest ./...
-	for m in $(SUBMODULES); do (cd $$m && GOTOOLCHAIN=$(GOTOOLCHAIN_VERSION) go run golang.org/x/vuln/cmd/govulncheck@latest ./...) || exit 1; done
+	GOTOOLCHAIN=$(GOTOOLCHAIN_VERSION) go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
+	for m in $(SUBMODULES); do (cd $$m && GOTOOLCHAIN=$(GOTOOLCHAIN_VERSION) go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...) || exit 1; done
 
 depguard:
 	@for m in $(SUBMODULES); do \

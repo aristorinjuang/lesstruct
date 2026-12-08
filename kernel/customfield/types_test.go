@@ -419,7 +419,10 @@ func TestValidateNumberRange(t *testing.T) {
 		{"number only min set", customfield.FieldTypeNumber, &min, nil, nil},
 		{"number only max set", customfield.FieldTypeNumber, nil, &max, nil},
 		{"number neither set", customfield.FieldTypeNumber, nil, nil, nil},
-		{"text type ignores range", customfield.FieldTypeText, &max, &min, nil},
+		{"text with min rejected", customfield.FieldTypeText, &min, nil, customfield.ErrNumberRangeInvalidType},
+		{"text with max rejected", customfield.FieldTypeText, nil, &max, customfield.ErrNumberRangeInvalidType},
+		{"text with range rejected", customfield.FieldTypeText, &max, &min, customfield.ErrNumberRangeInvalidType},
+		{"text without bounds passes", customfield.FieldTypeText, nil, nil, nil},
 	}
 
 	for _, tt := range tests {

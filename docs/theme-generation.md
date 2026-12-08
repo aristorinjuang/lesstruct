@@ -36,7 +36,10 @@ stylesheets), plus template parse and smoke renders of every page with
 sample data when templates are present. Generated output additionally passes
 a content scan — no `<script>` elements, inline event handlers (the scan
 tokenizes markup as real HTML, so `<svg/onload=…>` counts), `javascript:`
-URLs, or `root/` files; manual themes skip this scan. A failing theme goes
+URLs (entity-decoded, so `java&#115;cript:` counts), raw-text wrappers
+(`xmp`/`noembed`/`noframes`/`noscript`/`plaintext`, whose contents browsers
+parse as markup), or tag/attribute names assembled from template output;
+no `root/` files either. Manual themes skip this scan. A failing theme goes
 back to the model with its findings (at most two repair attempts); a
 still-failing theme is refused and the panel toasts the reason, e.g.
 `Generation failed: static/style.css has unbalanced braces`.

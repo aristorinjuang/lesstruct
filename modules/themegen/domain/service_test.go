@@ -302,7 +302,7 @@ func TestScanGeneratedThemeFiles(t *testing.T) {
 				"static/base.css":      ":root{}",
 				"templates/index.html": `{{define "body"}}<iframe srcdoc="<a href='javascript:alert(1)'>x</a>"></iframe>{{end}}`,
 			},
-			wantRules: []string{"template-js-url"},
+			wantRules: []string{"template-script", "template-js-url"},
 		},
 		{
 			name: "error - entity-encoded javascript in srcdoc is rejected",
@@ -310,7 +310,7 @@ func TestScanGeneratedThemeFiles(t *testing.T) {
 				"static/base.css":      ":root{}",
 				"templates/index.html": `{{define "body"}}<iframe srcdoc="&lt;a href='java&#115;cript:alert(1)'&gt;"></iframe>{{end}}`,
 			},
-			wantRules: []string{"template-script"},
+			wantRules: []string{"template-script", "template-js-url"},
 		},
 		{
 			name: "error - entity-encoded script in srcdoc is rejected",
@@ -333,6 +333,118 @@ func TestScanGeneratedThemeFiles(t *testing.T) {
 			input: map[string]string{
 				"static/base.css":  ":root{}",
 				"static/style.css": ".btn{color:red}",
+			},
+			wantRules: nil,
+		},
+		{
+			name: "error - xmp wrapper hides handler",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<svg><xmp><img src=x onerror=alert(1)></xmp></svg>{{end}}`,
+			},
+			wantRules: []string{"template-handler", "template-raw-text"},
+		},
+		{
+			name: "error - noscript wrapper hides handler",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<svg><noscript><img src=x onerror=alert(1)></noscript></svg>{{end}}`,
+			},
+			wantRules: []string{"template-handler", "template-raw-text"},
+		},
+		{
+			name: "error - control-flow split handler name",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<img src=x o{{if false}}z{{end}}nerror=alert(1)>{{end}}`,
+			},
+			wantRules: []string{"template-handler"},
+		},
+		{
+			name: "error - comment split handler name",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<img src=x {{/* }} */}}onerror=alert(1)>{{end}}`,
+			},
+			wantRules: []string{"template-handler"},
+		},
+		{
+			name: "error - declaration split handler name",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<img src=x {{$x := "a}}b"}}onerror=alert(1)>{{end}}`,
+			},
+			wantRules: []string{"template-handler"},
+		},
+		{
+			name: "error - printing action split scheme",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<a href="{{"java"}}script:alert(1)">x</a>{{end}}`,
+			},
+			wantRules: []string{"template-js-url"},
+		},
+		{
+			name: "error - entity-encoded javascript href",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<a href="java&#115;cript:alert(1)">x</a>{{end}}`,
+			},
+			wantRules: []string{"template-js-url"},
+		},
+		{
+			name: "error - template invocation in href scheme",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<a href="{{template "j"}}script:alert(1)">x</a>{{end}}`,
+			},
+			wantRules: []string{"template-js-url"},
+		},
+		{
+			name: "error - forged script tag from printing action",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<scr{{"i"}}pt>alert(1)</scr{{"i"}}pt>{{end}}`,
+			},
+			wantRules: []string{"template-dynamic-attr"},
+		},
+		{
+			name: "error - fully dynamic attribute name",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<div {{.Attrs}}=x>y</div>{{end}}`,
+			},
+			wantRules: []string{"template-dynamic-attr"},
+		},
+		{
+			name: "success - conditional boolean attribute stays legal",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<input {{if .X}}required{{end}} name="a">{{end}}`,
+			},
+			wantRules: nil,
+		},
+		{
+			name: "success - conditional class attribute stays legal",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<a href="/"{{if .IsActive}} class="active"{{end}}>x</a>{{end}}`,
+			},
+			wantRules: nil,
+		},
+		{
+			name: "success - action-suffixed href stays legal",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<a href="/posts/{{.Slug}}#comments">x</a>{{end}}`,
+			},
+			wantRules: nil,
+		},
+		{
+			name: "success - prose mentioning java script stays clean",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<main><p>java script: a language note</p></main>{{end}}`,
 			},
 			wantRules: nil,
 		},

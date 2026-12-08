@@ -2,12 +2,27 @@ package posttype_test
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/aristorinjuang/lesstruct/kernel/customfield"
 	posttype "github.com/aristorinjuang/lesstruct/modules/posttypes-basic/domain"
 	"github.com/stretchr/testify/assert"
 )
+
+// fieldsOf builds n valid text fields with unique slugs for cap tests.
+func fieldsOf(n int) []customfield.FieldSchema {
+	fields := make([]customfield.FieldSchema, 0, n)
+	for i := range n {
+		fields = append(fields, customfield.FieldSchema{
+			Name: "Field",
+			Slug: fmt.Sprintf("field_%d", i),
+			Type: customfield.FieldTypeText,
+		})
+	}
+	return fields
+}
 
 func TestPostTypeValidation(t *testing.T) {
 	tests := []struct {
@@ -150,6 +165,69 @@ func TestPostTypeValidation(t *testing.T) {
 			},
 			wantErr: nil,
 		},
+		{
+			name: "description at cap - valid",
+			pt: posttype.PostType{
+				Name:        "Portfolio",
+				Slug:        "portfolio",
+				Description: strings.Repeat("d", 500),
+				Supports:    []string{"title", "content", "tags"},
+			},
+			wantErr: nil,
+		},
+		{
+			name: "description over cap - rejected",
+			pt: posttype.PostType{
+				Name:        "Portfolio",
+				Slug:        "portfolio",
+				Description: strings.Repeat("d", 501),
+				Supports:    []string{"title", "content", "tags"},
+			},
+			wantErr: posttype.ErrInvalidPostTypeDescription,
+		},
+		{
+			name: "hundred fields - valid",
+			pt: posttype.PostType{
+				Name:     "Portfolio",
+				Slug:     "portfolio",
+				Supports: []string{"title", "content", "tags"},
+				Fields:   fieldsOf(100),
+			},
+			wantErr: nil,
+		},
+		{
+			name: "over a hundred fields - rejected",
+			pt: posttype.PostType{
+				Name:     "Portfolio",
+				Slug:     "portfolio",
+				Supports: []string{"title", "content", "tags"},
+				Fields:   fieldsOf(101),
+			},
+			wantErr: posttype.ErrTooManyPostTypeFields,
+		},
+		{
+			name: "combined fields and system fields over cap - rejected",
+			pt: posttype.PostType{
+				Name:         "Portfolio",
+				Slug:         "portfolio",
+				Supports:     []string{"title", "content", "tags"},
+				Fields:       fieldsOf(60),
+				SystemFields: fieldsOf(41),
+			},
+			wantErr: posttype.ErrTooManyPostTypeFields,
+		},
+		{
+			name: "min on text field - rejected",
+			pt: posttype.PostType{
+				Name:     "Portfolio",
+				Slug:     "portfolio",
+				Supports: []string{"title", "content", "tags"},
+				Fields: []customfield.FieldSchema{
+					{Name: "Label", Slug: "label", Type: customfield.FieldTypeText, Min: new(1.0)},
+				},
+			},
+			wantErr: customfield.ErrNumberRangeInvalidType,
+		},
 	}
 
 	for _, tt := range tests {
@@ -158,7 +236,7 @@ func TestPostTypeValidation(t *testing.T) {
 			if tt.wantErr != nil {
 				if err == nil {
 					t.Errorf("Validate() expected error %v, got nil", tt.wantErr)
-				} else if err.Error() != tt.wantErr.Error() {
+				} else if !errors.Is(err, tt.wantErr) {
 					t.Errorf("Validate() error = %v, want %v", err, tt.wantErr)
 				}
 			} else if err != nil {

@@ -9,7 +9,9 @@
     "convert": "node convert.mjs"
   },
   "dependencies": {
-    "playwright": "^1.49.0",
-    "sharp": "^0.34.5"
+    "playwright": "^1.49.0"
+  },
+  "devDependencies": {
+    "sharp": "^0.35.6"
   }
 }

@@ -2,6 +2,7 @@ package themecheck_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	sitessr "github.com/aristorinjuang/lesstruct/modules/site-ssr"
@@ -48,6 +49,18 @@ func TestValidator(t *testing.T) {
 			},
 			wantValid: false,
 			wantRule:  "template-render",
+		},
+		{
+			name: "error - deeply nested ranges refuse in under a second",
+			files: map[string]string{
+				"static/base.css": ":root{}",
+				"static/style.css": ".a{color:red}",
+				"templates/homepage.html": `{{define "body"}}` +
+					strings.Repeat(`{{range $.Posts}}`, 26) + `x` +
+					strings.Repeat(`{{end}}`, 26) + `{{end}}`,
+			},
+			wantValid: false,
+			wantRule:  "template-parse",
 		},
 	}
 

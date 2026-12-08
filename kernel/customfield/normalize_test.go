@@ -201,6 +201,26 @@ func TestNormalizeValue_Gallery(t *testing.T) {
 			wantErr: customfield.ErrGalleryURLInvalid,
 		},
 		{
+			name:    "backslash-smuggled off-site url rejected",
+			value:   []any{map[string]any{"url": `/\evil.example/x.png`}},
+			wantErr: customfield.ErrGalleryURLInvalid,
+		},
+		{
+			name:    "backslash in absolute url rejected",
+			value:   []any{map[string]any{"url": `https://cdn.example.com\evil/x.webp`}},
+			wantErr: customfield.ErrGalleryURLInvalid,
+		},
+		{
+			name:    "control characters rejected",
+			value:   []any{map[string]any{"url": "/uploads/media/a\t.webp"}},
+			wantErr: customfield.ErrGalleryURLInvalid,
+		},
+		{
+			name:    "surrounding whitespace rejected",
+			value:   []any{map[string]any{"url": " /uploads/media/a.webp"}},
+			wantErr: customfield.ErrGalleryURLInvalid,
+		},
+		{
 			name:    "non-http scheme rejected",
 			value:   []any{map[string]any{"url": "javascript:alert(1)"}},
 			wantErr: customfield.ErrGalleryURLInvalid,

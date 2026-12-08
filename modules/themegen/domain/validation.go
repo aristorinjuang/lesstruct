@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"text/template/parse"
 
 	"golang.org/x/net/html"
 )
@@ -49,22 +50,341 @@ const (
 	// MaxTotalBytes caps a theme at 2 MiB total. The store mirrors this cap
 	// while unpacking.
 	MaxTotalBytes = 2 << 20
+
+	// templateMarker stands in for a printing template action or template
+	// invocation when deriving the static skeleton the tokenizer sees. It is
+	// lowercase so case-insensitive comparisons stay simple, and it contains
+	// no URL-significant characters so scheme-region checks stay precise.
+	templateMarker = "__tmpl__"
+	// maxSkeletons bounds branch expansion per file so adversarial templates
+	// cannot turn the scanner itself into a denial of service.
+	maxSkeletons = 32
 )
 
 var (
 	themeNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,49}$`)
 
 	templateActionPattern = regexp.MustCompile(`(?s){{.*?}}`)
-	rawtextTagPattern     = regexp.MustCompile(`(?i)<(/?)(script|style|textarea|title)([\s>])`)
+	// rawtextTagPattern neutralizes every element x/net/html treats as raw
+	// text (iframe, noembed, noframes, noscript, plaintext, script, style,
+	// textarea, title, xmp) so handlers hidden inside them surface. The
+	// trailing class includes "/" so self-closing forms like <xmp/> match.
+	rawtextTagPattern = regexp.MustCompile(`(?i)<(/?)(iframe|noembed|noframes|noscript|plaintext|script|style|textarea|title|xmp)([\s/>])`)
+	// stringLiteralPattern matches double-quoted, single-quoted, and raw
+	// string literals inside template actions.
+	stringLiteralPattern = regexp.MustCompile(`"[^"]*"|'[^']*'|` + "`[^`]*`")
 )
 
-// sanitizeForHandlerScan removes Go template actions and neutralizes rawtext
-// elements so handlers hidden behind conditional tags cannot evade the
-// tokenizer. <style>/<textarea>/<title> switch x/net/html to raw-text mode;
-// replacing them with divs reveals handlers inside for the second pass.
-func sanitizeForHandlerScan(content string) string {
-	stripped := templateActionPattern.ReplaceAllString(content, "")
-	return rawtextTagPattern.ReplaceAllString(stripped, "<$1div$3")
+// isRefusedRawTextElement reports whether tag is a raw-text wrapper generated
+// markup must never ship. Browsers parse the contents of xmp, noembed,
+// noframes, noscript, and plaintext as markup inside foreign content, so the
+// tokenizer's raw-text treatment would hide executable markup from the scan.
+func isRefusedRawTextElement(tag string) bool {
+	switch tag {
+	case "noembed",
+		"noframes",
+		"noscript",
+		"plaintext",
+		"xmp":
+		return true
+	default:
+		return false
+	}
+}
+
+// writeSkeletonNode renders one parse node into its static skeleton: text is
+// kept verbatim, printing actions and template invocations become markers,
+// comments and break/continue vanish, and control-flow branches are handled
+// by the caller.
+func writeSkeletonNode(sb *strings.Builder, node parse.Node, takeElse bool) {
+	switch n := node.(type) {
+	case *parse.TextNode:
+		sb.Write(n.Text)
+	case *parse.ActionNode:
+		// Declaring actions ({{$x := ...}}) output nothing; only printing
+		// actions can contribute markup at render time.
+		if n.Pipe != nil && len(n.Pipe.Decl) == 0 {
+			sb.WriteString(templateMarker)
+		}
+	case *parse.CommentNode:
+		// Renders nothing.
+	case *parse.BreakNode, *parse.ContinueNode:
+		// Control flow with no output.
+	case *parse.IfNode:
+		if takeElse {
+			writeSkeletonList(sb, n.ElseList, takeElse)
+		} else {
+			writeSkeletonList(sb, n.List, takeElse)
+		}
+	case *parse.RangeNode:
+		if takeElse {
+			writeSkeletonList(sb, n.ElseList, takeElse)
+		} else {
+			writeSkeletonList(sb, n.List, takeElse)
+		}
+	case *parse.WithNode:
+		if takeElse {
+			writeSkeletonList(sb, n.ElseList, takeElse)
+		} else {
+			writeSkeletonList(sb, n.List, takeElse)
+		}
+	case *parse.TemplateNode:
+		sb.WriteString(templateMarker)
+	case *parse.ListNode:
+		writeSkeletonList(sb, n, takeElse)
+	default:
+		sb.WriteString(templateMarker)
+	}
+}
+
+// writeSkeletonList renders a list node with one branch choice applied to
+// every control-flow child: the List side when takeElse is false, the
+// ElseList side when true.
+func writeSkeletonList(sb *strings.Builder, list *parse.ListNode, takeElse bool) {
+	if list == nil {
+		return
+	}
+	for _, child := range list.Nodes {
+		writeSkeletonNode(sb, child, takeElse)
+	}
+}
+
+// skeletonFromTrees renders every parsed tree with one branch choice and
+// joins them so top-level content and defined templates are all scanned.
+func skeletonFromTrees(trees map[string]*parse.Tree, takeElse bool) string {
+	var sb strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(trees)) {
+		tree := trees[name]
+		if tree == nil || tree.Root == nil {
+			continue
+		}
+		writeSkeletonList(&sb, tree.Root, takeElse)
+		sb.WriteString("\n")
+	}
+	return sb.String()
+}
+
+// expandListVariants returns every rendering of list as static text with
+// printing actions replaced by markers. Control-flow nodes contribute their
+// List variants plus their ElseList (or empty) variants; sequential branches
+// multiply. The result is capped at maxSkeletons to bound scanner work.
+func expandListVariants(list *parse.ListNode) []string {
+	if list == nil {
+		return []string{""}
+	}
+	acc := []string{""}
+	for _, child := range list.Nodes {
+		childVariants := expandNodeVariants(child)
+		if len(childVariants) == 0 {
+			continue
+		}
+		if len(acc)*len(childVariants) > maxSkeletons {
+			truncated := make([]string, 0, maxSkeletons)
+			for _, prefix := range acc {
+				for _, v := range childVariants {
+					truncated = append(truncated, prefix+v)
+					if len(truncated) >= maxSkeletons {
+						return truncated
+					}
+				}
+			}
+			return truncated
+		}
+		next := make([]string, 0, len(acc)*len(childVariants))
+		for _, prefix := range acc {
+			for _, v := range childVariants {
+				next = append(next, prefix+v)
+			}
+		}
+		acc = next
+	}
+	return acc
+}
+
+// expandNodeVariants returns every static rendering of one parse node.
+func expandNodeVariants(node parse.Node) []string {
+	switch n := node.(type) {
+	case *parse.TextNode:
+		return []string{string(n.Text)}
+	case *parse.ActionNode:
+		if n.Pipe != nil && len(n.Pipe.Decl) > 0 {
+			return []string{""}
+		}
+		return []string{templateMarker}
+	case *parse.CommentNode:
+		return []string{""}
+	case *parse.BreakNode, *parse.ContinueNode:
+		return []string{""}
+	case *parse.TemplateNode:
+		return []string{templateMarker}
+	case *parse.IfNode:
+		return expandBranchVariants(n.List, n.ElseList)
+	case *parse.RangeNode:
+		return expandBranchVariants(n.List, n.ElseList)
+	case *parse.WithNode:
+		return expandBranchVariants(n.List, n.ElseList)
+	case *parse.ListNode:
+		return expandListVariants(n)
+	default:
+		return []string{templateMarker}
+	}
+}
+
+// expandBranchVariants unions the List variants with the ElseList (or empty)
+// variants: a branch renders one side or the other, never both.
+func expandBranchVariants(list, elseList *parse.ListNode) []string {
+	listVariants := expandListVariants(list)
+	elseVariants := expandListVariants(elseList)
+	combined := make([]string, 0, len(listVariants)+len(elseVariants))
+	combined = append(combined, listVariants...)
+	combined = append(combined, elseVariants...)
+	if len(combined) > maxSkeletons {
+		return combined[:maxSkeletons]
+	}
+	return combined
+}
+
+// templateSkeletons derives the static skeletons the tokenizer checks.
+// Branch expansion enumerates List/Else combinations (capped) so handlers
+// forged across branches surface in at least one skeleton; the all-true and
+// all-false single-branch renders are always included so handlers inside any
+// branch and names forged by skipping branches are both caught. Unparsable
+// files fall back to one marker-substituted skeleton; the parse gate refuses
+// them, so over-flagging there is safe.
+func templateSkeletons(content string) []string {
+	trees, err := parse.Parse("scan", content, "{{", "}}")
+	if err != nil {
+		return []string{templateActionPattern.ReplaceAllString(content, templateMarker)}
+	}
+	seen := map[string]bool{}
+	skeletons := []string{}
+	add := func(s string) {
+		if seen[s] {
+			return
+		}
+		seen[s] = true
+		skeletons = append(skeletons, s)
+	}
+	for _, name := range slices.Sorted(maps.Keys(trees)) {
+		tree := trees[name]
+		if tree == nil || tree.Root == nil {
+			continue
+		}
+		for _, v := range expandListVariants(tree.Root) {
+			add(v)
+			if len(skeletons) >= maxSkeletons {
+				break
+			}
+		}
+		if len(skeletons) >= maxSkeletons {
+			break
+		}
+	}
+	add(skeletonFromTrees(trees, false))
+	add(skeletonFromTrees(trees, true))
+	return skeletons
+}
+
+// stripURLNoise lowercases and removes the whitespace and control characters
+// browsers ignore inside URL schemes (tabs and newlines are dropped anywhere
+// in a URL, so java\tScript: still matches) while keeping regular spaces:
+// "java script:" in prose is not a scheme.
+func stripURLNoise(s string) string {
+	lowered := strings.ToLower(s)
+	return strings.Map(func(r rune) rune {
+		if r == '\t' || r == '\n' || r == '\f' || r == '\r' || r == '\v' {
+			return -1
+		}
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, lowered)
+}
+
+// containsJavaScriptURL reports whether s carries a javascript: scheme after
+// entity decoding and noise stripping.
+func containsJavaScriptURL(s string) bool {
+	return strings.Contains(stripURLNoise(html.UnescapeString(s)), "javascript:")
+}
+
+// isDynamicDangerousURL reports whether a skeleton URL value builds its
+// scheme from template output: a marker sits in the scheme region (before the
+// first :, /, ?, or #) alongside static scheme text. Pure-data values (only
+// markers) and markers after a static allowlisted scheme stay legal so
+// /posts/{{.Slug}} and https://host/{{.X}} keep passing.
+func isDynamicDangerousURL(value string) bool {
+	lowered := strings.ToLower(html.UnescapeString(value))
+	if !strings.Contains(lowered, templateMarker) {
+		return false
+	}
+	end := len(lowered)
+	for _, sep := range []string{":", "/", "?", "#"} {
+		if idx := strings.Index(lowered, sep); idx >= 0 && idx < end {
+			end = idx
+		}
+	}
+	region := lowered[:end]
+	if !strings.Contains(region, templateMarker) {
+		return false
+	}
+	static := strings.ReplaceAll(region, templateMarker, "")
+	return strings.TrimSpace(static) != ""
+}
+
+// actionHidesJSURL reports whether any template action hides a javascript:
+// string literal (e.g. {{"javascript:alert(1)"}}): the skeleton shows only a
+// marker there, so the literal must be inspected in the action text.
+func actionHidesJSURL(content string) bool {
+	trees, err := parse.Parse("scan", content, "{{", "}}")
+	if err != nil {
+		return false
+	}
+	for _, tree := range trees {
+		if tree == nil || tree.Root == nil {
+			continue
+		}
+		if treeHidesJSURL(tree.Root) {
+			return true
+		}
+	}
+	return false
+}
+
+// treeHidesJSURL walks one list for action literals carrying javascript:.
+func treeHidesJSURL(list *parse.ListNode) bool {
+	if list == nil {
+		return false
+	}
+	for _, child := range list.Nodes {
+		switch n := child.(type) {
+		case *parse.ActionNode:
+			for _, m := range stringLiteralPattern.FindAllString(n.String(), -1) {
+				unquoted := strings.Trim(m, `"'`+"`")
+				if strings.Contains(stripURLNoise(unquoted), "javascript:") {
+					return true
+				}
+			}
+		case *parse.IfNode:
+			if treeHidesJSURL(n.List) || treeHidesJSURL(n.ElseList) {
+				return true
+			}
+		case *parse.RangeNode:
+			if treeHidesJSURL(n.List) || treeHidesJSURL(n.ElseList) {
+				return true
+			}
+		case *parse.WithNode:
+			if treeHidesJSURL(n.List) || treeHidesJSURL(n.ElseList) {
+				return true
+			}
+		case *parse.ListNode:
+			if treeHidesJSURL(n) {
+				return true
+			}
+		default:
+		}
+	}
+	return false
 }
 
 // hasInlineHandler reports whether markup contains an inline event handler
@@ -74,15 +394,19 @@ func sanitizeForHandlerScan(content string) string {
 // data-once and class="... on-sale" never match because the name itself must
 // start with "on" followed only by ASCII letters. Names that complete at
 // render time (on{{.Event}}) are flagged because the rendered output would
-// be a handler. A second pass scans template actions stripped and rawtext
-// elements neutralized so conditional <style> wrappers cannot hide a handler.
+// be a handler. Branch skeletons expose handlers forged across control flow
+// (o{{if}}z{{end}}nerror renders onerror on the empty branch) while keeping
+// legitimate conditional attributes ({{if}}required{{end}} renders required
+// or nothing, neither a handler).
 func hasInlineHandler(content string) bool {
-	if scanInlineHandler(content) {
-		return true
-	}
-	sanitized := sanitizeForHandlerScan(content)
-	if sanitized != content {
-		return scanInlineHandler(sanitized)
+	for _, skeleton := range templateSkeletons(content) {
+		if scanInlineHandler(skeleton) {
+			return true
+		}
+		sanitized := rawtextTagPattern.ReplaceAllString(skeleton, "<${1}div${3}")
+		if sanitized != skeleton && scanInlineHandler(sanitized) {
+			return true
+		}
 	}
 	return false
 }
@@ -105,7 +429,7 @@ func scanInlineHandler(content string) bool {
 			key, _, more := tokenizer.TagAttr()
 			lowered := strings.ToLower(string(key))
 			if len(lowered) > 2 && strings.HasPrefix(lowered, "on") {
-				if strings.Contains(lowered, "{{") || strings.Contains(lowered, "}}") {
+				if strings.Contains(lowered, "{{") || strings.Contains(lowered, "}}") || strings.Contains(lowered, templateMarker) {
 					return true
 				}
 				lettersOnly := true
@@ -129,8 +453,22 @@ func scanInlineHandler(content string) bool {
 // hasDangerousSrcdoc reports whether markup embeds an executable document in
 // a srcdoc attribute: entity-decoded script elements, inline handlers, or
 // javascript: URLs. Browsers decode and parse srcdoc as a document, so the
-// scan must look inside it.
+// scan must look inside it. Branch skeletons expose payloads forged across
+// template actions; a marker inside srcdoc is itself dynamic markup.
 func hasDangerousSrcdoc(content string) bool {
+	for _, skeleton := range templateSkeletons(content) {
+		if scanDangerousSrcdoc(skeleton) {
+			return true
+		}
+		sanitized := rawtextTagPattern.ReplaceAllString(skeleton, "<${1}div${3}")
+		if sanitized != skeleton && scanDangerousSrcdoc(sanitized) {
+			return true
+		}
+	}
+	return false
+}
+
+func scanDangerousSrcdoc(content string) bool {
 	tokenizer := html.NewTokenizer(strings.NewReader(content))
 	for {
 		token := tokenizer.Next()
@@ -148,6 +486,9 @@ func hasDangerousSrcdoc(content string) bool {
 			key, val, more := tokenizer.TagAttr()
 			if strings.ToLower(string(key)) == "srcdoc" {
 				decoded := html.UnescapeString(string(val))
+				if strings.Contains(strings.ToLower(decoded), templateMarker) {
+					return true
+				}
 				lowered := strings.ToLower(decoded)
 				if strings.Contains(lowered, "<script") {
 					return true
@@ -155,8 +496,7 @@ func hasDangerousSrcdoc(content string) bool {
 				if hasInlineHandler(decoded) {
 					return true
 				}
-				stripped := strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(lowered, "\t", ""), "\n", ""), "\r", "")
-				if strings.Contains(stripped, "javascript:") {
+				if strings.Contains(stripURLNoise(decoded), "javascript:") {
 					return true
 				}
 			}
@@ -164,6 +504,97 @@ func hasDangerousSrcdoc(content string) bool {
 				break
 			}
 		}
+	}
+}
+
+// scanSkeletonFlags tokenizes one skeleton and reports the executable
+// signals it carries: a script element (or a dynamic tag that strips to
+// one), a refused raw-text wrapper, a dynamic tag or attribute name, and a
+// javascript: URL (static or split across template output).
+func scanSkeletonFlags(skeleton string) (hasScript, hasRawText, hasDynamicAttr, hasJSURL bool) {
+	for _, doc := range []string{skeleton, rawtextTagPattern.ReplaceAllString(skeleton, "<${1}div${3}")} {
+		tokenizer := html.NewTokenizer(strings.NewReader(doc))
+		for {
+			token := tokenizer.Next()
+			if token == html.ErrorToken {
+				break
+			}
+			if token != html.StartTagToken && token != html.SelfClosingTagToken {
+				continue
+			}
+			rawTag, hasAttr := tokenizer.TagName()
+			tag := strings.ToLower(string(rawTag))
+			if strings.Contains(tag, templateMarker) || strings.Contains(tag, "{{") || strings.Contains(tag, "}}") {
+				hasDynamicAttr = true
+				stripped := strings.ReplaceAll(tag, templateMarker, "")
+				stripped = templateActionPattern.ReplaceAllString(stripped, "")
+				if strings.TrimSpace(stripped) == "script" {
+					hasScript = true
+				}
+			} else {
+				if tag == "script" {
+					hasScript = true
+				}
+				if isRefusedRawTextElement(tag) {
+					hasRawText = true
+				}
+			}
+			if !hasAttr {
+				if tag == "" {
+					continue
+				}
+				if isRefusedRawTextElement(tag) {
+					hasRawText = true
+				}
+				continue
+			}
+			for {
+				key, val, more := tokenizer.TagAttr()
+				name := strings.ToLower(string(key))
+				value := string(val)
+				if strings.Contains(name, templateMarker) || strings.Contains(name, "{{") || strings.Contains(name, "}}") {
+					// Dynamic on* names are reported as handlers, not as
+					// generic dynamic attributes, so on{{.Event}} keeps its
+					// single template-handler finding.
+					if len(name) <= 2 || !strings.HasPrefix(name, "on") {
+						hasDynamicAttr = true
+					}
+				}
+				if isRefusedRawTextElement(tag) {
+					hasRawText = true
+				}
+				if isURLAttribute(name) {
+					if containsJavaScriptURL(value) || isDynamicDangerousURL(value) {
+						hasJSURL = true
+					}
+				}
+				if !more {
+					break
+				}
+			}
+		}
+	}
+	return hasScript, hasRawText, hasDynamicAttr, hasJSURL
+}
+
+// isURLAttribute reports whether an attribute carries a URL that can execute
+// script: navigation, loading, form, and frame targets.
+func isURLAttribute(name string) bool {
+	switch name {
+	case "href",
+		"src",
+		"xlink:href",
+		"srcset",
+		"poster",
+		"data",
+		"action",
+		"formaction",
+		"cite",
+		"longdesc",
+		"background":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -253,6 +684,20 @@ func HasInlineHandler(content string) bool {
 	return hasInlineHandler(content)
 }
 
+// TemplateSkeletons derives the static skeletons the markup scan tokenizes:
+// branch expansion with printing actions replaced by markers. Embedders reuse
+// it for their own URL rules so template-split payloads cannot hide between
+// the static and sanitized passes.
+func TemplateSkeletons(content string) []string {
+	return templateSkeletons(content)
+}
+
+// IsRefusedRawTextElement reports whether tag is a raw-text wrapper generated
+// markup must never ship: xmp, noembed, noframes, noscript, or plaintext.
+func IsRefusedRawTextElement(tag string) bool {
+	return isRefusedRawTextElement(strings.ToLower(strings.TrimSpace(tag)))
+}
+
 // ValidateThemeName reports whether name is an installable theme slug:
 // lowercase alphanumerics and dashes, 2–50 runes, not reserved.
 func ValidateThemeName(name string) error {
@@ -319,7 +764,9 @@ func ValidateBrief(brief Brief) error {
 
 // ScanGeneratedThemeFiles flags executable content a generated theme must
 // not ship: script elements, inline event handlers, and javascript: URLs in
-// renderable markup, plus any root/ file (served from the site origin).
+// renderable markup, dynamic tag and attribute names assembled at render
+// time, raw-text wrappers whose contents browsers parse as markup, plus any
+// root/ file (served from the site origin).
 // It runs only on the generation path — manual operator themes are trusted
 // and pass through boot, reload, and activation with structural validation
 // alone — so every finding means the model added something the repair loop
@@ -336,18 +783,35 @@ func ScanGeneratedThemeFiles(files map[string]string) []Finding {
 			continue
 		}
 		content := files[path]
-		lowered := strings.ToLower(content)
-		if strings.Contains(lowered, "<script") {
+		var hasScript, hasRawText, hasDynamicAttr, hasJSURL bool
+		for _, skeleton := range templateSkeletons(content) {
+			sScript, sRaw, sDyn, sJS := scanSkeletonFlags(skeleton)
+			hasScript = hasScript || sScript
+			hasRawText = hasRawText || sRaw
+			hasDynamicAttr = hasDynamicAttr || sDyn
+			hasJSURL = hasJSURL || sJS
+		}
+		if containsJavaScriptURL(content) || actionHidesJSURL(content) {
+			hasJSURL = true
+		}
+		hasSrcdoc := hasDangerousSrcdoc(content)
+		if hasScript {
 			findings = append(findings, NewFinding("template-script", FindingSeverityError, path+" contains a <script> element; generated markup must not add scripts"))
+		}
+		if hasSrcdoc {
+			findings = append(findings, NewFinding("template-script", FindingSeverityError, path+" embeds an executable document in srcdoc; generated markup must not add scripts"))
 		}
 		if hasInlineHandler(content) {
 			findings = append(findings, NewFinding("template-handler", FindingSeverityError, path+" contains an inline event handler; generated markup must not add handlers"))
 		}
-		stripped := strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(lowered, "\t", ""), "\n", ""), "\r", "")
-		if strings.Contains(stripped, "javascript:") {
+		if hasJSURL {
 			findings = append(findings, NewFinding("template-js-url", FindingSeverityError, path+" contains a javascript: URL; generated markup must not use them"))
-		} else if hasDangerousSrcdoc(content) {
-			findings = append(findings, NewFinding("template-script", FindingSeverityError, path+" embeds an executable document in srcdoc; generated markup must not add scripts"))
+		}
+		if hasRawText {
+			findings = append(findings, NewFinding("template-raw-text", FindingSeverityError, path+" must not use raw-text wrappers; browsers parse their contents as markup"))
+		}
+		if hasDynamicAttr {
+			findings = append(findings, NewFinding("template-dynamic-attr", FindingSeverityError, path+" must not build tag or attribute names from template output"))
 		}
 	}
 	return findings

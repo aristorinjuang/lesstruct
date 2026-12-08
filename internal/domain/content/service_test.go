@@ -3644,7 +3644,7 @@ func TestService_Create_CustomFieldValidation(t *testing.T) {
 		assert.Contains(t, err.Error(), "must be a date string")
 	})
 
-	t.Run("create fails when required number is zero", func(t *testing.T) {
+	t.Run("create succeeds when required number is zero", func(t *testing.T) {
 		mockRepo, mockPostType := setupCreateMocks()
 		mockPostType.On("GetFieldsByPostType", "product").Return([]customfield.FieldSchema{
 			{Name: "Price", Slug: "price", Type: customfield.FieldTypeNumber, Required: true},
@@ -3662,10 +3662,10 @@ func TestService_Create_CustomFieldValidation(t *testing.T) {
 			},
 		}
 
-		_, err := service.Create(context.Background(), identity.New(1, "admin", contentdomain.RoleAdmin), req)
+		result, err := service.Create(context.Background(), identity.New(1, "admin", contentdomain.RoleAdmin), req)
 
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "Price is required")
+		require.NoError(t, err)
+		assert.Equal(t, float64(0), result.CustomFields["price"])
 	})
 
 	t.Run("create succeeds when required checkbox is false", func(t *testing.T) {

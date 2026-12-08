@@ -8,12 +8,16 @@ github.com/alecthomas/repr v0.5.2 h1:SU73FTI9D1P5UNtvseffFSGmdNci/O6RsqzeXJtP0Qs
 github.com/alecthomas/repr v0.5.2/go.mod h1:Fr0507jx4eOXV7AlPV6AVZLYrLIuIeSOWtW57eE/O/4=
 github.com/aristorinjuang/lesstruct/kernel v1.8.4 h1:RCyxXSr3xSDXTlu+kUGmb/nkINTVxgRc2x5aW8/Ou68=
 github.com/aristorinjuang/lesstruct/kernel v1.8.4/go.mod h1:kllJAvN88s8WLc7rTyY7WV7cFRqmA8nQA0mcpWORRyA=
+github.com/aristorinjuang/lesstruct/kernel v1.8.6/go.mod h1:kllJAvN88s8WLc7rTyY7WV7cFRqmA8nQA0mcpWORRyA=
 github.com/aristorinjuang/lesstruct/modules/media v1.8.4 h1:wgV0o/UJjapGVOAAzW8dHjyJwUTt//Qyq3RwAU0pItc=
 github.com/aristorinjuang/lesstruct/modules/media v1.8.4/go.mod h1:niMaIbUdRoPq1bCSymgUqHS5lDTjucbkleHePZXmFEo=
+github.com/aristorinjuang/lesstruct/modules/media v1.8.6/go.mod h1:G8e0bR4HxNo7CNfN5/f+gIaouvVwyC3eXutMBWqPzGE=
 github.com/aristorinjuang/lesstruct/modules/posttypes-basic v1.8.4 h1:Cx9ZG8/c1wRkaZj3LwI/i3kSdHGGKO3R/6Pbz/GzY/w=
 github.com/aristorinjuang/lesstruct/modules/posttypes-basic v1.8.4/go.mod h1:lO4SWkNBwz4MFRtIZw7gOQBzmjkAK/1aidBVXIF9eZ0=
+github.com/aristorinjuang/lesstruct/modules/posttypes-basic v1.8.6/go.mod h1:2WX/5idkL+kbT8yrHecB+/4AmaZD6YTE3dlO06UpFKQ=
 github.com/aristorinjuang/lesstruct/modules/seo v1.8.4 h1:yL0+s/PvZQCHp54HCTeEKu0Jk6zrDsIqSdxFozBI2UY=
 github.com/aristorinjuang/lesstruct/modules/seo v1.8.4/go.mod h1:6wWXvbuzJcbNhQnrIM7068Dxcamxo8/+gqgRT1lyaq0=
+github.com/aristorinjuang/lesstruct/modules/seo v1.8.6/go.mod h1:RsK94Uw+Bvdj7vokZNxhNug4CP6SNNdfoSy7T9wWzPg=
 github.com/aymerick/douceur v0.2.0 h1:Mv+mAeH1Q+n9Fr+oyamOlAkUNPWPlA8PPGR0QAaYuPk=
 github.com/aymerick/douceur v0.2.0/go.mod h1:wlT5vV2O3h55X9m7iVYN0TBM0NH/MmbLnd30/FjWUq4=
 github.com/deepteams/webp v1.2.1 h1:7QqR9/Fyk70T/SO+yPsstzT7uYLVFot6GJM+YkzVHsA=
@@ -22,6 +26,8 @@ github.com/dlclark/regexp2/v2 v2.2.1 h1:mf4KkFUj0gJuarK8P+LgiS+Lit7m9N1yAwEfPbee
 github.com/dlclark/regexp2/v2 v2.2.1/go.mod h1:avUrQvPaLz2DrFNHJF0taWAFFX2C1GMSSoeiqFjcBmU=
 github.com/go-chi/chi/v5 v5.3.1 h1:3j4HZLGZQ3JpMCrPJF/Jl3mYJfWLKBfNJ6quurUGCf8=
 github.com/go-chi/chi/v5 v5.3.1/go.mod h1:R+tYY2hNuVUUjxoPtqUdgBqevM9s9njzkTLutVsOCto=
+github.com/go-chi/chi/v5 v5.4.0 h1:+ufzvFTGKyin26Or5DLrlIDq4ygIDBVcj7oVNeeaYFE=
+github.com/go-chi/chi/v5 v5.4.0/go.mod h1:d1IG7GtKPSjPyBP365PH8sAGVHk3qfB/IhjFNRH1wWM=
 github.com/gorilla/css v1.0.1 h1:ntNaBIghp6JmvWnxbZKANoLyuXTPZ4cAMlo6RyhlbO8=
 github.com/gorilla/css v1.0.1/go.mod h1:BvnYkspnSzMmwRK+b8/xgNPLiIuNZr6vbZBTPQ2A3b0=
 github.com/hexops/gotextdiff v1.0.3 h1:gitA9+qJrrTCsiCl7+kh75nPqQt1cx4ZkudSTLoUqJM=

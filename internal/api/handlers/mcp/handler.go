@@ -1,6 +1,8 @@
 package mcp
 
 import (
+	"bytes"
+	"io"
 	"net/http"
 	"runtime/debug"
 	"strings"
@@ -39,6 +41,21 @@ func bearerToken(r *http.Request) string {
 	return strings.TrimSpace(strings.TrimPrefix(header, prefix))
 }
 
+// isJSONRPCBatch reports whether body is a JSON array payload: an opening
+// bracket after optional whitespace. Single requests are objects; only
+// arrays fan out into multiple tool calls per rate-limit unit.
+func isJSONRPCBatch(body []byte) bool {
+	for _, b := range body {
+		switch b {
+		case ' ', '\t', '\n', '\r':
+			continue
+		default:
+			return b == '['
+		}
+	}
+	return false
+}
+
 // Handler serves the Lesstruct MCP tool surface over Streamable HTTP. It is
 // mounted at /mcp behind the Bearer API-key middleware; each request's key
 // becomes the identity of the in-process /api/v1 calls it makes.
@@ -46,8 +63,21 @@ type Handler struct {
 	streamable *sdk.StreamableHTTPHandler
 }
 
-// ServeHTTP implements http.Handler.
+// ServeHTTP implements http.Handler. JSON-RPC batch payloads are rejected
+// before the SDK sees them: one POST carries one rate-limit unit, so a
+// 30-call array would otherwise run 30 tool calls for the price of one.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost && r.Body != nil {
+		body, err := io.ReadAll(r.Body)
+		if err == nil {
+			_ = r.Body.Close()
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			if isJSONRPCBatch(body) {
+				http.Error(w, "JSON-RPC batch requests are not supported; send one request per POST", http.StatusBadRequest)
+				return
+			}
+		}
+	}
 	h.streamable.ServeHTTP(w, r)
 }
 

@@ -142,7 +142,9 @@ Properties:
 
 - **Transport.** MCP Streamable HTTP (JSON-RPC 2.0 over `POST`), stateless,
   answering `application/json`. No separate process, port, or SSE stream is
-  needed beyond the site itself.
+  needed beyond the site itself. Batch payloads (JSON arrays) are rejected
+  with `400`: one POST carries one rate-limit unit, so each request holds
+  exactly one JSON-RPC message.
 - **Protocol.** `initialize` → `tools/list` → `tools/call`; the server
   negotiates the protocol version the host announces (`2025-06-18` and the
   versions this SDK supports).

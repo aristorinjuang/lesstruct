@@ -886,6 +886,8 @@ These are enforced at startup by the runtime. Violations cause the server to fai
 ### Post type rules
 
 - `name` must be 1-200 characters (`modules/posttypes-basic/domain/types.go`).
+- `description` is optional but capped at 500 characters.
+- A type declares at most 100 fields total (`fields` + `system_fields` combined).
 - `slug` must be 1-200 characters, contain only lowercase letters, digits, hyphens, and underscores; cannot start or end with a hyphen; cannot contain consecutive hyphens (`types.go:102-126`).
 - `supports` must be non-empty and each entry must be one of: `title`, `content`, `tags`, `featured_image`, `excerpt` (`types.go:26-32`, `129-146`).
 - Duplicate post-type slugs are rejected for new types (`types.go:20`). Reusing a built-in slug (`post`, `page`, `media`, `comment`) is not a duplicate — it extends the built-in type by merging `fields`/`system_fields` (`service.go:Register`).
@@ -896,11 +898,11 @@ These are enforced at startup by the runtime. Violations cause the server to fai
 - `slug` must be 1-200 characters and match the snake-case regex (`types.go:106-115`).
 - `type` must be one of: `text`, `textarea`, `number`, `date`, `datetime`, `email`, `url`, `select`, `checkbox`, `multiselect`, `list`, `gallery` (`types.go:35-53`, `118-123`).
 - `select` and `multiselect` fields must have a non-empty `options` list (`types.go:125-135`).
-- `number` fields can have `min` and `max`; `text`, `textarea`, and `list` fields can have `max_length` (per item for `list`); `list` and `gallery` fields can have `max_items`. Other combinations are rejected (`types.go:141-190`).
+- `number` fields can have `min` and `max` (rejected on every other type); `text`, `textarea`, and `list` fields can have `max_length` (per item for `list`); `list` and `gallery` fields can have `max_items`. Other combinations are rejected (`types.go:141-190`).
 - Array types store JSON arrays and accept legacy single-string input for data-compatible type switches (`normalize.go`):
   - `multiselect`: comma-separated string → array; every item must be one of the configured `options`.
   - `list`: newline-separated string → array (blank lines dropped); `max_length` caps each item.
-  - `gallery`: one-URL-per-line string → array of `{url, alt}`; each `url` must be an `http(s)` URL or a root-relative media path (`/uploads/...`).
+  - `gallery`: one-URL-per-line string → array of `{url, alt}`; each `url` must be an `http(s)` URL or a root-relative media path (`/uploads/...`) with no backslashes, control characters, or surrounding whitespace.
   - Values canonicalize to arrays on the next save of the content item.
 - Duplicate field slugs within the same parent (user fields or a single post type) are rejected (`types.go:90-93`).
 
