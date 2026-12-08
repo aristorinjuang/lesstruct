@@ -5,7 +5,7 @@ go 1.27
 toolchain go1.27.4
 
 require (
-	github.com/aristorinjuang/lesstruct/kernel v1.8.6
+	github.com/aristorinjuang/lesstruct/kernel v1.8.7
 	github.com/go-chi/chi/v5 v5.4.0
 	github.com/johnfercher/maroto/v2 v2.4.3
 	github.com/stretchr/testify v1.11.1
