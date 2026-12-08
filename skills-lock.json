@@ -8,8 +8,8 @@
       "sourceType": "github"
     },
     "pentest": {
-      "commit": "8b0f9b00485ffefebbeb6ef060f70a9dfced8a9d",
-      "computedHash": "3159c6c8244208f6359ca6a45cde3d97f6dcf5043bdfb91fb3ad930190fda30c",
+      "commit": "a18319b8cdb7867d720b0be074382a14bf8a3322",
+      "computedHash": "029a9fa1c180a847dbf7fd821fa32e52b299a0a5e5b9256aff1d55744f59c81c",
       "skillPath": "SKILL.md",
       "source": "aristorinjuang/pentest-agent-skill",
       "sourceType": "github"
