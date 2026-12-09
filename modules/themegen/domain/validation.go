@@ -54,8 +54,11 @@ const (
 	// templateMarker stands in for a printing template action or template
 	// invocation when deriving the static skeleton the tokenizer sees. It is
 	// lowercase so case-insensitive comparisons stay simple, and it contains
-	// no URL-significant characters so scheme-region checks stay precise.
-	templateMarker = "__tmpl__"
+	// no URL-significant characters so scheme-region checks stay precise. It
+	// starts with a letter so a marker in tag position tokenizes as a tag
+	// (<x__tmpl__> is a tag; <__tmpl__> is text), and it keeps the historic
+	// __tmpl__ substring so embedders matching the old marker keep working.
+	templateMarker = "x__tmpl__"
 	// maxSkeletons bounds branch expansion per file so adversarial templates
 	// cannot turn the scanner itself into a denial of service.
 	maxSkeletons = 32
@@ -65,6 +68,9 @@ var (
 	themeNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,49}$`)
 
 	templateActionPattern = regexp.MustCompile(`(?s){{.*?}}`)
+	// templateFuncErrPattern extracts the missing function name from a parse
+	// error so the scanner can stub it and retry without the host's func map.
+	templateFuncErrPattern = regexp.MustCompile(`function "([^"]+)" not defined`)
 	// rawtextTagPattern neutralizes every element x/net/html treats as raw
 	// text (iframe, noembed, noframes, noscript, plaintext, script, style,
 	// textarea, title, xmp) so handlers hidden inside them surface. The
@@ -244,6 +250,90 @@ func expandBranchVariants(list, elseList *parse.ListNode) []string {
 	return combined
 }
 
+// parseTemplateTrees parses content without the host's function map by
+// stubbing every undefined function the parser reports. Real themes always
+// call template functions (t at minimum), so parsing with no funcs would
+// always fail and force the degraded fallback. Stubbing keeps branch
+// expansion working for real themes; genuine syntax errors still return an
+// error so the caller can fall back.
+func parseTemplateTrees(content string) (map[string]*parse.Tree, error) {
+	funcs := map[string]any{}
+	for range 100 {
+		trees, err := parse.Parse("scan", content, "{{", "}}", funcs)
+		if err == nil {
+			return trees, nil
+		}
+		match := templateFuncErrPattern.FindStringSubmatch(err.Error())
+		if len(match) != 2 {
+			return nil, err
+		}
+		if _, ok := funcs[match[1]]; ok {
+			return nil, err
+		}
+		funcs[match[1]] = func(...any) any { return nil }
+	}
+	return nil, errors.New("too many template functions to stub")
+}
+
+// isErasedTemplateAction reports whether a {{...}} action renders nothing so
+// the fallback skeleton must erase it instead of marking it: comments,
+// control-flow keywords, and variable declarations/assignments. Printing
+// actions (field access, function calls, template invocations) return false
+// so they become markers.
+func isErasedTemplateAction(inner string) bool {
+	trimmed := strings.TrimSpace(inner)
+	if after, ok := strings.CutPrefix(trimmed, "-"); ok {
+		trimmed = strings.TrimSpace(after)
+	}
+	if before, ok := strings.CutSuffix(trimmed, "-"); ok {
+		trimmed = strings.TrimSpace(before)
+	}
+	if trimmed == "" {
+		return true
+	}
+	if strings.HasPrefix(trimmed, "/*") {
+		return true
+	}
+	first := trimmed
+	if idx := strings.IndexAny(trimmed, " \t\n\r\f\v"); idx >= 0 {
+		first = trimmed[:idx]
+	}
+	switch first {
+	case "if",
+		"else",
+		"end",
+		"range",
+		"with",
+		"define",
+		"block",
+		"break",
+		"continue":
+		return true
+	default:
+	}
+	if strings.HasPrefix(trimmed, "$") && strings.Contains(trimmed, "=") {
+		return true
+	}
+	return false
+}
+
+// fallbackSkeleton derives a conservative skeleton when the template does not
+// parse: only printing actions become markers; control-flow, declarations,
+// and comments vanish. Marking control-flow would plant markers in attribute
+// name position (class="card"{{if}} loading=...) and falsely refuse static
+// conditional attributes.
+func fallbackSkeleton(content string) string {
+	return templateActionPattern.ReplaceAllStringFunc(content, func(match string) string {
+		if len(match) < 4 {
+			return templateMarker
+		}
+		if isErasedTemplateAction(match[2 : len(match)-2]) {
+			return ""
+		}
+		return templateMarker
+	})
+}
+
 // templateSkeletons derives the static skeletons the tokenizer checks.
 // Branch expansion enumerates List/Else combinations (capped) so handlers
 // forged across branches surface in at least one skeleton; the all-true and
@@ -252,9 +342,9 @@ func expandBranchVariants(list, elseList *parse.ListNode) []string {
 // files fall back to one marker-substituted skeleton; the parse gate refuses
 // them, so over-flagging there is safe.
 func templateSkeletons(content string) []string {
-	trees, err := parse.Parse("scan", content, "{{", "}}")
+	trees, err := parseTemplateTrees(content)
 	if err != nil {
-		return []string{templateActionPattern.ReplaceAllString(content, templateMarker)}
+		return []string{fallbackSkeleton(content)}
 	}
 	seen := map[string]bool{}
 	skeletons := []string{}
@@ -336,7 +426,7 @@ func isDynamicDangerousURL(value string) bool {
 // string literal (e.g. {{"javascript:alert(1)"}}): the skeleton shows only a
 // marker there, so the literal must be inspected in the action text.
 func actionHidesJSURL(content string) bool {
-	trees, err := parse.Parse("scan", content, "{{", "}}")
+	trees, err := parseTemplateTrees(content)
 	if err != nil {
 		return false
 	}

@@ -463,6 +463,91 @@ func TestScanGeneratedThemeFiles(t *testing.T) {
 	}
 }
 
+func TestScanGeneratedThemeFilesFunctionCalls(t *testing.T) {
+	tests := []struct {
+		name      string
+		input     map[string]string
+		wantRules []string
+	}{
+		{
+			name: "success - function call plus conditional attribute block stays legal",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `<p>{{t .Lang "ui.hello"}}</p><img src="{{.Image}}" class="card"{{if .Eager}} loading="eager"{{else}} loading="lazy"{{end}}>`,
+			},
+			wantRules: nil,
+		},
+		{
+			name: "success - conditional attribute block without function call stays legal",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `<p>{{.Hello}}</p><img src="{{.Image}}" class="card"{{if .Eager}} loading="eager"{{else}} loading="lazy"{{end}}>`,
+			},
+			wantRules: nil,
+		},
+		{
+			name: "success - function call without conditional attribute block stays legal",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `<p>{{t .Lang "ui.hello"}}</p><img src="{{.Image}}" class="card" loading="lazy">`,
+			},
+			wantRules: nil,
+		},
+		{
+			name: "error - genuine dynamic tag name with function call stays rejected",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `<p>{{t .Lang "ui.hello"}}</p><{{.Tag}} onclick="x()">`,
+			},
+			wantRules: []string{"template-handler", "template-dynamic-attr"},
+		},
+		{
+			name: "success - candy-pop conditional loading attributes with range vars stays legal",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}{{range $i, $post := .Posts}}<img src="{{$post.ImageURL}}" alt="{{$post.Title}}" class="post-card__image"{{if eq $i 0}} loading="eager" fetchpriority="high"{{else}} loading="lazy" decoding="async"{{end}}>{{end}}{{end}}`,
+			},
+			wantRules: nil,
+		},
+		{
+			name: "success - embedded hidden attribute with function call stays legal",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<span class="reactions-count" data-reaction-count{{if eq .Reactions.Claps 0}} hidden{{end}}>{{t .Lang "ui.hello"}}</span>{{end}}`,
+			},
+			wantRules: nil,
+		},
+		{
+			name: "error - branch-forged handler with function call stays rejected",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<p>{{t .Lang "ui.hello"}}</p><img src="x" o{{if .X}}z{{end}}nerror="alert(1)">{{end}}`,
+			},
+			wantRules: []string{"template-handler"},
+		},
+		{
+			name: "error - fully dynamic attribute name with function call stays rejected",
+			input: map[string]string{
+				"static/base.css":      ":root{}",
+				"templates/index.html": `{{define "body"}}<p>{{t .Lang "ui.hello"}}</p><div {{.Attrs}}="x">y</div>{{end}}`,
+			},
+			wantRules: []string{"template-dynamic-attr"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			findings := themegendomain.ScanGeneratedThemeFiles(tt.input)
+			var rules []string
+			for _, finding := range findings {
+				assert.Equal(t, themegendomain.FindingSeverityError, finding.Severity)
+				rules = append(rules, finding.Rule)
+			}
+			assert.Equal(t, tt.wantRules, rules)
+		})
+	}
+}
+
 func TestParseThemeEnvelope(t *testing.T) {
 	tests := []struct {
 		name     string
