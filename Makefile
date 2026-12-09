@@ -140,9 +140,12 @@ build-ecommerce:
 # release rewrites every Lesstruct require across the workspace to VERSION
 # (lockstep: root vX.Y.Z, kernel/vX.Y.Z, modules/*/vX.Y.Z share one number),
 # verifies the workspace still builds through a throwaway file proxy (the
-# tags do not exist yet, so the real proxy cannot resolve them), and prints
-# the commit, tag, push, and verify sequence. It never commits or tags by
-# itself: review the diff, run the gates, then follow the printed steps.
+# tags do not exist yet, so the real proxy cannot resolve them; only the
+# Lesstruct modules are exempted from checksum verification via GONOSUMDB —
+# a blanket GOSUMDB=off breaks the pinned go1.27.4 toolchain download the
+# lint gate needs), and prints the commit, tag, push, and verify sequence.
+# It never commits or tags by itself: review the diff, run the gates, then
+# follow the printed steps.
 # Filesystem `replace` directives must never come back — the proxy rejects
 # such modules, which is what broke `go install …@latest` before v1.1.1.
 # Never run a bare `go work sync` here either: it strips the intra-workspace
@@ -215,7 +218,7 @@ release:
 		printf '{"Version":"$(VERSION)"}' > "$$d/$(VERSION).info"; \
 	done; }; \
 	proxy_copy; \
-	export GOPROXY="file://$$tmp,https://proxy.golang.org" GOSUMDB=off; \
+	export GOPROXY="file://$$tmp,https://proxy.golang.org" GONOSUMDB='github.com/aristorinjuang/*'; \
 	$(MAKE) lint && $(MAKE) test && $(MAKE) vulncheck || { rm -rf "$$tmp"; exit 1; }; \
 	proxy_copy; \
 	go build ./... && for m in $(SUBMODULES); do (cd $$m && go build ./...) || exit 1; done; \
