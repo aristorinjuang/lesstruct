@@ -1,7 +1,7 @@
-github.com/aristorinjuang/lesstruct/kernel v1.8.8 h1:vpZhamlKza6GC5vz6AV0sic6D0hYbUcHsSr7zpnth1s=
-github.com/aristorinjuang/lesstruct/kernel v1.8.8/go.mod h1:x+3yvYQiL3ctADdUL7c0f7owY5Vdv3Rn+lCIIBV3qiQ=
-github.com/aristorinjuang/lesstruct/modules/textgen v1.8.8 h1:sKJMln0mOzxXFVS0sN2udXTb0fn0148EvYNUayEueIw=
-github.com/aristorinjuang/lesstruct/modules/textgen v1.8.8/go.mod h1:d4y4htanQy5wwSHVPgiC9IQQ2EjS4RBLStev7fzsvpc=
+github.com/aristorinjuang/lesstruct/kernel v1.9.0 h1:4c7eBgYXOKpZKyJwHJ8xLosnEvnsld4VqiLlA1zYYPY=
+github.com/aristorinjuang/lesstruct/kernel v1.9.0/go.mod h1:x+3yvYQiL3ctADdUL7c0f7owY5Vdv3Rn+lCIIBV3qiQ=
+github.com/aristorinjuang/lesstruct/modules/textgen v1.9.0 h1:wVIPQeisPgG2Bqm8G8J8RwhorNmrKlIaKB8BsQ+OAQ4=
+github.com/aristorinjuang/lesstruct/modules/textgen v1.9.0/go.mod h1:bqdYFyxrisK13Ct/UY1LwPeEMcmmfIt2+rR1OpComFI=
 github.com/go-chi/chi/v5 v5.4.0 h1:+ufzvFTGKyin26Or5DLrlIDq4ygIDBVcj7oVNeeaYFE=
 github.com/go-chi/chi/v5 v5.4.0/go.mod h1:d1IG7GtKPSjPyBP365PH8sAGVHk3qfB/IhjFNRH1wWM=
 github.com/stretchr/objx v0.5.3 h1:jmXUvGomnU1o3W/V5h2VEradbpJDwGrzugQQvL0POH4=
