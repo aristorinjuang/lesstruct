@@ -9,6 +9,7 @@ require (
 	github.com/go-chi/chi/v5 v5.4.0
 	github.com/openai/openai-go v1.12.0
 	github.com/stretchr/testify v1.11.1
+	golang.org/x/mod v0.24.0
 )
 
 require (

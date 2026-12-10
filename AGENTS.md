@@ -278,6 +278,7 @@ The docs under `docs/` are contracts, not afterthoughts. When you change code th
 | `modules/theme-default/pages/*.gohtml` (formatting/whitespace) | `docs/coding-standards/html.md` |
 | `internal/plugin/` (SDK/hooks/capabilities), `pkg/sdk/` | `docs/plugin-development.md`, `docs/plugin-capabilities.md` AND the matching snapshots under `skills/lesstruct-plugin-development/references/` |
 | `modules/<name>/` (new/changed module layout, seams, gating, wiring) | `docs/module-development.md` AND the matching snapshots under `skills/lesstruct-module-development/references/` |
+| `modules/modgen/domain/` (validator rules, rule codes, file allowlist, hosted policy) | `docs/module-generation.md`; when the change alters the generated-module contract, also the `Module contract` section of `docs/kernel-versioning.md` and a `Module-Contract:` commit footer (see Git) |
 | `modules/<name>/` (module added/removed, `Requires()` changed, admin manifest entries changed) | `docs/built-in-modules.md` |
 | `cmd/lesstruct-cli/` (command, subcommand, or flag surface — not architecture-level wiring) | `docs/cli.md` |
 | `internal/api/handlers/agent/`, `internal/api/middleware/apikey.go`, `/api/v1` route shape, response envelope | `docs/api-reference.md` |
@@ -306,6 +307,8 @@ Do not edit files inside `site/themes/hugo-book/` — they are a vendored copy o
 
 - **Use Git Conventional Commits** for every commit: `type: summary` or `type(scope): summary`, where type is one of `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `build`, or `ci`. The summary is lowercase, imperative, no trailing period. The body (blank line after the summary) explains the what and the why.
 - Never add a `Co-Authored-By` trailer — or any AI/assistant attribution — to Git commit messages. Write commit messages plainly, as if authored solely by the user.
+- **Module-contract changes carry a `Module-Contract:` footer** — one line after the body naming the change (`additive: ...`, `altered: ...`, `removed: ...`). The generated-module contract is the modgen validator rules and rule codes, the file allowlist, the `New`/`WithLogger`/`WithDB` convention, and the `pkg/modulehost` migration table naming. Contract changes never ship in a patch release; new rules are listed too, because a new rule can refuse modules generated earlier. Each minor release with a contract change gets a `Module contract` heading in its release notes, produced from the diff of `modules/modgen/domain/contract_test.go` between tags:
+  `git diff <prev> <new> -- modules/modgen/domain/contract_test.go modules/modgen/domain/validation.go modules/modgen/domain/hosted_policy.go kernel/module.go pkg/modulehost` plus `git log --grep='^Module-Contract:' <prev>..<new>`.
 
 ## Language
 

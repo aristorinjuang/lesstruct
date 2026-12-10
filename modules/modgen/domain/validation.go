@@ -16,9 +16,9 @@ func isReservedProjectName(name string) bool {
 	switch name {
 	case "kernel", "main", "test", "example", "default", "modgen",
 		"adminpanel", "auth", "cart", "catalog", "comments", "importers",
-		"media", "orders", "payments", "plugingen", "privacy", "seo",
-		"sitessr", "speech", "textgen", "themedefault", "themestorefront",
-		"themegen", "users", "posttypesbasic":
+		"media", "orders", "payments", "plugingen", "privacy", "reactions",
+		"seo", "sitessr", "speech", "textgen", "themedefault",
+		"themestorefront", "themegen", "users", "posttypesbasic":
 		return true
 	default:
 		return false

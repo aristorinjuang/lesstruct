@@ -48,7 +48,25 @@ overlays), Go parse, the `kernel.Module` lifecycle shape (including the
 `replace`, kernel required at the host version, no unreviewed third-party
 dependencies), and migration hygiene (allowlisted statements only —
 idempotent creates, no cross-module foreign keys, no data writes) — plus a
-generated-content scan (no `javascript:` URLs, no `go:linkname`). The gate
+generated-content scan (no `javascript:` URLs, no `go:linkname`). Hosts that
+run unreviewed modules in their own process can layer the opt-in hosted
+policy on the same gate (`NewHostedPolicyValidator`): it forbids
+host-environment imports (`os`, `reflect`, `go/*`, …) and disk/network calls
+outside the `WithDB` handle (`net/http.Get`, `sql.Open`, `filepath.Walk`,
+template `ParseFiles`, the chi `Profiler`, …). Only `_test.go` files are
+exempt from the call blocks; `testutil/` keeps the testing-import exemption.
+Dot imports of watched packages are refused, as are the chi `middleware`
+package (it links `net/http/pprof`) and the test-dependency family outside
+test scope — both go beyond Cloud's verbatim list and are called out in the
+release notes when they change.
+
+The hosted policy is a filter, not a sandbox. It does not restrict what the
+handed `WithDB` handle can do (a privileged database role can read server
+files or run commands through SQL), CPU or memory use, panics, exfiltration
+through the module's own responses, or test-scope code executing on the
+builder. The method-name fallback over-blocks: a module defining its own
+`ParseFiles` or `ParseGlob` is refused with a template message — rename the
+method. Treat generated modules as unreviewed until read. The gate
 runs again when a staged project is applied, so only validated bytes reach
 the checkout. A malformed model response is re-asked once; a failing
 project goes back to the model with its findings (at most two repair

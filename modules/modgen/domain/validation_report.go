@@ -8,6 +8,8 @@ import (
 	"go/token"
 	"strconv"
 	"strings"
+
+	"golang.org/x/mod/modfile"
 )
 
 // allowedGoModRequire reports whether a required module path may appear in
@@ -36,60 +38,42 @@ func allowedGoModRequire(path string) bool {
 	}
 }
 
+// modVersionLax keeps module versions verbatim instead of canonicalizing
+// them: the gate checks versions itself (the kernel pin), so the parser
+// must not refuse the file first.
+func modVersionLax(_, vers string) (string, error) {
+	return vers, nil
+}
+
 // validateGoMod rejects replace directives and requires the kernel require.
 // Generated modules resolve siblings through go.work, never through replace,
-// and always build against the host kernel.
+// and always build against the host kernel. The file is parsed with the
+// go.mod lexer (golang.org/x/mod/modfile, a pure parser with no I/O), not
+// line scans: spaceless parens, pin-less blocks, and comments carrying the
+// version string do not satisfy the gate. Note modfile.ParseLax would ignore
+// replace directives by design, so the strict Parse entry point is used.
 func validateGoMod(filepath, content, kernelVersion string) []Finding {
 	findings := make([]Finding, 0, 3)
-	var block string
-	hasKernel := false
-	for line := range strings.Lines(strings.TrimSpace(content)) {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "//") {
+	parsed, err := modfile.Parse(filepath, []byte(content), modVersionLax)
+	if err != nil {
+		return append(findings, NewFinding("module-go-mod", FindingSeverityError, filepath+" does not parse as a go.mod: "+err.Error()))
+	}
+	if len(parsed.Replace) > 0 {
+		findings = append(findings, NewFinding("module-go-replace", FindingSeverityError, filepath+" must not use replace directives"))
+	}
+	kernelRequire := ""
+	for _, req := range parsed.Require {
+		if !allowedGoModRequire(req.Mod.Path) {
+			findings = append(findings, NewFinding("module-go-deps", FindingSeverityError, filepath+" must not require "+strconv.Quote(req.Mod.Path)+"; generated modules build on the kernel, chi, and testify only"))
 			continue
 		}
-		if block != "" {
-			if trimmed == ")" {
-				block = ""
-				continue
-			}
-			if block == "replace" {
-				findings = append(findings, NewFinding("module-go-replace", FindingSeverityError, filepath+" must not use replace directives"))
-				continue
-			}
-			if strings.Contains(trimmed, "lesstruct/kernel") {
-				hasKernel = true
-			}
-			blockFields := strings.Fields(trimmed)
-			if len(blockFields) > 0 && !allowedGoModRequire(blockFields[0]) {
-				findings = append(findings, NewFinding("module-go-deps", FindingSeverityError, filepath+" must not require "+strconv.Quote(blockFields[0])+"; generated modules build on the kernel, chi, and testify only"))
-			}
-			continue
-		}
-		fields := strings.Fields(trimmed)
-		switch fields[0] {
-		case "require":
-			if len(fields) >= 2 && fields[1] == "(" {
-				block = "require"
-				continue
-			}
-			if strings.Contains(trimmed, "lesstruct/kernel") {
-				hasKernel = true
-			}
-			if len(fields) >= 2 && !allowedGoModRequire(fields[1]) {
-				findings = append(findings, NewFinding("module-go-deps", FindingSeverityError, filepath+" must not require "+strconv.Quote(fields[1])+"; generated modules build on the kernel, chi, and testify only"))
-			}
-		case "replace":
-			if len(fields) >= 2 && fields[1] == "(" {
-				block = "replace"
-				continue
-			}
-			findings = append(findings, NewFinding("module-go-replace", FindingSeverityError, filepath+" must not use replace directives"))
+		if req.Mod.Path == "github.com/aristorinjuang/lesstruct/kernel" {
+			kernelRequire = req.Mod.Version
 		}
 	}
-	if !hasKernel {
+	if kernelRequire == "" {
 		findings = append(findings, NewFinding("module-go-kernel", FindingSeverityError, filepath+" must require lesstruct/kernel"))
-	} else if strings.TrimSpace(kernelVersion) != "" && !strings.Contains(content, kernelVersion) {
+	} else if strings.TrimSpace(kernelVersion) != "" && kernelRequire != strings.TrimSpace(kernelVersion) {
 		findings = append(findings, NewFinding("module-go-kernel-pin", FindingSeverityError, filepath+" must require lesstruct/kernel at "+kernelVersion))
 	}
 	return findings
