@@ -156,6 +156,22 @@ build-ecommerce:
 release:
 	@if [ -z "$(VERSION)" ]; then echo "usage: make release VERSION=vX.Y.Z"; exit 1; fi
 	@case "$(VERSION)" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "VERSION must look like v1.2.3, got '$(VERSION)'"; exit 1;; esac
+	@prev=$$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || true); \
+	contract_before=0; \
+	if [ -n "$$prev" ] && git cat-file -e "$$prev:modules/modgen/domain/contract_test.go" 2>/dev/null; then contract_before=1; fi; \
+	if [ -n "$$prev" ]; then \
+		echo "--- module contract changes since $$prev:"; \
+		git diff --stat "$$prev" -- modules/modgen/domain/contract_test.go modules/modgen/domain/validation.go modules/modgen/domain/hosted_policy.go kernel/module.go pkg/modulehost || true; \
+		git log -E --grep='^Module-Contract:' --oneline "$$prev"..HEAD || true; \
+		if [ "$$contract_before" = 0 ]; then \
+			echo "(contract pins debut in this release; the patch gate applies afterward)"; \
+		fi; \
+		case "$(VERSION)" in *.0) ;; *) \
+			if [ "$$contract_before" = 1 ] && { ! git diff --quiet "$$prev" -- modules/modgen/domain/contract_test.go modules/modgen/domain/validation.go modules/modgen/domain/hosted_policy.go kernel/module.go pkg/modulehost || git log -E --grep='^Module-Contract:' "$$prev"..HEAD | grep -q .; }; then \
+				echo "contract changed: cut a minor release, not $(VERSION)"; exit 1; \
+			fi;; \
+		esac; \
+	fi
 	@LP=github.com/aristorinjuang/lesstruct; \
 	for m in . $(SUBMODULES); do \
 		(cd $$m && go mod edit -json | python3 -c 'import json,sys; d=json.load(sys.stdin); print("\n".join((r.get("Old") or {}).get("Path","") for r in d.get("Replace") or []))' | while IFS= read -r r; do \

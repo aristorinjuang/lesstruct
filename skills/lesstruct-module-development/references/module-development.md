@@ -204,7 +204,9 @@ Releases are lockstep: the root module (`vX.Y.Z`), the kernel
 (`kernel/vX.Y.Z`), and every first-party module (`modules/<name>/vX.Y.Z`)
 are tagged at the same commit, and every `go.mod` requires the sibling
 modules at that same version. Run `make release VERSION=vX.Y.Z`, which
-rewrites the requires and verifies the workspace builds through a throwaway
+prints the `Module contract` changes since the previous tag first and
+refuses a patch VERSION when the contract changed, then rewrites the
+requires and verifies the workspace builds through a throwaway
 file proxy (local checkouts resolve siblings through the committed `go.work`
 workspace — never through `replace`; workspace builds keep `go.work.sum`
 updated by themselves), then prints the commit + tag + verify sequence. `go

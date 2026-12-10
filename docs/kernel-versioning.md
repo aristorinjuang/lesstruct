@@ -57,7 +57,7 @@ hand-kept change log.
 - The default validator never changes behavior without the pins changing
   first: a new rule fails `TestContractRuleCodes` until it is listed. The
   patch refusal above applies once pins exist in the previous tag; the
-  release that debuts the pins (v1.8.9) is exempt by construction. The
+  release that debuts the pins (v1.9.0) is exempt by construction. The
   release walkthrough in [module development](module-development.md#releasing-first-party)
   runs the contract-diff commands as part of `make release`.
 

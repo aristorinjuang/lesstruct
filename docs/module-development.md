@@ -201,7 +201,9 @@ Releases are lockstep: the root module (`vX.Y.Z`), the kernel
 (`kernel/vX.Y.Z`), and every first-party module (`modules/<name>/vX.Y.Z`)
 are tagged at the same commit, and every `go.mod` requires the sibling
 modules at that same version. Run `make release VERSION=vX.Y.Z`, which
-rewrites the requires, creates a throwaway file proxy first (the
+prints the `Module contract` changes since the previous tag first and
+refuses a patch VERSION when the contract changed, then rewrites the
+requires, creates a throwaway file proxy first (the
 not-yet-published requires only resolve through it), runs `make lint`,
 `make test`, and `make vulncheck` against it, re-copies the `go.mod`
 files the gates may have normalized, and then verifies the workspace

@@ -132,6 +132,7 @@ Quick routing — confirm the exact package by reading the matching `internal/` 
 |---|---|
 | A business rule, domain type, sentinel error, or repository interface | `modules/<name>/domain/` (or `internal/domain/<name>/` for the five core contexts still in the root module) |
 | A v1 module contract (Module capability, event name, Principal field, driver/dialect method) | `kernel/` (own Go module; keep it minimal — nothing enters without a module needing it) |
+| A library for embedders with no `internal/` imports (migration runner, theme gate, plugin host) | `pkg/<name>/` (see `pkg/modulehost`, `pkg/themecheck`, `pkg/pluginhost`) |
 | A transitional module wrapper (name/version/dependency edges for a v0 feature area) | `internal/modules/` — retired: all wrappers are real modules; the package now holds core-side seam adapters, the logger adapter, and the disabled-list helpers |
 | A first-party feature module (handlers + domain + shell) | `modules/<name>/` (module.go, api/, domain/, store/, infrastructure/, admin/, testutil/, README) |
 | An external provider client (AI/API SDK, payment driver, storage backend) | `modules/<name>/infrastructure/` when it implements a domain port (textgen's OpenAI client, media's image-generation clients); `modules/<name>/<driver>/` for a self-contained protocol driver (payments/midtrans); `internal/storage/` for storage backends. Never in `domain/`. |
