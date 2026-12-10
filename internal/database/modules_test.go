@@ -12,6 +12,7 @@ import (
 
 	appdatabase "github.com/aristorinjuang/lesstruct/internal/database"
 	"github.com/aristorinjuang/lesstruct/kernel"
+	kerneldatabase "github.com/aristorinjuang/lesstruct/kernel/database"
 	commentmodule "github.com/aristorinjuang/lesstruct/modules/comments"
 	mediamodule "github.com/aristorinjuang/lesstruct/modules/media"
 	ordersmodule "github.com/aristorinjuang/lesstruct/modules/orders"
@@ -172,6 +173,9 @@ func TestMigrateModules_UnknownDriver(t *testing.T) {
 	err := appdatabase.MigrateModules(openMemoryDB(t), "cockroach", registry)
 	require.Error(t, err)
 	assert.ErrorIs(t, err, appdatabase.ErrUnsupportedDriver)
+	var unknown *kerneldatabase.UnknownDriverError
+	require.ErrorAs(t, err, &unknown)
+	assert.Equal(t, "cockroach", unknown.Name)
 }
 
 func TestMigrateModules_MediaFreshInstall(t *testing.T) {

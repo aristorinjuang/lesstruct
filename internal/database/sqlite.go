@@ -10,12 +10,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	migratedb "github.com/golang-migrate/migrate/v4/database"
 	"github.com/golang-migrate/migrate/v4/database/sqlite"
 
 	_ "modernc.org/sqlite"
 
 	kerneldatabase "github.com/aristorinjuang/lesstruct/kernel/database"
+	_ "github.com/aristorinjuang/lesstruct/pkg/modulehost/sqlite"
 )
 
 var (
@@ -129,14 +129,4 @@ func (d *Database) runSQLiteMigrations() error {
 		return fmt.Errorf("failed to create database driver: %w", err)
 	}
 	return d.runWithInstance(sqliteMigrationsFS, "migrations/sqlite", "sqlite", dbDriver)
-}
-
-// sqliteModuleInstance builds the migrate driver instance for one module's
-// version table on sqlite.
-func sqliteModuleInstance(db *sql.DB, table string) (string, migratedb.Driver, error) {
-	dbDriver, err := sqlite.WithInstance(db, &sqlite.Config{MigrationsTable: table})
-	if err != nil {
-		return "", nil, fmt.Errorf("failed to create database driver: %w", err)
-	}
-	return "sqlite", dbDriver, nil
 }

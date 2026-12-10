@@ -161,6 +161,9 @@ by contract), `content`, `customfield`, `database` (Driver/Dialect),
   (`schema_migrations_<module>`); idempotent `CREATE TABLE IF NOT EXISTS`
   so pre-module installs upgrade cleanly. They run on every compiled-in
   driver — including `nosqlite` builds, which exclude sqlite entirely.
+  The runner lives in `pkg/modulehost` (postgres/mysql built in, sqlite
+  opt-in) so library embedders reuse it without importing `internal`;
+  `internal/database` delegates to it.
 
 ## Composition-root wiring
 

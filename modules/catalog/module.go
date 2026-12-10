@@ -121,7 +121,7 @@ func (m *Module) Init(_ kernel.Kernel) error {
 func (m *Module) Shutdown() error { return nil }
 
 // Migrations returns the embedded migration filesystem, laid out per driver
-// subdirectory (the core migration runner selects via Driver.MigrationDir).
+// subdirectory (the migration runner selects via its registered driver entry).
 func (m *Module) Migrations() fs.FS {
 	sub, _ := fs.Sub(migrationsFS, "migrations")
 	return sub

@@ -3,10 +3,7 @@
 package database
 
 import (
-	"database/sql"
 	"fmt"
-
-	migratedb "github.com/golang-migrate/migrate/v4/database"
 
 	kerneldatabase "github.com/aristorinjuang/lesstruct/kernel/database"
 )
@@ -23,9 +20,4 @@ func sqliteDrivers() []kerneldatabase.Driver {
 // reachable only through direct RunMigrations calls.
 func (d *Database) runSQLiteMigrations() error {
 	return fmt.Errorf("%w: sqlite is not compiled into this build (postgres/mysql only)", ErrUnsupportedDriver)
-}
-
-// sqliteModuleInstance always fails in the nosqlite build.
-func sqliteModuleInstance(_ *sql.DB, _ string) (string, migratedb.Driver, error) {
-	return "", nil, fmt.Errorf("%w: sqlite is not compiled into this build (postgres/mysql only)", ErrUnsupportedDriver)
 }

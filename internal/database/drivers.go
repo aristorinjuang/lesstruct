@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	kerneldatabase "github.com/aristorinjuang/lesstruct/kernel/database"
+	"github.com/aristorinjuang/lesstruct/pkg/modulehost"
 )
 
 const (
@@ -16,9 +17,10 @@ const (
 
 	// Migration subdirs as stored under internal/database/migrations and every
 	// module's future migration FS. PostgreSQL differs from its driver name.
-	MigrationSQLite   = "sqlite"
-	MigrationPostgres = "postgresql"
-	MigrationMySQL    = "mysql"
+	// They alias the modulehost registry so the two runners cannot drift.
+	MigrationSQLite   = modulehost.MigrationSQLite
+	MigrationPostgres = modulehost.MigrationPostgres
+	MigrationMySQL    = modulehost.MigrationMySQL
 )
 
 // openSQLite and sqliteDriver live in sqlite.go: the nosqlite build compiles

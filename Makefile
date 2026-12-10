@@ -125,6 +125,7 @@ build-mcp:
 # PostgreSQL/MySQL deployments).
 build-server:
 	mkdir -p bin && go build -tags nosqlite -o bin/lesstruct-server .
+	@if go list -tags nosqlite -deps ./... | grep -q 'modernc.org/sqlite'; then echo "nosqlite build links modernc"; exit 1; fi
 
 # build-core compiles the Core edition: the headless engine (identity,
 # content, media, plugins) without the SSR/theme/comment/textgen/importer
