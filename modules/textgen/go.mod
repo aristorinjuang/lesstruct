@@ -5,8 +5,8 @@ go 1.27
 toolchain go1.27.5
 
 require (
-	github.com/aristorinjuang/lesstruct/kernel v1.9.0
-	github.com/aristorinjuang/lesstruct/modules/media v1.9.0
+	github.com/aristorinjuang/lesstruct/kernel v1.10.0
+	github.com/aristorinjuang/lesstruct/modules/media v1.10.0
 	github.com/openai/openai-go v1.12.0
 	github.com/stretchr/testify v1.12.1
 )
