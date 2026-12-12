@@ -1014,3 +1014,39 @@ func TestHostedPolicyAllowedIdioms(t *testing.T) {
 		})
 	}
 }
+
+func TestHostedPolicyHttptestScope(t *testing.T) {
+	tests := []struct {
+		name      string
+		path      string
+		content   string
+		wantValid bool
+		wantRule  string
+	}{
+		{
+			name:      "success - httptest in test file passes the hosted gate",
+			path:      "api/handler_test.go",
+			content:   "package api_test\n\nimport (\n\t\"net/http/httptest\"\n)\n\nvar _ = httptest.NewRecorder\n",
+			wantValid: true,
+			wantRule:  "",
+		},
+		{
+			name:      "error - httptest in testutil helper",
+			path:      "testutil/helper.go",
+			content:   "package testutil\n\nimport (\n\t\"net/http/httptest\"\n)\n\nvar _ = httptest.NewRecorder\n",
+			wantValid: false,
+			wantRule:  "module-go-net",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			project := hostedProbeProject(map[string]string{tt.path: tt.content})
+			report := modgen.NewHostedPolicyValidator(nil).Validate(context.Background(), project)
+			assert.Equal(t, tt.wantValid, report.Valid)
+			if tt.wantRule != "" {
+				assert.Contains(t, reportRules(report), tt.wantRule)
+			}
+		})
+	}
+}

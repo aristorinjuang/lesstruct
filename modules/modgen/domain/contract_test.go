@@ -28,6 +28,7 @@ var (
 	_ func(modgen.ProjectValidator) modgen.ProjectValidator = modgen.NewHostedPolicyValidator
 	_ func(map[string]string) []modgen.Finding              = modgen.ScanGeneratedProjectFiles
 	_ func(map[string]string) error                         = modgen.ValidateProjectFiles
+	_ func() string                                         = modgen.HostedPolicyText
 	_ func(string, string, string) modgen.Finding           = modgen.NewFinding
 	_ func(bool, []modgen.Finding) modgen.ValidationReport  = modgen.NewValidationReport
 	_ func([]modgen.Finding) modgen.ValidationReport        = modgen.NewFindingsReport

@@ -79,13 +79,15 @@ func validateGoMod(filepath, content, kernelVersion string) []Finding {
 	return findings
 }
 
-// blockedHostImport reports whether an import path is forbidden everywhere
-// in generated modules: cgo, process execution, unsafe, raw syscalls, the
-// plugin loader, and the network (except net/http for handler constants).
-// These are execution and exfiltration vectors that no generated module
-// needs; the AST check replaces substring scanning so comments and string
-// literals never trip it.
-func blockedHostImport(importPath string) (string, bool) {
+// blockedHostImport reports whether an import path is forbidden in the
+// given file. cgo, process execution, unsafe, raw syscalls, the plugin
+// loader, and the network are forbidden everywhere: these are execution and
+// exfiltration vectors that no generated module needs. net/url only parses
+// and escapes and is allowed anywhere, like any other pure formatting
+// package. net/http/httptest exists so modules can test their handlers and
+// is allowed in _test.go files only. The AST check replaces substring
+// scanning so comments and string literals never trip it.
+func blockedHostImport(importPath string, isTest bool) (string, bool) {
 	switch importPath {
 	case "C":
 		return "module-go-cgo", true
@@ -99,9 +101,13 @@ func blockedHostImport(importPath string) (string, bool) {
 		return "module-go-plugin", true
 	}
 	if importPath == "net" || strings.HasPrefix(importPath, "net/") {
-		if importPath != "net/http" {
-			return "module-go-net", true
+		if importPath == "net/http" || importPath == "net/url" {
+			return "", false
 		}
+		if isTest && importPath == "net/http/httptest" {
+			return "", false
+		}
+		return "module-go-net", true
 	}
 	return "", false
 }
@@ -138,9 +144,11 @@ func expectedPackage(projectName, filepath string) string {
 
 // forbiddenDomainImport reports whether an import path is forbidden inside
 // domain/: transport, SQL, and the composition root never cross the port.
+// net/http/httptest stays refused too: handler tests live in api/, and the
+// domain test exemption would smuggle transport into the port.
 func forbiddenDomainImport(importPath string) bool {
 	switch importPath {
-	case "net/http", "database/sql":
+	case "net/http", "net/http/httptest", "database/sql":
 		return true
 	default:
 		return strings.HasPrefix(importPath, "github.com/aristorinjuang/lesstruct/internal")
@@ -178,13 +186,14 @@ func (goValidator) validateFile(filepath, content, projectName string) []Finding
 		findings = append(findings, NewFinding("module-go-package", FindingSeverityError, filepath+" declares package "+strconv.Quote(got)+"; want "+strconv.Quote(want)))
 	}
 	top, _, _ := strings.Cut(filepath, "/")
+	isTest := strings.HasSuffix(filepath, "_test.go")
 	for _, imp := range file.Imports {
 		imported := importPath(imp)
 		if strings.HasPrefix(imported, "github.com/aristorinjuang/lesstruct/internal") {
 			findings = append(findings, NewFinding("module-go-internal", FindingSeverityError, filepath+" must not import lesstruct/internal ("+imported+")"))
 			continue
 		}
-		if rule, blocked := blockedHostImport(imported); blocked {
+		if rule, blocked := blockedHostImport(imported, isTest); blocked {
 			findings = append(findings, NewFinding(rule, FindingSeverityError, filepath+" must not import "+imported+"; generated modules never shell out, link C, or touch the host"))
 			continue
 		}

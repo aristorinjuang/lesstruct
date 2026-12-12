@@ -799,3 +799,116 @@ func TestValidatorCommentAndBlankGoMod(t *testing.T) {
 		})
 	}
 }
+
+func TestValidatorImportAllowlist(t *testing.T) {
+	tests := []struct {
+		name      string
+		files     map[string]string
+		wantValid bool
+		wantRule  string
+		wantErr   bool
+	}{
+		{
+			name: "success - httptest in api test file",
+			files: map[string]string{
+				"go.mod":              reportGoMod,
+				"module.go":           reportModuleGo,
+				"README.md":           "r",
+				"api/handler.go":      "package api\n\nimport (\n\t\"github.com/aristorinjuang/lesstruct/kernel/httpx\"\n)\n\nfunc x() {\n\t_ = httpx.Success\n}\n",
+				"api/handler_test.go": "package api_test\n\nimport (\n\t\"net/http/httptest\"\n)\n\nvar _ = httptest.NewRecorder\n",
+			},
+			wantValid: true,
+			wantRule:  "",
+			wantErr:   false,
+		},
+		{
+			name: "error - httptest in domain test file still blocked",
+			files: map[string]string{
+				"go.mod":                 reportGoMod,
+				"module.go":              reportModuleGo,
+				"README.md":              "r",
+				"domain/service_test.go": "package forum_test\n\nimport (\n\t\"net/http/httptest\"\n)\n\nvar _ = httptest.NewRecorder\n",
+			},
+			wantValid: false,
+			wantRule:  "module-go-layer",
+			wantErr:   false,
+		},
+		{
+			name: "error - httptest in store file",
+			files: map[string]string{
+				"go.mod":         reportGoMod,
+				"module.go":      reportModuleGo,
+				"README.md":      "r",
+				"store/store.go": "package store\n\nimport (\n\t\"net/http/httptest\"\n)\n\nvar _ = httptest.NewRecorder\n",
+			},
+			wantValid: false,
+			wantRule:  "module-go-net",
+			wantErr:   false,
+		},
+		{
+			name: "error - httptest in api handler",
+			files: map[string]string{
+				"go.mod":         reportGoMod,
+				"module.go":      reportModuleGo,
+				"README.md":      "r",
+				"api/handler.go": "package api\n\nimport (\n\t\"net/http/httptest\"\n\t\"github.com/aristorinjuang/lesstruct/kernel/httpx\"\n)\n\nfunc x() {\n\t_ = httptest.NewRecorder\n\t_ = httpx.Success\n}\n",
+			},
+			wantValid: false,
+			wantRule:  "module-go-net",
+			wantErr:   false,
+		},
+		{
+			name: "success - net url in store file",
+			files: map[string]string{
+				"go.mod":         reportGoMod,
+				"module.go":      reportModuleGo,
+				"README.md":      "r",
+				"store/store.go": "package store\n\nimport (\n\t\"net/url\"\n)\n\nvar _ = url.Parse\n",
+			},
+			wantValid: true,
+			wantRule:  "",
+			wantErr:   false,
+		},
+		{
+			name: "success - net url in domain file",
+			files: map[string]string{
+				"go.mod":          reportGoMod,
+				"module.go":       reportModuleGo,
+				"README.md":       "r",
+				"domain/types.go": "package forum\n\nimport (\n\t\"net/url\"\n)\n\nvar _ = url.Parse\n",
+			},
+			wantValid: true,
+			wantRule:  "",
+			wantErr:   false,
+		},
+		{
+			name: "error - net http in domain test file still blocked",
+			files: map[string]string{
+				"go.mod":                 reportGoMod,
+				"module.go":              reportModuleGo,
+				"README.md":              "r",
+				"domain/service_test.go": "package forum_test\n\nimport (\n\t\"net/http\"\n)\n\nvar _ = http.Get\n",
+			},
+			wantValid: false,
+			wantRule:  "module-go-layer",
+			wantErr:   false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			project := modgen.NewProject(
+				"forum",
+				nil,
+				tt.files,
+				"",
+			)
+			report := modgen.NewValidator().Validate(context.Background(), project)
+			require.Equal(t, tt.wantErr, false)
+			assert.Equal(t, tt.wantValid, report.Valid)
+			if tt.wantRule != "" {
+				assert.Contains(t, reportRules(report), tt.wantRule)
+			}
+		})
+	}
+}

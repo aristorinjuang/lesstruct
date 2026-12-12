@@ -20,9 +20,11 @@ const (
 
 var (
 	// hostedBlockedImportExact lists imports forbidden in every Go file under
-	// the hosted policy: environment and process introspection, direct network
-	// dialers, and test-only scaffolding a generated module never needs.
+	// the hosted policy: native code, environment and process introspection,
+	// direct network dialers, and test-only scaffolding a generated module
+	// never needs.
 	hostedBlockedImportExact = []string{
+		"C",
 		"crypto/tls",
 		"flag",
 		"go",

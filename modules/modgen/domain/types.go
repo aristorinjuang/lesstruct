@@ -13,8 +13,10 @@ import (
 const (
 	// maxBriefRunes caps the natural-language brief at 5,000 characters.
 	maxBriefRunes = 5000
-	// maxProjectNameRunes bounds the module name length (2–50 runes).
-	maxProjectNameRunes = 50
+	// maxProjectNameRunes bounds the module name length (2–44 runes).
+	// 44 keeps schema_migrations_<name> within the 63-byte portable
+	// identifier limit the migration runner enforces.
+	maxProjectNameRunes = 44
 	// minProjectNameRunes is the minimum module name length.
 	minProjectNameRunes = 2
 	// maxFileBytes caps a single project file at 512 KiB.

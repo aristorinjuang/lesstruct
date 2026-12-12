@@ -5,11 +5,16 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
 var (
-	projectNamePattern = regexp.MustCompile(`^[a-z][a-z0-9]{1,49}$`)
+	// projectNamePattern matches installable module names: lowercase
+	// alphanumerics, hyphen-free, minProjectNameRunes..maxProjectNameRunes
+	// runes. The quantifier derives from maxProjectNameRunes so the two
+	// cannot drift.
+	projectNamePattern = regexp.MustCompile(`^[a-z][a-z0-9]{1,` + strconv.Itoa(maxProjectNameRunes-1) + `}$`)
 )
 
 func isReservedProjectName(name string) bool {
@@ -155,7 +160,7 @@ func isScannableGo(filepath string) bool {
 
 // ValidateProjectName reports whether name is an installable module name:
 // lowercase alphanumerics, hyphen-free (so the package clause needs no
-// rename), 2–50 runes, not reserved.
+// rename), 2–44 runes, not reserved.
 func ValidateProjectName(name string) error {
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" {

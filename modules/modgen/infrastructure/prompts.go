@@ -21,7 +21,7 @@ File grammar (exact allowlist, nothing else):
 - domain/types.go (entities + Err* sentinels), domain/repository.go (port interface), domain/service.go (application service), domain/service_test.go
 - api/handler.go (HTTP handlers + narrow WidgetStore-style seams), store/store.go (single-source *sql.DB + kernel Dialect adapter), admin/manifest.go (AdminExtensionManifest), testutil/testutil.go (NewModule/Kernel fixture)
 - embed.go (migration FS, //go:embed inside the var block) plus migrations/{sqlite,postgresql,mysql}/NNN_name.up.sql and NNN_name.down.sql (bare driver dirs, NNN = 001...)
-- File names: lowercase letters, digits, underscore + .go. Module (directory) name: lowercase alphanumerics, hyphen-free, 2-50 runes (it is the Go package name).
+- File names: lowercase letters, digits, underscore + .go. Module (directory) name: lowercase alphanumerics, hyphen-free, 2-44 runes (it is the Go package name).
 
 Kernel lifecycle (module.go):
 - const Name = "<name>" (registry key) and const Version = "0.1.0" (first release always 0.1.0)
@@ -34,7 +34,7 @@ Kernel lifecycle (module.go):
 Layer rules (fail validation otherwise):
 - domain/ imports stdlib + kernel published language only: NEVER net/http, database/sql, or lesstruct/internal in domain/
 - NO file may import lesstruct/internal/... (depguard)
-- api/ decodes transport, reads the principal via kernel.PrincipalFromContext, maps domain errors with errors.Is, and writes EVERY response through kernel/httpx (Success/Error envelope) — a module whose api/ never references httpx fails
+- api/ decodes transport, reads the principal via kernel.PrincipalFromContext, maps domain errors with errors.Is, and writes EVERY response through kernel/httpx (Success/Error envelope) — a module whose api/ never references httpx fails; api/ tests use net/http/httptest for handler tests (allowed in _test.go only)
 - store/ implements the repository port on *sql.DB + kernel/database Dialect; no driver types leak upward
 - sentinels translate at the seam with errors.Is
 - manifest validates centrally; AdminManifest returns kernel.AdminExtensionManifest with menu entries (Label, Path absolute, Icon), no duplicate paths
@@ -56,7 +56,7 @@ Surfaces (declare exactly what the brief needs):
 Rules:
 - go.mod: module github.com/aristorinjuang/lesstruct/modules/<name>; require lesstruct/kernel at the pinned host version PLUS ONLY the testify family (testify, objx, go-spew, go-difflib, yaml.v3) and github.com/go-chi/chi/v5 for route surfaces; NO other requires (unreviewed dependencies execute during verification); NO replace directives (local checkouts resolve through go.work)
 - All Go files under 512 KiB, project under 4 MiB, at most 64 files
-- Never emit: replace directives, javascript: URLs, go:linkname, cgo (import "C"), os/exec, unsafe, syscall, plugin, or net/* imports (net/http handler constants excepted), lesstruct/internal imports, net/http or database/sql inside domain/
+- Never emit: replace directives, javascript: URLs, go:linkname, cgo (import "C"), os/exec, unsafe, syscall, plugin, or net/* imports (net/http for handler constants and net/url for link building excepted; net/http/httptest in _test.go only), lesstruct/internal imports, net/http or database/sql inside domain/
 - Root README.md documents what the module owns, its seams, and the [modules] disabled cascade behavior of its Requires()
 - Handlers cap request bodies with http.MaxBytesReader on anonymous routes`
 

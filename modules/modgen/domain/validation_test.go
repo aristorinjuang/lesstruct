@@ -27,6 +27,11 @@ func TestValidateProjectName(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name:    "success - 44 runes fits the migration table limit",
+			input:   strings.Repeat("a", 44),
+			wantErr: false,
+		},
+		{
 			name:    "error - empty name",
 			input:   "",
 			wantErr: true,
@@ -69,6 +74,11 @@ func TestValidateProjectName(t *testing.T) {
 		{
 			name:    "error - reserved modules name",
 			input:   "modules",
+			wantErr: true,
+		},
+		{
+			name:    "error - 45 runes exceeds the migration table limit",
+			input:   strings.Repeat("a", 45),
 			wantErr: true,
 		},
 		{

@@ -20,7 +20,7 @@ func TestBuildSystemPrompt(t *testing.T) {
 		{
 			name:    "success - distilled contract only",
 			sources: modgendomain.NewModuleSources("", "", "", ""),
-			want:    []string{"Tier 1", "kernel.Module", "Output ONLY a JSON object"},
+			want:    []string{"Tier 1", "kernel.Module", "Output ONLY a JSON object", "net/http/httptest", "2-44 runes"},
 			wantErr: false,
 		},
 		{

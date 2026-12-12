@@ -44,7 +44,10 @@ overlays), Go parse, the `kernel.Module` lifecycle shape (including the
 `WithLogger` + `WithDB` adoption options), the layer import policy (no
 `lesstruct/internal` anywhere, no transport or SQL inside `domain/`, every
 `api/` handler through `kernel/httpx`, no `cgo`, `os/exec`, `unsafe`,
-`syscall`, `plugin`, or `net/*` imports anywhere), `go.mod` hygiene (no
+`syscall`, `plugin`, or `net/*` imports anywhere — `net/http` for handler
+constants, `net/url` for link building, and `net/http/httptest` in api/store
+`_test.go` files excepted (refused inside `domain/`, so handler tests live in
+`api/`)), `go.mod` hygiene (no
 `replace`, kernel required at the host version, no unreviewed third-party
 dependencies), and migration hygiene (allowlisted statements only —
 idempotent creates, no cross-module foreign keys, no data writes) — plus a
