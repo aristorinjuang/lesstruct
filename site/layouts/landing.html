@@ -31,13 +31,13 @@
 
 {{ define "main" }}
 <section class="landing-release">
-  <a href="#whats-new"><span class="landing-release-chip">v1.8</span> Readers can clap for posts and save them for later — reactions built in.&nbsp;&rarr;</a>
+  <a href="#whats-new"><span class="landing-release-chip">v1.11</span> Generate AI images in any aspect ratio or exact custom size — from the admin panel, REST API, CLI, and MCP.&nbsp;&rarr;</a>
 </section>
 
 <section class="landing-hero">
   <div class="landing-hero-inner">
     <img class="landing-logo" src="/brand/lesstruct-320.webp" width="96" height="96" alt="Lesstruct logo">
-    <p class="landing-eyebrow">Open-source CMS powered by Go <a class="landing-version-chip" href="/docs/editions/">v1.8</a></p>
+    <p class="landing-eyebrow">Open-source CMS powered by Go <a class="landing-version-chip" href="/docs/editions/">v1.11</a></p>
     <h1>{{ .Title | default .Site.Title }}</h1>
     <p class="landing-tagline">{{ .Description | default .Site.Params.description }}</p>
     <div class="landing-cta">
@@ -51,27 +51,27 @@
 </section>
 
 <section class="landing-spotlight" id="whats-new">
-  <h2>What&rsquo;s new in v1.8</h2>
+  <h2>What&rsquo;s new in v1.11</h2>
   <p class="landing-section-lede">
-    Reading becomes reacting: visitors can clap for the posts they love and
-    keep the ones they want back — with gestures that sit beside the story on
-    every screen, and a config block that says where they appear.
+    AI image generation grows up: pick from seven aspect-ratio presets,
+    exact custom pixel sizes, or 1200&times;630 Open Graph previews — across
+    the admin panel, REST API, CLI, and MCP.
   </p>
   <div class="landing-spotlight-grid">
-    <a class="spotlight-tile" href="/docs/features/#engagement">
-      <span class="spotlight-kicker">Applause that sticks</span>
-      <h3>Claps, capped and counted</h3>
-      <p>Readers clap for the posts they love — repeatable, capped per reader, counted publicly. The rail sticks to the top of the post on desktop; the count lives under the icon.</p>
+    <a class="spotlight-tile" href="/docs/features/#media-images">
+      <span class="spotlight-kicker">Pick any frame</span>
+      <h3>Presets &amp; custom sizes</h3>
+      <p>Seven aspect-ratio presets (<code>1:1</code>, <code>16:9</code>, <code>4:3</code>, <code>3:2</code>, <code>3:4</code>, <code>4:5</code>, <code>9:16</code>), exact 1200&times;630 Open Graph previews, or custom <code>W&times;H</code> pixels — mapped to each model&rsquo;s closest native ratio.</p>
     </a>
-    <a class="spotlight-tile" href="/docs/features/#engagement">
-      <span class="spotlight-kicker">Save it for later</span>
-      <h3>A reading list that is yours</h3>
-      <p>One click marks a post Read Later and files it in the admin panel&rsquo;s reading list — private, one per post, waiting the next time the reader signs in.</p>
+    <a class="spotlight-tile" href="/docs/api-reference/#generate-media-ai-image">
+      <span class="spotlight-kicker">Every surface</span>
+      <h3>Admin, API, CLI &amp; MCP</h3>
+      <p>Generate images from the media library, editor, dual-realm <code>POST /api/v1/media/generate</code>, <code>lesstruct-cli media generate</code>, or the <code>media_generate</code> MCP tool — with uploaded or library references.</p>
     </a>
-    <a class="spotlight-tile" href="/docs/configuration/#reactions">
-      <span class="spotlight-kicker">Your call</span>
-      <h3>Switch it off anywhere</h3>
-      <p>The <code>[reactions]</code> block turns gestures off per site, per feature, and per post type — and <code>show_counts = false</code> keeps the gestures without the numbers.</p>
+    <a class="spotlight-tile" href="/docs/configuration/#ai-image-generation-optional">
+      <span class="spotlight-kicker">Current models</span>
+      <h3>Nano Banana, GPT-Image &amp; Muse</h3>
+      <p>Built for active models — Google Gemini (Nano Banana), OpenAI GPT-Image 2+, and Meta Muse Image — with retired Imagen 4 removed and <code>gemini-3.1-flash-lite-image</code> as the new default.</p>
     </a>
   </div>
 </section>
@@ -222,7 +222,7 @@
         </tr>
         <tr>
           <th scope="row">Muse Image</th>
-          <td>Generate any image you want, including exact 1200&times;630 Open Graph previews — guided by up to three reference images.</td>
+          <td>Generate any image you want, in any aspect ratio or exact custom size, including exact 1200&times;630 Open Graph previews — guided by up to three reference images.</td>
         </tr>
         <tr>
           <th scope="row">Muse SAM</th>
@@ -250,7 +250,7 @@
     </div>
     <div class="product-tile">
       <h3>lesstruct-mcp <span class="product-badge">mcp</span></h3>
-      <p>The MCP server for AI agents: the same API as 54 tools over stdio or, with <code>[mcp]</code> enabled, the network.</p>
+      <p>The MCP server for AI agents: the same API as 60 tools over stdio or, with <code>[mcp]</code> enabled, the network.</p>
     </div>
   </div>
 </section>
