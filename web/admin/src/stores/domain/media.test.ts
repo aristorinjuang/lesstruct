@@ -98,6 +98,35 @@ describe('useMediaStore generateImage', () => {
     )
   })
 
+  it('sends the aspect ratio in the JSON payload', async () => {
+    const postWithTimeout = vi.mocked(api.postWithTimeout)
+    postWithTimeout.mockResolvedValue({ data: { data: mockMedia } })
+
+    const store = useMediaStore()
+    await store.generateImage('A beautiful sunset', [], { aspectRatio: '16:9' })
+
+    expect(postWithTimeout).toHaveBeenCalledWith(
+      '/api/v1/media/generate',
+      { prompt: 'A beautiful sunset', aspectRatio: '16:9' },
+      130_000,
+    )
+  })
+
+  it('sends custom width and height in multipart form data', async () => {
+    const postWithTimeout = vi.mocked(api.postWithTimeout)
+    postWithTimeout.mockResolvedValue({ data: { data: mockMedia } })
+
+    const store = useMediaStore()
+    const file = new File(['bytes'], 'ref.png', { type: 'image/png' })
+    await store.generateImage('A beautiful sunset', [file], { width: 800, height: 400 })
+
+    expect(postWithTimeout).toHaveBeenCalledTimes(1)
+    const [, payload] = postWithTimeout.mock.calls[0] as unknown as [string, unknown]
+    expect(payload).toBeInstanceOf(FormData)
+    expect((payload as FormData).get('width')).toBe('800')
+    expect((payload as FormData).get('height')).toBe('400')
+  })
+
   it('sends the og flag in multipart form data', async () => {
     const postWithTimeout = vi.mocked(api.postWithTimeout)
     postWithTimeout.mockResolvedValue({ data: { data: mockMedia } })

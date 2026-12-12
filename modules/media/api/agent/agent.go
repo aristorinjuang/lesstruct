@@ -4,12 +4,26 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"mime/multipart"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/aristorinjuang/lesstruct/kernel"
 	"github.com/aristorinjuang/lesstruct/kernel/httpx"
 	mediadomain "github.com/aristorinjuang/lesstruct/modules/media/domain"
+)
+
+const (
+	// maxAIPromptLength bounds an AI image generation prompt.
+	maxAIPromptLength = 1000
+	// maxGenerateMultipartBytes caps AI image generation requests carrying
+	// reference images (3 x 10MB references plus form overhead).
+	maxGenerateMultipartBytes = 32 << 20
 )
 
 // adminRoleName is the reserved administrator role. It matches the users
@@ -42,6 +56,65 @@ func authenticatedRole(r *http.Request) string {
 		return ""
 	}
 	return principal.Roles[0]
+}
+
+// agentGenerateParams carries a decoded agent GenerateImage request: the
+// JSON sizing fields plus any uploaded reference files.
+type agentGenerateParams struct {
+	GenerateImageRequest
+	references []mediadomain.ImageReference
+}
+
+// parseAgentReferenceMediaIDs parses comma-separated media IDs from form
+// values. It reports success alongside the parsed IDs.
+func parseAgentReferenceMediaIDs(values []string) ([]int, bool) {
+	var ids []int
+	for _, value := range values {
+		for part := range strings.SplitSeq(value, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			id, err := strconv.Atoi(part)
+			if err != nil || id <= 0 {
+				return nil, false
+			}
+			ids = append(ids, id)
+		}
+	}
+	return ids, true
+}
+
+// readAgentImageReference reads and validates one reference image upload,
+// writing the error response itself on failure.
+func readAgentImageReference(
+	w http.ResponseWriter,
+	header *multipart.FileHeader,
+) (mediadomain.ImageReference, bool) {
+	file, err := header.Open()
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "failed to read reference image", nil)
+		return mediadomain.ImageReference{}, false
+	}
+	defer func() { _ = file.Close() }()
+
+	data, err := io.ReadAll(io.LimitReader(file, mediadomain.MaxFileSize+1))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "failed to read reference image", nil)
+		return mediadomain.ImageReference{}, false
+	}
+
+	reference, err := mediadomain.NewImageReference(data)
+	if err != nil {
+		if errors.Is(err, mediadomain.ErrFileTooLarge) {
+			httpx.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "reference image exceeds 10MB limit. Please use a smaller image", nil)
+		} else {
+			httpx.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "invalid reference image. Please use an image file (JPG, PNG, WebP)", nil)
+		}
+		return mediadomain.ImageReference{}, false
+	}
+
+	return reference, true
 }
 
 // handleMediaError maps a media-domain error to the agent API envelope using UPPER_SNAKE
@@ -92,10 +165,24 @@ func handleMediaError(w http.ResponseWriter, logger kernel.Logger, err error) {
 		errors.Is(err, mediadomain.ErrInvalidMimeType),
 		errors.Is(err, mediadomain.ErrInvalidFileContent),
 		errors.Is(err, mediadomain.ErrFileTooLarge),
-		errors.Is(err, mediadomain.ErrInvalidAltText):
+		errors.Is(err, mediadomain.ErrInvalidAltText),
+		errors.Is(err, mediadomain.ErrInvalidPrompt),
+		errors.Is(err, mediadomain.ErrInvalidImageSize),
+		errors.Is(err, mediadomain.ErrTooManyImageReferences):
 		status = http.StatusBadRequest
 		code = "VALIDATION_ERROR"
 		message = err.Error()
+	case errors.Is(err, mediadomain.ErrImageGenerationNotConfigured):
+		status = http.StatusServiceUnavailable
+		code = "NOT_CONFIGURED"
+		message = "AI image generation is not configured"
+	case errors.Is(err, mediadomain.ErrImageReferencesNotSupported):
+		status = http.StatusBadRequest
+		code = "REFERENCES_NOT_SUPPORTED"
+		message = "the configured AI model does not support reference images"
+	case errors.Is(err, mediadomain.ErrImageGenerationFailed):
+		code = "GENERATION_FAILED"
+		message = "failed to generate image"
 	}
 
 	if status >= http.StatusInternalServerError {
@@ -121,6 +208,8 @@ type MediaService interface {
 	ListByCursor(ctx context.Context, userID int, limit int, beforeID int) ([]*mediadomain.Media, error)
 	Delete(ctx context.Context, id int, principal kernel.Principal) error
 	ReencodeLibrary(ctx context.Context) (mediadomain.ReencodeSummary, error)
+	GenerateImage(ctx context.Context, req mediadomain.GenerateImageRequest, principal kernel.Principal) (*mediadomain.Media, error)
+	IsImageGenerationEnabled() bool
 }
 
 // MediaHandlerOption configures a MediaHandler. A role service makes the upload
@@ -341,6 +430,172 @@ func (h *MediaHandler) Reencode(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.Success(w, summary)
+}
+
+// parseGenerateImageRequest decodes the prompt, sizing fields, optional
+// reference media IDs, and optional reference files from a GenerateImage
+// request. Multipart requests carry repeated "references" files plus text
+// fields; JSON requests carry the same fields inline.
+func (h *MediaHandler) parseGenerateImageRequest(
+	w http.ResponseWriter,
+	r *http.Request,
+) (agentGenerateParams, bool) {
+	contentType, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
+	if strings.TrimSpace(contentType) == "multipart/form-data" {
+		return h.parseGenerateMultipartRequest(w, r)
+	}
+
+	var req GenerateImageRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "invalid request body", nil)
+		return agentGenerateParams{}, false
+	}
+	return agentGenerateParams{GenerateImageRequest: req}, true
+}
+
+// parseGenerateMultipartRequest decodes a multipart GenerateImage request.
+func (h *MediaHandler) parseGenerateMultipartRequest(
+	w http.ResponseWriter,
+	r *http.Request,
+) (agentGenerateParams, bool) {
+	if err := r.ParseMultipartForm(maxGenerateMultipartBytes); err != nil {
+		h.logger.Error("Failed to parse multipart form: %v", err)
+		httpx.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "failed to parse form data", nil)
+		return agentGenerateParams{}, false
+	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
+
+	var formFiles []*multipart.FileHeader
+	if r.MultipartForm != nil {
+		formFiles = r.MultipartForm.File["references"]
+	}
+	if len(formFiles) > mediadomain.MaxImageReferences {
+		httpx.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", fmt.Sprintf("up to %d reference images are allowed", mediadomain.MaxImageReferences), nil)
+		return agentGenerateParams{}, false
+	}
+
+	references := make([]mediadomain.ImageReference, 0, len(formFiles))
+	for _, header := range formFiles {
+		reference, ok := readAgentImageReference(w, header)
+		if !ok {
+			return agentGenerateParams{}, false
+		}
+		references = append(references, reference)
+	}
+
+	og := false
+	if raw := r.FormValue("og"); raw != "" {
+		parsed, err := strconv.ParseBool(raw)
+		if err != nil {
+			httpx.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "invalid og value. Use true or false", nil)
+			return agentGenerateParams{}, false
+		}
+		og = parsed
+	}
+
+	width := 0
+	if raw := r.FormValue("width"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil {
+			httpx.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "invalid width value. Use an integer", nil)
+			return agentGenerateParams{}, false
+		}
+		width = parsed
+	}
+	height := 0
+	if raw := r.FormValue("height"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil {
+			httpx.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "invalid height value. Use an integer", nil)
+			return agentGenerateParams{}, false
+		}
+		height = parsed
+	}
+
+	var referenceMediaIDs []int
+	if r.MultipartForm != nil {
+		parsedIDs, ok := parseAgentReferenceMediaIDs(r.MultipartForm.Value["referenceMediaIds"])
+		if !ok {
+			httpx.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "invalid referenceMediaIds value. Use comma-separated integer IDs", nil)
+			return agentGenerateParams{}, false
+		}
+		referenceMediaIDs = parsedIDs
+	}
+
+	return agentGenerateParams{
+		GenerateImageRequest: GenerateImageRequest{
+			Prompt:            r.FormValue("prompt"),
+			OG:                og,
+			AspectRatio:       r.FormValue("aspectRatio"),
+			Width:             width,
+			Height:            height,
+			ReferenceMediaIDs: referenceMediaIDs,
+		},
+		references: references,
+	}, true
+}
+
+// GenerateImage handles POST /api/v1/media/generate (agent realm). It accepts
+// the same JSON shape as the browser realm plus optional multipart reference
+// files, then delegates sizing, generation, cropping, and persistence to the
+// domain service so both realms behave identically.
+func (h *MediaHandler) GenerateImage(w http.ResponseWriter, r *http.Request) {
+	principal, ok := kernel.PrincipalFromContext(r.Context())
+	if !ok {
+		httpx.Error(w, http.StatusUnauthorized, "UNAUTHORIZED", "User not authenticated", nil)
+		return
+	}
+	if _, ok := authenticatedUserID(r); !ok {
+		httpx.Error(w, http.StatusUnauthorized, "UNAUTHORIZED", "User not authenticated", nil)
+		return
+	}
+	if !h.uploadAllowed(r) {
+		httpx.Error(w, http.StatusForbidden, "FORBIDDEN", "Your role cannot manage media", nil)
+		return
+	}
+	if !h.mediaService.IsImageGenerationEnabled() {
+		httpx.Error(w, http.StatusServiceUnavailable, "NOT_CONFIGURED", "AI image generation is not configured", nil)
+		return
+	}
+
+	req, ok := h.parseGenerateImageRequest(w, r)
+	if !ok {
+		return
+	}
+
+	prompt := strings.TrimSpace(req.Prompt)
+	if prompt == "" {
+		httpx.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "prompt is required", nil)
+		return
+	}
+	if utf8.RuneCountInString(prompt) > maxAIPromptLength {
+		httpx.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "prompt must be at most 1000 characters", nil)
+		return
+	}
+
+	size, err := mediadomain.NewGenerationSize(req.AspectRatio, req.Width, req.Height, req.OG)
+	if err != nil {
+		handleMediaError(w, h.logger, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Minute)
+	defer cancel()
+	generated, err := h.mediaService.GenerateImage(ctx, mediadomain.GenerateImageRequest{
+		Prompt:            prompt,
+		References:        req.references,
+		ReferenceMediaIDs: req.ReferenceMediaIDs,
+		Size:              size,
+	}, principal)
+	if err != nil {
+		handleMediaError(w, h.logger, err)
+		return
+	}
+
+	httpx.Success(w, NewMediaResponse(generated))
 }
 
 // NewMediaHandler constructs a MediaHandler backed by the given media service. A nil logger

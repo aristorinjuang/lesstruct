@@ -79,7 +79,6 @@ func TestModule_Handlers(t *testing.T) {
 			name: "success - full options build gated handlers",
 			opts: []media.Option{
 				media.WithService(mediadomain.NewService(nil, nil, nil)),
-				media.WithImageGeneration(nil),
 				media.WithRoles(&stubRoles{media: map[string]bool{"Editor": true}}),
 				media.WithAgentRoles(&stubRoles{media: map[string]bool{}}),
 				media.WithLogger(nil),

@@ -777,3 +777,144 @@ func TestMediaHandler_Upload_FailureCategories(t *testing.T) {
 		})
 	}
 }
+
+func TestMediaHandler_GenerateImage(t *testing.T) {
+	pngHeader := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
+	generated := &mediadomain.Media{
+		ID:               55,
+		UserID:           testUserID,
+		Filename:         "ai-generated.webp",
+		OriginalFilename: "ai-generated.webp",
+		MimeType:         mediadomain.MimeTypeWebP,
+		Width:            800,
+		Height:           450,
+		AltText:          "A sunset",
+		URL:              "/uploads/media/ai-generated.webp",
+	}
+
+	tests := []struct {
+		name           string
+		body           string
+		isMultipart    bool
+		enabled        bool
+		serviceErr     error
+		expectGenerate bool
+		wantRatio      string
+		wantOG         bool
+		wantStatus     int
+		wantCode       string
+	}{
+		{
+			name:           "success - JSON with aspect ratio preset",
+			body:           `{"prompt":"A sunset","aspectRatio":"16:9"}`,
+			enabled:        true,
+			expectGenerate: true,
+			wantRatio:      "16:9",
+			wantStatus:     http.StatusOK,
+		},
+		{
+			name:           "success - JSON open graph",
+			body:           `{"prompt":"A sunset","og":true}`,
+			enabled:        true,
+			expectGenerate: true,
+			wantOG:         true,
+			wantStatus:     http.StatusOK,
+		},
+		{
+			name:           "success - multipart with reference file",
+			isMultipart:    true,
+			enabled:        true,
+			expectGenerate: true,
+			wantStatus:     http.StatusOK,
+		},
+		{
+			name:       "error - not configured",
+			body:       `{"prompt":"A sunset"}`,
+			enabled:    false,
+			wantStatus: http.StatusServiceUnavailable,
+			wantCode:   "NOT_CONFIGURED",
+		},
+		{
+			name:       "error - empty prompt",
+			body:       `{"prompt":""}`,
+			enabled:    true,
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "VALIDATION_ERROR",
+		},
+		{
+			name:       "error - conflicting sizing modes",
+			body:       `{"prompt":"A sunset","og":true,"aspectRatio":"16:9"}`,
+			enabled:    true,
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "VALIDATION_ERROR",
+		},
+		{
+			name:           "error - generation failed",
+			body:           `{"prompt":"A sunset"}`,
+			enabled:        true,
+			serviceErr:     errors.Join(mediadomain.ErrImageGenerationFailed, errors.New("provider down")),
+			expectGenerate: true,
+			wantStatus:     http.StatusInternalServerError,
+			wantCode:       "GENERATION_FAILED",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := agentmocks.NewMockMediaService(t)
+			svc.EXPECT().IsImageGenerationEnabled().Return(tt.enabled)
+
+			var gotReq mediadomain.GenerateImageRequest
+			if tt.expectGenerate {
+				svc.EXPECT().GenerateImage(
+					mock.Anything,
+					mock.MatchedBy(func(req mediadomain.GenerateImageRequest) bool {
+						gotReq = req
+						return true
+					}),
+					mock.Anything,
+				).Return(generated, tt.serviceErr)
+			}
+
+			handler := newMediaHandler(svc)
+
+			var r *http.Request
+			if tt.isMultipart {
+				var buf bytes.Buffer
+				writer := multipart.NewWriter(&buf)
+				require.NoError(t, writer.WriteField("prompt", "A sunset in this style"))
+				part, err := writer.CreateFormFile("references", "ref.png")
+				require.NoError(t, err)
+				_, err = part.Write(pngHeader)
+				require.NoError(t, err)
+				require.NoError(t, writer.Close())
+
+				r = httptest.NewRequest(http.MethodPost, "/api/v1/media/generate", &buf)
+				r.Header.Set("Content-Type", writer.FormDataContentType())
+			} else {
+				r = httptest.NewRequest(http.MethodPost, "/api/v1/media/generate", bytes.NewBufferString(tt.body))
+				r.Header.Set("Content-Type", "application/json")
+			}
+			r = r.WithContext(kernel.ContextWithPrincipal(r.Context(), kernel.Principal{
+				ID:       strconv.Itoa(testUserID),
+				Username: "testuser",
+			}))
+
+			w := httptest.NewRecorder()
+			handler.GenerateImage(w, r)
+
+			assert.Equal(t, tt.wantStatus, w.Code)
+			if tt.wantCode != "" {
+				assert.Equal(t, tt.wantCode, envelopeError(t, w))
+				return
+			}
+			if tt.expectGenerate {
+				assert.Equal(t, tt.wantRatio, gotReq.Size.AspectRatio)
+				assert.Equal(t, tt.wantOG, gotReq.Size.OG)
+				if tt.isMultipart {
+					assert.Len(t, gotReq.References, 1)
+				}
+			}
+		})
+	}
+}

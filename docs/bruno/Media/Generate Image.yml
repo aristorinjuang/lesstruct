@@ -10,7 +10,8 @@ http:
     type: json
     data: |-
       {
-        "prompt": "A beautiful sunset over the ocean"
+        "prompt": "A beautiful sunset over the ocean",
+        "aspectRatio": "16:9"
       }
   auth: inherit
 

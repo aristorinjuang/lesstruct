@@ -343,6 +343,80 @@ func (_c *MockMediaServiceInterface_GenerateFromBytes_Call) RunAndReturn(run fun
 	return _c
 }
 
+// GenerateImage provides a mock function for the type MockMediaServiceInterface
+func (_mock *MockMediaServiceInterface) GenerateImage(ctx context.Context, req media.GenerateImageRequest, principal kernel.Principal) (*media.Media, error) {
+	ret := _mock.Called(ctx, req, principal)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GenerateImage")
+	}
+
+	var r0 *media.Media
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, media.GenerateImageRequest, kernel.Principal) (*media.Media, error)); ok {
+		return returnFunc(ctx, req, principal)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, media.GenerateImageRequest, kernel.Principal) *media.Media); ok {
+		r0 = returnFunc(ctx, req, principal)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*media.Media)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, media.GenerateImageRequest, kernel.Principal) error); ok {
+		r1 = returnFunc(ctx, req, principal)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockMediaServiceInterface_GenerateImage_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GenerateImage'
+type MockMediaServiceInterface_GenerateImage_Call struct {
+	*mock.Call
+}
+
+// GenerateImage is a helper method to define mock.On call
+//   - ctx context.Context
+//   - req media.GenerateImageRequest
+//   - principal kernel.Principal
+func (_e *MockMediaServiceInterface_Expecter) GenerateImage(ctx any, req any, principal any) *MockMediaServiceInterface_GenerateImage_Call {
+	return &MockMediaServiceInterface_GenerateImage_Call{Call: _e.mock.On("GenerateImage", ctx, req, principal)}
+}
+
+func (_c *MockMediaServiceInterface_GenerateImage_Call) Run(run func(ctx context.Context, req media.GenerateImageRequest, principal kernel.Principal)) *MockMediaServiceInterface_GenerateImage_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 media.GenerateImageRequest
+		if args[1] != nil {
+			arg1 = args[1].(media.GenerateImageRequest)
+		}
+		var arg2 kernel.Principal
+		if args[2] != nil {
+			arg2 = args[2].(kernel.Principal)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockMediaServiceInterface_GenerateImage_Call) Return(media1 *media.Media, err error) *MockMediaServiceInterface_GenerateImage_Call {
+	_c.Call.Return(media1, err)
+	return _c
+}
+
+func (_c *MockMediaServiceInterface_GenerateImage_Call) RunAndReturn(run func(ctx context.Context, req media.GenerateImageRequest, principal kernel.Principal) (*media.Media, error)) *MockMediaServiceInterface_GenerateImage_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetByID provides a mock function for the type MockMediaServiceInterface
 func (_mock *MockMediaServiceInterface) GetByID(ctx context.Context, id int) (*media.Media, error) {
 	ret := _mock.Called(ctx, id)
@@ -407,6 +481,50 @@ func (_c *MockMediaServiceInterface_GetByID_Call) Return(media1 *media.Media, er
 }
 
 func (_c *MockMediaServiceInterface_GetByID_Call) RunAndReturn(run func(ctx context.Context, id int) (*media.Media, error)) *MockMediaServiceInterface_GetByID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// IsImageGenerationEnabled provides a mock function for the type MockMediaServiceInterface
+func (_mock *MockMediaServiceInterface) IsImageGenerationEnabled() bool {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for IsImageGenerationEnabled")
+	}
+
+	var r0 bool
+	if returnFunc, ok := ret.Get(0).(func() bool); ok {
+		r0 = returnFunc()
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	return r0
+}
+
+// MockMediaServiceInterface_IsImageGenerationEnabled_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'IsImageGenerationEnabled'
+type MockMediaServiceInterface_IsImageGenerationEnabled_Call struct {
+	*mock.Call
+}
+
+// IsImageGenerationEnabled is a helper method to define mock.On call
+func (_e *MockMediaServiceInterface_Expecter) IsImageGenerationEnabled() *MockMediaServiceInterface_IsImageGenerationEnabled_Call {
+	return &MockMediaServiceInterface_IsImageGenerationEnabled_Call{Call: _e.mock.On("IsImageGenerationEnabled")}
+}
+
+func (_c *MockMediaServiceInterface_IsImageGenerationEnabled_Call) Run(run func()) *MockMediaServiceInterface_IsImageGenerationEnabled_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockMediaServiceInterface_IsImageGenerationEnabled_Call) Return(b bool) *MockMediaServiceInterface_IsImageGenerationEnabled_Call {
+	_c.Call.Return(b)
+	return _c
+}
+
+func (_c *MockMediaServiceInterface_IsImageGenerationEnabled_Call) RunAndReturn(run func() bool) *MockMediaServiceInterface_IsImageGenerationEnabled_Call {
 	_c.Call.Return(run)
 	return _c
 }

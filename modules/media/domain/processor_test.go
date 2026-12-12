@@ -869,3 +869,209 @@ func TestProcessor_DecompressionBomb(t *testing.T) {
 		})
 	}
 }
+
+// makeTestPNGForProcessor builds solid-color PNG bytes at the given size.
+func makeTestPNGForProcessor(t *testing.T, width, height int) []byte {
+	t.Helper()
+
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
+	c := color.RGBA{30, 120, 200, 255}
+	for y := range height {
+		for x := range width {
+			img.Set(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	require.NoError(t, png.Encode(&buf, img))
+	return buf.Bytes()
+}
+
+func TestProcessor_CropToRatio(t *testing.T) {
+	processor := media.NewProcessor()
+
+	t.Run("error - non-positive ratio", func(t *testing.T) {
+		_, err := processor.CropToRatio(makeTestPNGForProcessor(t, 100, 100), 0)
+		require.Error(t, err)
+	})
+
+	t.Run("error - undecodable bytes", func(t *testing.T) {
+		_, err := processor.CropToRatio([]byte("not an image"), 16.0/9.0)
+		require.Error(t, err)
+	})
+
+	t.Run("error - truncated image body", func(t *testing.T) {
+		full := makeTestPNGForProcessor(t, 800, 800)
+		_, err := processor.CropToRatio(full[:len(full)/2], 16.0/9.0)
+		require.Error(t, err)
+	})
+
+	t.Run("matching WebP passes through untouched", func(t *testing.T) {
+		input := testWebPBytes(t, 800, 450, false)
+		out, err := processor.CropToRatio(input, 16.0/9.0)
+		require.NoError(t, err)
+		assert.Equal(t, input, out)
+	})
+
+	t.Run("matching PNG is re-encoded without cropping", func(t *testing.T) {
+		out, err := processor.CropToRatio(makeTestPNGForProcessor(t, 800, 450), 16.0/9.0)
+		require.NoError(t, err)
+		metadata, err := processor.ExtractMetadata(bytes.NewReader(out))
+		require.NoError(t, err)
+		assert.Equal(t, 800, metadata.Width)
+		assert.Equal(t, 450, metadata.Height)
+		assert.True(t, len(out) >= 12 && string(out[0:4]) == "RIFF" && string(out[8:12]) == "WEBP")
+	})
+
+	t.Run("mismatched ratio center-crops", func(t *testing.T) {
+		out, err := processor.CropToRatio(makeTestPNGForProcessor(t, 800, 800), 16.0/9.0)
+		require.NoError(t, err)
+		metadata, err := processor.ExtractMetadata(bytes.NewReader(out))
+		require.NoError(t, err)
+		assert.Equal(t, 800, metadata.Width)
+		assert.Equal(t, 450, metadata.Height)
+	})
+}
+
+func TestProcessor_CropAndResizeExactPassthrough(t *testing.T) {
+	processor := media.NewProcessor()
+	input := testWebPBytes(t, 400, 300, false)
+
+	out, err := processor.CropAndResize(input, 400, 300)
+	require.NoError(t, err)
+	assert.Equal(t, input, out, "exact-size WebP input must pass through without a resample")
+}
+
+func TestProcessor_CropToAspect(t *testing.T) {
+	tests := []struct {
+		name         string
+		width        int
+		height       int
+		targetWidth  int
+		targetHeight int
+		wantWidth    int
+		wantHeight   int
+		wantSame     bool
+		wantErr      bool
+	}{
+		{
+			name:         "matching ratio passes through untouched",
+			width:        800,
+			height:       450,
+			targetWidth:  16,
+			targetHeight: 9,
+			wantWidth:    800,
+			wantHeight:   450,
+			wantSame:     true,
+		},
+		{
+			name:         "square crops to landscape ratio",
+			width:        800,
+			height:       800,
+			targetWidth:  16,
+			targetHeight: 9,
+			wantWidth:    800,
+			wantHeight:   450,
+		},
+		{
+			name:         "landscape crops to square ratio",
+			width:        900,
+			height:       450,
+			targetWidth:  1,
+			targetHeight: 1,
+			wantWidth:    450,
+			wantHeight:   450,
+		},
+		{
+			name:         "error - invalid target",
+			width:        800,
+			height:       450,
+			targetWidth:  0,
+			targetHeight: 9,
+			wantErr:      true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			processor := media.NewProcessor()
+			input := makeTestPNGForProcessor(t, tt.width, tt.height)
+
+			out, err := processor.CropToAspect(input, tt.targetWidth, tt.targetHeight)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+
+			if tt.wantSame {
+				// PNG input is re-encoded to WebP without cropping; the
+				// dimensions must be unchanged.
+				metadata, err := processor.ExtractMetadata(bytes.NewReader(out))
+				require.NoError(t, err)
+				assert.Equal(t, tt.width, metadata.Width)
+				assert.Equal(t, tt.height, metadata.Height)
+				return
+			}
+
+			metadata, err := processor.ExtractMetadata(bytes.NewReader(out))
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantWidth, metadata.Width)
+			assert.Equal(t, tt.wantHeight, metadata.Height)
+		})
+	}
+}
+
+func TestProcessor_CropAndResize(t *testing.T) {
+	tests := []struct {
+		name       string
+		width      int
+		height     int
+		wantWidth  int
+		wantHeight int
+		wantErr    bool
+	}{
+		{
+			name:       "portrait source resizes to exact landscape",
+			width:      600,
+			height:     800,
+			wantWidth:  400,
+			wantHeight: 300,
+		},
+		{
+			name:       "already exact size keeps dimensions",
+			width:      400,
+			height:     300,
+			wantWidth:  400,
+			wantHeight: 300,
+		},
+		{
+			name:    "error - invalid size",
+			width:   800,
+			height:  450,
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			processor := media.NewProcessor()
+			input := makeTestPNGForProcessor(t, tt.width, tt.height)
+
+			targetWidth, targetHeight := tt.wantWidth, tt.wantHeight
+			if tt.wantErr {
+				targetWidth, targetHeight = 0, 300
+			}
+			out, err := processor.CropAndResize(input, targetWidth, targetHeight)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+
+			metadata, err := processor.ExtractMetadata(bytes.NewReader(out))
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantWidth, metadata.Width)
+			assert.Equal(t, tt.wantHeight, metadata.Height)
+		})
+	}
+}

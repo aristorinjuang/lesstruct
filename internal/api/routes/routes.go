@@ -135,6 +135,7 @@ type MediaAgentHandler interface {
 	Get(http.ResponseWriter, *http.Request)
 	Delete(http.ResponseWriter, *http.Request)
 	Reencode(http.ResponseWriter, *http.Request)
+	GenerateImage(http.ResponseWriter, *http.Request)
 }
 
 // CommentBrowserHandler is the browser-realm (JWT/CSRF) comment surface the
@@ -605,10 +606,12 @@ func Setup(
 	// admin (JWT/CSRF) realms at the SAME path. Chi routes by path, not auth realm, so the
 	// two realms cannot each register the path; a single registration dispatches by the
 	// presented credential (Authorization: Bearer lesstruct_… → agent; otherwise → browser).
-	// POST /api/v1/media (upload) stays Bearer-only above; browser POST /media/upload and
-	// /media/generate stay in the /api/v1 subrouter — those paths do
-	// not collide. Each branch runs its OWN auth stack (agent: per-key rate limit + API-key
-	// auth; browser: per-IP rate limit + CSRF + JWT) so both realms work end-to-end.
+	// POST /api/v1/media (upload) stays Bearer-only above; browser POST /media/upload
+	// stays in the /api/v1 subrouter — that path does not collide. Each branch runs its
+	// OWN auth stack (agent: per-key rate limit + API-key auth; browser: per-IP rate
+	// limit + CSRF + JWT) so both realms work end-to-end. POST /api/v1/media/generate
+	// (AI image generation, 32MB) joins the co-owned set: the same path serves the
+	// agent and browser handlers by credential.
 	r.Get("/api/v1/media", dispatchByAuth(
 		rateLimitMiddleware.AgentAuthFailureHandler(rateLimitMiddleware.APIKeyHandler(apiKeyAuthMiddleware.Handler(http.HandlerFunc(agentMediaHandler.List)))),
 		rateLimitMiddleware.Handler(csrfMiddleware.Handler(authMiddleware.RequireAuth(http.HandlerFunc(mediaHandler.GetMedia)))),
@@ -616,6 +619,17 @@ func Setup(
 	r.Get("/api/v1/media/{id}", dispatchByAuth(
 		rateLimitMiddleware.AgentAuthFailureHandler(rateLimitMiddleware.APIKeyHandler(apiKeyAuthMiddleware.Handler(http.HandlerFunc(agentMediaHandler.Get)))),
 		rateLimitMiddleware.Handler(csrfMiddleware.Handler(authMiddleware.RequireAuth(http.HandlerFunc(mediaHandler.GetMediaByID)))),
+	))
+	r.Post("/api/v1/media/generate", dispatchByAuth(
+		rateLimitMiddleware.AgentAuthFailureHandler(
+			rateLimitMiddleware.AgentIPHandler(
+				rateLimitMiddleware.APIKeyHandler(
+					apiKeyAuthMiddleware.Handler(
+						maxBodySizeMiddleware(32<<20)(http.HandlerFunc(agentMediaHandler.GenerateImage)))))),
+		rateLimitMiddleware.Handler(
+			csrfMiddleware.Handler(
+				authMiddleware.RequireAuth(
+					maxBodySizeMiddleware(32<<20)(http.HandlerFunc(mediaHandler.GenerateImage))))),
 	))
 
 	// Dual-realm commerce admin surface — one registration per path serves
@@ -1034,10 +1048,6 @@ func Setup(
 
 			// Media upload — 10MB (Story 2.3).
 			r.With(maxBodySizeMiddleware(10<<20)).Post("/media/upload", mediaHandler.Upload)
-
-			// AI image generation — 32MB. The JSON prompt-only form is tiny, but the
-			// multipart form may carry up to three 10MB reference images.
-			r.With(maxBodySizeMiddleware(32<<20)).Post("/media/generate", mediaHandler.GenerateImage)
 
 			// Voice dictation — 32MB. The multipart form carries up to 10MB
 			// of WAV audio plus small text fields. Dictation requires both

@@ -183,7 +183,7 @@ describe('GenerateImageModal', () => {
     await buttons[buttons.length - 1]?.trigger('click')
     await flushPromises()
 
-    expect(mockGenerateImage).toHaveBeenCalledWith('A sunset in this style', [file], { og: false })
+    expect(mockGenerateImage).toHaveBeenCalledWith('A sunset in this style', [file], {})
     expect(wrapper.emitted('generated')).toBeTruthy()
     expect(wrapper.emitted('close')).toBeTruthy()
   })
@@ -219,13 +219,14 @@ describe('GenerateImageModal', () => {
     expect(wrapper.find('.generate-modal__count').text()).toBe('1/3')
   })
 
-  it('generates an Open Graph image when the checkbox is checked', async () => {
+  it('generates an Open Graph image when the OG preset is selected', async () => {
     const wrapper = mountModal({ isOpen: true, supportsReferences: true })
 
-    const checkbox = wrapper.find('.generate-modal__check input')
-    expect((checkbox.element as HTMLInputElement).checked).toBe(false)
-
-    await checkbox.setValue(true)
+    const ogButton = wrapper
+      .findAll('.generate-modal__size-option')
+      .find((button) => button.text().includes('OG 1200×630'))
+    expect(ogButton).toBeTruthy()
+    await ogButton?.trigger('click')
     await wrapper.find('#ai-prompt').setValue('A sunset over the ocean')
 
     const buttons = wrapper.findAll('.generate-modal__footer button')
@@ -237,7 +238,7 @@ describe('GenerateImageModal', () => {
     expect(wrapper.emitted('generated')?.[0]).toEqual([generatedMedia, { og: true }])
   })
 
-  it('emits og false when the checkbox is unchecked', async () => {
+  it('emits og false when the default preset is selected', async () => {
     const wrapper = mountModal({ isOpen: true, supportsReferences: false })
 
     await wrapper.find('#ai-prompt').setValue('A sunset over the ocean')
@@ -246,8 +247,78 @@ describe('GenerateImageModal', () => {
     await buttons[buttons.length - 1]?.trigger('click')
     await flushPromises()
 
-    expect(mockGenerateImage).toHaveBeenCalledWith('A sunset over the ocean', [], { og: false })
+    expect(mockGenerateImage).toHaveBeenCalledWith('A sunset over the ocean', [], {})
     expect(wrapper.emitted('generated')?.[0]).toEqual([generatedMedia, { og: false }])
+  })
+
+  it('forwards the aspect ratio of a selected preset', async () => {
+    const wrapper = mountModal({ isOpen: true, supportsReferences: false })
+
+    const landscape = wrapper
+      .findAll('.generate-modal__size-option')
+      .find((button) => button.text().includes('16:9'))
+    await landscape?.trigger('click')
+    await wrapper.find('#ai-prompt').setValue('A wide banner')
+
+    const buttons = wrapper.findAll('.generate-modal__footer button')
+    await buttons[buttons.length - 1]?.trigger('click')
+    await flushPromises()
+
+    expect(mockGenerateImage).toHaveBeenCalledWith('A wide banner', [], { aspectRatio: '16:9' })
+    expect(wrapper.emitted('generated')?.[0]).toEqual([generatedMedia, { og: false }])
+  })
+
+  it('forwards custom width and height', async () => {
+    const wrapper = mountModal({ isOpen: true, supportsReferences: false })
+
+    const custom = wrapper
+      .findAll('.generate-modal__size-option')
+      .find((button) => button.text().includes('Custom'))
+    await custom?.trigger('click')
+
+    const inputs = wrapper.findAll('.generate-modal__custom-field input')
+    await inputs[0]?.setValue('1024')
+    await inputs[1]?.setValue('512')
+    await wrapper.find('#ai-prompt').setValue('A wide banner')
+
+    const buttons = wrapper.findAll('.generate-modal__footer button')
+    await buttons[buttons.length - 1]?.trigger('click')
+    await flushPromises()
+
+    expect(mockGenerateImage).toHaveBeenCalledWith('A wide banner', [], { width: 1024, height: 512 })
+  })
+
+  it('shows a validation error for out-of-range custom sizes', async () => {
+    const wrapper = mountModal({ isOpen: true, supportsReferences: false })
+
+    const custom = wrapper
+      .findAll('.generate-modal__size-option')
+      .find((button) => button.text().includes('Custom'))
+    await custom?.trigger('click')
+
+    const inputs = wrapper.findAll('.generate-modal__custom-field input')
+    await inputs[0]?.setValue('4096')
+
+    expect(wrapper.find('.generate-modal__sizes .generate-modal__error').text()).toContain(
+      'between 256 and 2048',
+    )
+    const buttons = wrapper.findAll('.generate-modal__footer button')
+    expect(
+      (buttons[buttons.length - 1]?.element as HTMLButtonElement).disabled,
+    ).toBe(true)
+
+    // Cmd+Enter must surface the size error without latching the loading
+    // state (which would freeze every control in the modal).
+    await wrapper.find('#ai-prompt').setValue('A sunset')
+    await wrapper.find('#ai-prompt').trigger('keydown.enter.meta.exact')
+    expect(wrapper.find('.generate-modal__body > .generate-modal__error').text()).toContain(
+      'between 256 and 2048',
+    )
+    const sizeOption = wrapper
+      .findAll('.generate-modal__size-option')
+      .find((button) => button.text().includes('1:1'))
+    expect((sizeOption?.element as HTMLButtonElement).disabled).toBe(false)
+    expect(mockGenerateImage).not.toHaveBeenCalled()
   })
 
   it('opens the library picker in a fullscreen modal', async () => {

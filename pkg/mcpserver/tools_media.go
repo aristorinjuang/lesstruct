@@ -30,6 +30,25 @@ type mediaUploadArgs struct {
 	AltText       string `json:"altText,omitempty" jsonschema:"alt text for the image"`
 }
 
+// mediaReferenceArgs is one freshly uploaded reference image for
+// `media_generate`. Binary content rides as base64 like `media_upload`.
+type mediaReferenceArgs struct {
+	Filename      string `json:"filename" jsonschema:"file name with extension (e.g. style.png)"`
+	ContentBase64 string `json:"contentBase64" jsonschema:"reference image bytes as base64"`
+}
+
+// mediaGenerateArgs carries the `media_generate` payload. At most one sizing
+// mode applies: og (exact 1200x630), aspectRatio, or width+height.
+type mediaGenerateArgs struct {
+	Prompt            string               `json:"prompt" jsonschema:"image description prompt (required, max 1000 chars)"`
+	AspectRatio       string               `json:"aspectRatio,omitempty" jsonschema:"aspect ratio preset: 1:1, 16:9, 4:3, 3:2, 3:4, 4:5, or 9:16 (mutually exclusive with og and width/height)"`
+	Width             int                  `json:"width,omitempty" jsonschema:"exact pixel width 256-2048 (with height; mutually exclusive with og and aspectRatio)"`
+	Height            int                  `json:"height,omitempty" jsonschema:"exact pixel height 256-2048 (with width; mutually exclusive with og and aspectRatio)"`
+	OG                bool                 `json:"og,omitempty" jsonschema:"generate an exact 1200x630 Open Graph image (mutually exclusive with aspectRatio and width/height)"`
+	References        []mediaReferenceArgs `json:"references,omitempty" jsonschema:"new reference uploads, base64 (up to 3 total references with referenceMediaIds)"`
+	ReferenceMediaIDs []int                `json:"referenceMediaIds,omitempty" jsonschema:"existing media ids reused as references (up to 3 total references with references)"`
+}
+
 // registerMediaTools adds the media library tools to ms. All handlers close
 // over the shared /api/v1 client.
 func registerMediaTools(ms *mcp.Server, c *client.Client) {
@@ -53,6 +72,10 @@ func registerMediaTools(ms *mcp.Server, c *client.Client) {
 		Name:        "media_reencode",
 		Description: "Re-encode the whole media library to WebP (admin only). Takes minutes server-side; prefer it during quiet hours.",
 	}, makeMediaReencodeHandler(c))
+	mcp.AddTool(ms, &mcp.Tool{
+		Name:        "media_generate",
+		Description: "Generate an image with AI from a prompt and store it in the media library (can take up to two minutes). Optional size: aspectRatio preset, exact width+height, or og for a 1200x630 Open Graph image. Optional references: new base64 uploads and/or existing media ids (3 total max).",
+	}, makeMediaGenerateHandler(c))
 }
 
 // makeMediaListHandler returns the `media_list` handler.
@@ -146,6 +169,59 @@ func makeMediaDeleteHandler(
 			return toolError(err), nil, nil
 		}
 		return toolJSON(map[string]any{"deleted": true, "id": args.ID}), nil, nil
+	}
+}
+
+// makeMediaGenerateHandler returns the `media_generate` handler.
+func makeMediaGenerateHandler(
+	c *client.Client,
+) func(context.Context, *mcp.CallToolRequest, mediaGenerateArgs) (*mcp.CallToolResult, any, error) {
+	return func(
+		ctx context.Context,
+		_ *mcp.CallToolRequest,
+		args mediaGenerateArgs,
+	) (*mcp.CallToolResult, any, error) {
+		if strings.TrimSpace(args.Prompt) == "" {
+			return toolError(fmt.Errorf("VALIDATION_ERROR: prompt is required")), nil, nil
+		}
+		if len(args.References)+len(args.ReferenceMediaIDs) > 3 {
+			return toolError(fmt.Errorf("VALIDATION_ERROR: at most 3 reference images are allowed")), nil, nil
+		}
+
+		references := make([]client.GenerateMediaReference, 0, len(args.References))
+		for _, reference := range args.References {
+			if strings.TrimSpace(reference.Filename) == "" {
+				return toolError(fmt.Errorf("VALIDATION_ERROR: reference filename is required")), nil, nil
+			}
+			raw, err := base64.StdEncoding.DecodeString(reference.ContentBase64)
+			if err != nil {
+				return toolError(fmt.Errorf("VALIDATION_ERROR: reference contentBase64 is not valid base64: %w", err)), nil, nil
+			}
+			if len(raw) > 10<<20 {
+				return toolError(fmt.Errorf("VALIDATION_ERROR: reference image exceeds the 10MB limit")), nil, nil
+			}
+			references = append(references, client.GenerateMediaReference{
+				Filename: reference.Filename,
+				Data:     raw,
+			})
+		}
+
+		data, meta, err := c.GenerateMedia(ctx, client.GenerateMediaRequest{
+			Prompt:            args.Prompt,
+			OG:                args.OG,
+			AspectRatio:       args.AspectRatio,
+			Width:             args.Width,
+			Height:            args.Height,
+			ReferenceMediaIDs: args.ReferenceMediaIDs,
+			References:        references,
+		})
+		if err != nil {
+			return toolError(err), nil, nil
+		}
+		if len(data) == 0 {
+			return toolError(fmt.Errorf("INTERNAL_ERROR: server returned no media")), nil, nil
+		}
+		return toolResult(data, meta), nil, nil
 	}
 }
 

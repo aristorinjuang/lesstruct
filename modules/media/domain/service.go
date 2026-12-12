@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/aristorinjuang/lesstruct/kernel"
 	kernelstorage "github.com/aristorinjuang/lesstruct/kernel/storage"
@@ -150,6 +151,18 @@ type UploadRequest struct {
 	AltText    string
 }
 
+// GenerateImageRequest represents a request to generate an image with AI.
+// References carries freshly uploaded reference bytes; ReferenceMediaIDs
+// names existing library media to reuse as references (loaded through
+// storage, ownership-checked against the caller). Size is the
+// model-agnostic output size; the zero value uses the provider default.
+type GenerateImageRequest struct {
+	Prompt            string
+	References        []ImageReference
+	ReferenceMediaIDs []int
+	Size              GenerationSize
+}
+
 // ReencodeSummary reports a one-time library re-encode run: how many media
 // records were rewritten in place (Processed) versus skipped after a
 // per-file failure (Skipped), plus the total stored bytes before and after
@@ -183,6 +196,17 @@ func WithRedactor(redactor Redactor) ServiceOption {
 	}
 }
 
+// WithImageGeneration adopts the AI image provider (composition root, nil
+// when AI_IMAGE_GENERATION_API_KEY is unset). Without one GenerateImage
+// fails closed with ErrImageGenerationNotConfigured.
+func WithImageGeneration(service ImageGenerationService) ServiceOption {
+	return func(s *Service) {
+		if service != nil {
+			s.imageGen = service
+		}
+	}
+}
+
 // Service handles media business logic
 type Service struct {
 	repo             Repository
@@ -190,6 +214,7 @@ type Service struct {
 	processor        *Processor
 	thumbnailService *thumbnail.Service
 	redactor         Redactor
+	imageGen         ImageGenerationService
 }
 
 // validateFile validates the uploaded file
@@ -245,6 +270,58 @@ func (s *Service) generateUniqueHash(ctx context.Context, hash string) (string, 
 		}
 		uniqueHash = fmt.Sprintf("%s_%d", hash, i)
 	}
+}
+
+// loadReferenceMedia resolves library media IDs into generation references:
+// each item must exist, belong to the caller (admins may use any item), and
+// its stored bytes must validate as a JPEG/PNG/WebP reference.
+func (s *Service) loadReferenceMedia(
+	ctx context.Context,
+	principal kernel.Principal,
+	ids []int,
+) ([]ImageReference, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	userID, err := principalUserID(principal)
+	if err != nil {
+		return nil, err
+	}
+	isAdmin := principal.HasRole(adminRoleName)
+
+	references := make([]ImageReference, 0, len(ids))
+	for _, id := range ids {
+		if id <= 0 {
+			return nil, fmt.Errorf("%w: %d", ErrMediaNotFound, id)
+		}
+		item, err := s.repo.FindByID(ctx, id)
+		if err != nil {
+			if errors.Is(err, ErrMediaNotFound) {
+				return nil, err
+			}
+			return nil, fmt.Errorf("failed to load reference media: %w", errors.Join(ErrDatabaseFailed, err))
+		}
+		if !isAdmin && item.UserID != userID {
+			// Non-disclosure: a foreign item answers exactly like a missing
+			// one, so reference IDs cannot enumerate other users' media.
+			return nil, ErrMediaNotFound
+		}
+		rc, err := s.storage.Open(item.FilePath)
+		if err != nil {
+			return nil, fmt.Errorf("failed to open reference media: %w", errors.Join(ErrStorageFailed, err))
+		}
+		data, readErr := io.ReadAll(io.LimitReader(rc, MaxFileSize+1))
+		_ = rc.Close()
+		if readErr != nil {
+			return nil, fmt.Errorf("failed to read reference media: %w", errors.Join(ErrStorageFailed, readErr))
+		}
+		reference, err := NewImageReference(data)
+		if err != nil {
+			return nil, fmt.Errorf("stored media %d is not a usable reference: %w", id, err)
+		}
+		references = append(references, reference)
+	}
+	return references, nil
 }
 
 // Upload handles the complete media upload flow
@@ -601,6 +678,101 @@ func (s *Service) GenerateFromBytes(
 	}
 
 	return media, nil
+}
+
+// IsImageGenerationEnabled reports whether an AI image provider is wired in.
+func (s *Service) IsImageGenerationEnabled() bool {
+	return s.imageGen != nil
+}
+
+// SupportsImageReferences reports whether the configured AI model accepts
+// reference images.
+func (s *Service) SupportsImageReferences() bool {
+	return s.imageGen != nil && s.imageGen.SupportsImageReferences()
+}
+
+// GenerateImage generates one image with the configured AI provider, applies
+// the requested size (exact sizes are center-cropped/resized server-side;
+// aspect-ratio presets are cropped only when the provider output misses the
+// ratio), and persists the result as a media record owned by the caller.
+func (s *Service) GenerateImage(
+	ctx context.Context,
+	req GenerateImageRequest,
+	principal kernel.Principal,
+) (*Media, error) {
+	if s.imageGen == nil {
+		return nil, ErrImageGenerationNotConfigured
+	}
+
+	prompt := strings.TrimSpace(req.Prompt)
+	if prompt == "" {
+		return nil, fmt.Errorf("%w: prompt is required", ErrInvalidPrompt)
+	}
+	if utf8.RuneCountInString(prompt) > maxGenerationPromptLength {
+		return nil, fmt.Errorf("%w: prompt must be at most %d characters", ErrInvalidPrompt, maxGenerationPromptLength)
+	}
+
+	size, err := NewGenerationSize(req.Size.AspectRatio, req.Size.Width, req.Size.Height, req.Size.OG)
+	if err != nil {
+		return nil, err
+	}
+
+	totalReferences := len(req.References) + len(req.ReferenceMediaIDs)
+	if totalReferences > MaxImageReferences {
+		return nil, fmt.Errorf("%w: at most %d reference images are allowed", ErrTooManyImageReferences, MaxImageReferences)
+	}
+	if totalReferences > 0 && !s.imageGen.SupportsImageReferences() {
+		return nil, ErrImageReferencesNotSupported
+	}
+
+	references := req.References
+	if len(req.ReferenceMediaIDs) > 0 {
+		loaded, err := s.loadReferenceMedia(ctx, principal, req.ReferenceMediaIDs)
+		if err != nil {
+			return nil, err
+		}
+		references = slices.Concat(req.References, loaded)
+	}
+
+	imageBytes, err := s.imageGen.GenerateImage(
+		ctx,
+		BuildGenerationPromptForSize(prompt, size),
+		references,
+		size,
+	)
+	if err != nil {
+		if errors.Is(err, ErrImageReferencesNotSupported) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("failed to generate image: %w", errors.Join(ErrImageGenerationFailed, err))
+	}
+
+	processor := NewProcessor()
+	switch {
+	case size.OG:
+		imageBytes, err = processor.CropAndResize(imageBytes, OGImageWidth, OGImageHeight)
+	case size.IsExact():
+		imageBytes, err = processor.CropAndResize(imageBytes, size.Width, size.Height)
+	case size.Ratio() > 0:
+		imageBytes, err = processor.CropToRatio(imageBytes, size.Ratio())
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to size generated image: %w", errors.Join(ErrImageGenerationFailed, ErrProcessingFailed, err))
+	}
+
+	stamp := now().Format("20060102-150405")
+	originalFilename := fmt.Sprintf("ai-generated-%s.webp", stamp)
+	if size.OG {
+		originalFilename = fmt.Sprintf("ai-generated-og-%s.webp", stamp)
+	}
+
+	return s.GenerateFromBytes(
+		ctx,
+		imageBytes,
+		principal,
+		AltTextFromPrompt(prompt),
+		originalFilename,
+	)
 }
 
 // Delete deletes media by ID. Admin users can delete any media; others can only delete their own.

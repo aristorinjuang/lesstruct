@@ -183,7 +183,7 @@ export const useMediaStore = defineStore('media', () => {
   async function generateImage(
     prompt: string,
     references?: File[],
-    options?: { og?: boolean },
+    options?: { og?: boolean; aspectRatio?: string; width?: number; height?: number },
   ): Promise<Media> {
     isLoading.value = true
     error.value = null
@@ -194,6 +194,10 @@ export const useMediaStore = defineStore('media', () => {
       let payload: Record<string, unknown> | FormData = { prompt }
       if (options?.og) {
         payload = { prompt, og: true }
+      } else if (options?.aspectRatio) {
+        payload = { prompt, aspectRatio: options.aspectRatio }
+      } else if (options?.width && options?.height) {
+        payload = { prompt, width: options.width, height: options.height }
       }
       if (references && references.length > 0) {
         const formData = new FormData()
@@ -203,6 +207,11 @@ export const useMediaStore = defineStore('media', () => {
         }
         if (options?.og) {
           formData.append('og', 'true')
+        } else if (options?.aspectRatio) {
+          formData.append('aspectRatio', options.aspectRatio)
+        } else if (options?.width && options?.height) {
+          formData.append('width', String(options.width))
+          formData.append('height', String(options.height))
         }
         payload = formData
       }

@@ -209,6 +209,17 @@ func sanitizeWebP(data []byte) ([]byte, error) {
 	return out, nil
 }
 
+// aspectWithinTolerance reports whether two width/height ratios match
+// within 2% — close enough that a center-crop would trim almost nothing,
+// so the original bytes pass through untouched.
+func aspectWithinTolerance(actual, target float64) bool {
+	diff := actual - target
+	if diff < 0 {
+		diff = -diff
+	}
+	return diff/target <= 0.02
+}
+
 // cropToAspect center-crops img to the given width/height ratio.
 func cropToAspect(img image.Image, ratio float64) image.Image {
 	bounds := img.Bounds()
@@ -393,28 +404,105 @@ func (p *Processor) Resize(reader io.Reader, maxWidth int) ([]byte, *ImageMetada
 	return buf.Bytes(), metadata, nil
 }
 
-// CropToOpenGraph center-crops image data to the Open Graph aspect ratio and
-// resizes it to exactly OGImageWidth x OGImageHeight, returning WebP bytes.
-func (p *Processor) CropToOpenGraph(data []byte) ([]byte, error) {
-	img, err := decodeImage(bytes.NewReader(data))
-	if err != nil {
-		return nil, fmt.Errorf("failed to decode image for Open Graph crop: %w", err)
+// CropToAspect center-crops image data to the target width/height ratio
+// without resizing, returning WebP bytes. When the image already matches
+// the ratio within tolerance and is already WebP, the input bytes are
+// returned unchanged — no resample, no quality loss; other formats are
+// re-encoded to WebP without cropping.
+func (p *Processor) CropToAspect(data []byte, targetWidth, targetHeight int) ([]byte, error) {
+	if targetWidth <= 0 || targetHeight <= 0 {
+		return nil, fmt.Errorf("invalid target aspect ratio %dx%d", targetWidth, targetHeight)
+	}
+	return p.CropToRatio(data, float64(targetWidth)/float64(targetHeight))
+}
+
+// CropToRatio center-crops image data to a width/height ratio without
+// resizing, returning WebP bytes. When the image already matches the ratio
+// within tolerance and is already WebP, the input bytes are returned
+// unchanged.
+func (p *Processor) CropToRatio(data []byte, ratio float64) ([]byte, error) {
+	if ratio <= 0 {
+		return nil, fmt.Errorf("invalid target ratio %v", ratio)
 	}
 
-	cropped := cropToAspect(img, float64(OGImageWidth)/float64(OGImageHeight))
+	config, err := decodeImageConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read image dimensions for crop: %w", err)
+	}
+	withinTolerance := config.Width > 0 && config.Height > 0 &&
+		aspectWithinTolerance(float64(config.Width)/float64(config.Height), ratio)
+	if withinTolerance && isWebP(data) {
+		return data, nil
+	}
 
-	dst := image.NewRGBA(image.Rect(0, 0, OGImageWidth, OGImageHeight))
-	draw.BiLinear.Scale(dst, dst.Bounds(), cropped, cropped.Bounds(), draw.Over, nil)
+	img, err := decodeImage(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode image for ratio crop: %w", err)
+	}
+
+	cropped := img
+	if !withinTolerance {
+		cropped = cropToAspect(img, ratio)
+	}
 
 	var buf bytes.Buffer
-	if err := webp.Encode(&buf, dst, &webp.EncoderOptions{
+	if err := webp.Encode(&buf, cropped, &webp.EncoderOptions{
 		Quality: 80,
 		Method:  4,
 	}); err != nil {
-		return nil, fmt.Errorf("failed to encode Open Graph WebP: %w", err)
+		return nil, fmt.Errorf("failed to encode cropped WebP: %w", err)
 	}
 
 	return buf.Bytes(), nil
+}
+
+// CropAndResize center-crops image data to the width/height ratio and
+// resizes it to exactly width x height, returning WebP bytes. When the
+// image already has exactly those pixels and is already WebP, the input
+// bytes are returned unchanged — no resample, no quality loss; other
+// formats are re-encoded to WebP without resizing.
+func (p *Processor) CropAndResize(data []byte, width, height int) ([]byte, error) {
+	if width <= 0 || height <= 0 {
+		return nil, fmt.Errorf("invalid target size %dx%d", width, height)
+	}
+
+	config, err := decodeImageConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("failed to read image dimensions for resize: %w", err)
+	}
+	exact := config.Width == width && config.Height == height
+	if exact && isWebP(data) {
+		return data, nil
+	}
+
+	img, err := decodeImage(bytes.NewReader(data))
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode image for crop and resize: %w", err)
+	}
+
+	out := img
+	if !exact {
+		cropped := cropToAspect(img, float64(width)/float64(height))
+		dst := image.NewRGBA(image.Rect(0, 0, width, height))
+		draw.CatmullRom.Scale(dst, dst.Bounds(), cropped, cropped.Bounds(), draw.Over, nil)
+		out = dst
+	}
+
+	var buf bytes.Buffer
+	if err := webp.Encode(&buf, out, &webp.EncoderOptions{
+		Quality: 80,
+		Method:  4,
+	}); err != nil {
+		return nil, fmt.Errorf("failed to encode resized WebP: %w", err)
+	}
+
+	return buf.Bytes(), nil
+}
+
+// CropToOpenGraph center-crops image data to the Open Graph aspect ratio and
+// resizes it to exactly OGImageWidth x OGImageHeight, returning WebP bytes.
+func (p *Processor) CropToOpenGraph(data []byte) ([]byte, error) {
+	return p.CropAndResize(data, OGImageWidth, OGImageHeight)
 }
 
 // NewProcessor creates a new image processor

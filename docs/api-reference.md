@@ -464,6 +464,38 @@ curl -H "Authorization: Bearer lesstruct_a1b2c3d4e5f6_<secret>" \
 
 > **Privacy blurring.** When `AI_SAM_API_KEY` is set, the stored bytes are the blurred image: faces, plates, and nudity are blurred before hashing, so duplicates dedup on the blurred hash and variants inherit blurred pixels. Profile pictures keep faces visible. Imports and AI-generated images are not scanned in v1.
 
+### Generate media (AI image)
+
+```http
+POST /api/v1/media/generate
+Content-Type: application/json          # or multipart/form-data with references
+```
+
+Generates one image with the server's configured AI model (`AI_IMAGE_GENERATION_*`),
+stores it in the caller's library, and returns the new media item. Generation can
+take up to two minutes. The path is dual-realm: an API-key Bearer runs the agent
+handler (`200` with `{"data":{"media":{…}}}`), anything else the browser admin
+handler (`201` with the raw media object). Both realms accept the same body:
+
+| Field | Type | Notes |
+|---|---|---|
+| `prompt` | string (required) | Image description, max 1000 characters. |
+| `aspectRatio` | string | Ratio preset, e.g. `1:1`, `16:9`, `4:3`, `3:2`, `3:4`, `4:5`, `9:16` (any `W:H` within `1:3`–`3:1` is accepted). Maps to the model's closest native ratio; output is center-cropped only if the provider output misses the ratio. |
+| `width` / `height` | int | Exact custom pixels, each `256`–`2048`, ratio within `1:3`–`3:1`. Generated at the closest native ratio, then center-cropped/resized to the exact size. |
+| `og` | bool | Exact `1200×630` Open Graph preview. Mutually exclusive with `aspectRatio` and `width`/`height`. |
+| `referenceMediaIds` | int[] | Existing library media reused as references (ownership-checked; admins may use any). Max 3 references total across ids and uploads. |
+| `references` | file[] (multipart only) | New reference uploads (JPG/PNG/WebP, 10 MB each). |
+
+Omitting every sizing field uses the server's configured default size. Errors:
+`400 VALIDATION_ERROR` (agent) / `400 invalid_prompt|invalid_image_size|invalid_references|references_not_supported` (browser) for bad input, `503 NOT_CONFIGURED` / `503 not_configured` when AI image generation is not configured, `500 GENERATION_FAILED` / `500 generation_failed` when the provider fails.
+
+```bash
+curl -H "Authorization: Bearer lesstruct_a1b2c3d4e5f6_<secret>" \
+  -H "Content-Type: application/json" \
+  -d '{"prompt":"A sunset over the ocean","aspectRatio":"16:9"}' \
+  "https://your-lesstruct.example/api/v1/media/generate"
+```
+
 ### Get media
 
 ```http
@@ -494,7 +526,7 @@ GET /api/v1/media?limit=50&cursor=<cursor>
 
 Returns the caller's own media, newest-first, using [cursor pagination](#pagination). Same envelope as the [content list](#list-content): a bare `data` array plus `meta.pagination`.
 
-> **Shared path note.** `GET /api/v1/media`, `GET /api/v1/media/{id}`, and `DELETE /api/v1/media/{id}` are shared with the browser admin panel; the server dispatches to the agent handler when the request presents a `lesstruct_`-prefixed Bearer token, and to the browser handler otherwise. For agent clients this is transparent — always send the Bearer key. `POST /api/v1/media` (upload) is agent/Bearer-only. The browser admin handler speaks the **same contract**: `limit` (default `50`, clamped to `100`) plus `cursor`, returning the same bare-array list with `meta.pagination` — the admin media library pages through it with infinite scroll.
+> **Shared path note.** `GET /api/v1/media`, `GET /api/v1/media/{id}`, `DELETE /api/v1/media/{id}`, and `POST /api/v1/media/generate` are shared with the browser admin panel; the server dispatches to the agent handler when the request presents a `lesstruct_`-prefixed Bearer token, and to the browser handler otherwise. For agent clients this is transparent — always send the Bearer key. `POST /api/v1/media` (upload) is agent/Bearer-only. The browser admin handler speaks the **same contract**: `limit` (default `50`, clamped to `100`) plus `cursor`, returning the same bare-array list with `meta.pagination` — the admin media library pages through it with infinite scroll.
 
 ### Re-encode media library (one-time)
 

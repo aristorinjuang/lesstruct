@@ -297,7 +297,7 @@ func (c *Config) ImportMaxSize() int64 {
 	return int64(c.ImportMaxSizeMB) << 20
 }
 
-// IsImageGenerationEnabled returns true if the Google Imagen API key is configured
+// IsImageGenerationEnabled returns true if the AI image generation API key is configured
 func (c *Config) IsImageGenerationEnabled() bool {
 	return c.AIImageGenerationAPIKey != ""
 }
@@ -524,7 +524,7 @@ func Load() (*Config, error) {
 
 		AIImageGenerationAPIKey:      getEnv("AI_IMAGE_GENERATION_API_KEY", ""),
 		AIImageGenerationBaseURL:     getEnv("AI_IMAGE_GENERATION_BASE_URL", ""),
-		AIImageGenerationModel:       getEnv("AI_IMAGE_GENERATION_MODEL", "imagen-4.0-fast-"),
+		AIImageGenerationModel:       getEnv("AI_IMAGE_GENERATION_MODEL", "gemini-3.1-flash-lite-image"),
 		AIImageGenerationSize:        getEnv("AI_IMAGE_GENERATION_SIZE", ""),
 		AIImageGenerationAspectRatio: getEnv("AI_IMAGE_GENERATION_ASPECT_RATIO", ""),
 

@@ -37,10 +37,45 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<Emits>()
 
+type SizePresetId =
+  | 'default'
+  | 'square'
+  | 'landscape'
+  | 'standard'
+  | 'photo'
+  | 'portrait'
+  | 'social'
+  | 'story'
+  | 'og'
+  | 'custom'
+
+interface SizePreset {
+  id: SizePresetId
+  label: string
+  ratio?: string
+  frameWidth: number
+  frameHeight: number
+}
+
+const SIZE_PRESETS: SizePreset[] = [
+  { id: 'default', label: 'Default', frameWidth: 22, frameHeight: 16 },
+  { id: 'square', label: '1:1', ratio: '1:1', frameWidth: 16, frameHeight: 16 },
+  { id: 'landscape', label: '16:9', ratio: '16:9', frameWidth: 24, frameHeight: 14 },
+  { id: 'standard', label: '4:3', ratio: '4:3', frameWidth: 21, frameHeight: 16 },
+  { id: 'photo', label: '3:2', ratio: '3:2', frameWidth: 22, frameHeight: 15 },
+  { id: 'portrait', label: '3:4', ratio: '3:4', frameWidth: 14, frameHeight: 19 },
+  { id: 'social', label: '4:5', ratio: '4:5', frameWidth: 15, frameHeight: 19 },
+  { id: 'story', label: '9:16', ratio: '9:16', frameWidth: 11, frameHeight: 20 },
+  { id: 'og', label: 'OG 1200×630', frameWidth: 24, frameHeight: 13 },
+  { id: 'custom', label: 'Custom', frameWidth: 18, frameHeight: 18 },
+]
+
 const prompt = ref('')
 const isLoading = ref(false)
 const errorMessage = ref('')
-const isOG = ref(false)
+const selectedSize = ref<SizePresetId>('default')
+const customWidth = ref('800')
+const customHeight = ref('600')
 const references = ref<ReferenceItem[]>([])
 const referenceError = ref('')
 const isDragOver = ref(false)
@@ -57,6 +92,33 @@ let nextReferenceKey = 0
 const remainingSlots = computed(() => MAX_REFERENCES - references.value.length)
 const pickerMedia = computed<Media[]>(() => pickerStore.value?.media ?? [])
 
+const sizeError = computed(() => {
+  if (selectedSize.value !== 'custom') {
+    return ''
+  }
+  const width = Number(customWidth.value)
+  const height = Number(customHeight.value)
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
+    return 'Enter whole-number width and height.'
+  }
+  if (width < 256 || width > 2048 || height < 256 || height > 2048) {
+    return 'Width and height must be between 256 and 2048 pixels.'
+  }
+  const ratio = width / height
+  if (ratio < 1 / 3 || ratio > 3) {
+    return 'Custom size is outside the supported 1:3 to 3:1 range.'
+  }
+  return ''
+})
+
+const isOGSelected = computed(() => selectedSize.value === 'og')
+
+function swapCustomSize() {
+  const width = customWidth.value
+  customWidth.value = customHeight.value
+  customHeight.value = width
+}
+
 watch(
   () => props.isOpen,
   (newVal) => {
@@ -64,7 +126,9 @@ watch(
       prompt.value = ''
       errorMessage.value = ''
       isLoading.value = false
-      isOG.value = false
+      selectedSize.value = 'default'
+      customWidth.value = '800'
+      customHeight.value = '600'
       clearReferences()
       closeLibraryPicker()
     }
@@ -224,18 +288,33 @@ async function handleGenerate() {
     return
   }
 
+  if (sizeError.value) {
+    errorMessage.value = sizeError.value
+    return
+  }
+
   isLoading.value = true
   errorMessage.value = ''
 
   try {
     const { useMediaStore } = await import('@/stores/domain/media')
     const mediaStore = useMediaStore()
+    const preset = SIZE_PRESETS.find((item) => item.id === selectedSize.value)
+    const options: { og?: boolean; aspectRatio?: string; width?: number; height?: number } = {}
+    if (selectedSize.value === 'og') {
+      options.og = true
+    } else if (selectedSize.value === 'custom') {
+      options.width = Number(customWidth.value)
+      options.height = Number(customHeight.value)
+    } else if (preset?.ratio) {
+      options.aspectRatio = preset.ratio
+    }
     const media = await mediaStore.generateImage(
       trimmed,
       references.value.map((reference) => reference.file),
-      { og: isOG.value },
+      options,
     )
-    emit('generated', media, { og: isOG.value })
+    emit('generated', media, { og: isOGSelected.value })
     emit('close')
   } catch (err: unknown) {
     const error = err as {
@@ -386,13 +465,75 @@ function handleCancel() {
         />
       </div>
 
-      <label class="generate-modal__check">
-        <input v-model="isOG" type="checkbox" :disabled="isLoading" />
-        <span>
-          Open Graph image (1200 × 630)
-          <span class="generate-modal__optional">— cropped for social previews</span>
-        </span>
-      </label>
+      <div class="generate-modal__sizes">
+        <div class="generate-modal__refs-header">
+          <span class="generate-modal__label">
+            Size <span class="generate-modal__optional">· aspect ratio</span>
+          </span>
+        </div>
+        <div class="generate-modal__size-grid" role="radiogroup" aria-label="Image size">
+          <button
+            v-for="preset in SIZE_PRESETS"
+            :key="preset.id"
+            type="button"
+            class="generate-modal__size-option"
+            :class="{ 'generate-modal__size-option--selected': selectedSize === preset.id }"
+            :disabled="isLoading"
+            :aria-checked="selectedSize === preset.id"
+            role="radio"
+            @click="selectedSize = preset.id"
+          >
+            <span
+              class="generate-modal__size-frame"
+              :style="{ width: `${preset.frameWidth}px`, height: `${preset.frameHeight}px` }"
+              aria-hidden="true"
+            />
+            <span>{{ preset.label }}</span>
+          </button>
+        </div>
+        <div v-if="selectedSize === 'custom'" class="generate-modal__custom-size">
+          <label class="generate-modal__custom-field">
+            <span>Width</span>
+            <input
+              v-model="customWidth"
+              type="number"
+              min="256"
+              max="2048"
+              step="1"
+              :disabled="isLoading"
+            />
+          </label>
+          <button
+            type="button"
+            class="generate-modal__custom-swap"
+            :disabled="isLoading"
+            aria-label="Swap width and height"
+            title="Swap width and height"
+            @click="swapCustomSize"
+          >
+            ⇄
+          </button>
+          <label class="generate-modal__custom-field">
+            <span>Height</span>
+            <input
+              v-model="customHeight"
+              type="number"
+              min="256"
+              max="2048"
+              step="1"
+              :disabled="isLoading"
+            />
+          </label>
+          <span class="generate-modal__custom-unit">px</span>
+        </div>
+        <p v-if="selectedSize === 'og'" class="generate-modal__hint">
+          Exact 1200 × 630, cropped for social previews.
+        </p>
+        <p v-else-if="selectedSize === 'custom'" class="generate-modal__hint">
+          Generated at the closest model ratio, then center-cropped and resized to this exact size.
+        </p>
+        <p v-if="sizeError" class="generate-modal__error">{{ sizeError }}</p>
+      </div>
 
       <div v-if="errorMessage" class="generate-modal__error">
         {{ errorMessage }}
@@ -432,7 +573,7 @@ function handleCancel() {
             type="button"
             variant="primary"
             :is-loading="isLoading"
-            :disabled="isLoading || !prompt.trim()"
+            :disabled="isLoading || !prompt.trim() || !!sizeError"
             @click="handleGenerate"
           >
             Generate
@@ -635,19 +776,113 @@ function handleCancel() {
   display: none;
 }
 
-.generate-modal__check {
+.generate-modal__sizes {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
   gap: 0.5rem;
-  font-size: 0.875rem;
-  font-weight: 500;
+  margin-top: 0.5rem;
+}
+
+.generate-modal__size-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.generate-modal__size-option {
+  display: flex;
+  align-items: center;
+  gap: 0.4375rem;
+  padding: 0.4375rem 0.625rem;
+  border: 1px solid var(--brand-light-2, #d1d5db);
+  border-radius: 0.375rem;
+  background-color: var(--color-background, #fff);
   color: var(--brand-dark-1);
+  font-size: 0.8125rem;
+  font-weight: 500;
   cursor: pointer;
 }
 
-.generate-modal__check input {
-  margin-top: 0.125rem;
-  accent-color: var(--color-info);
+.generate-modal__size-option:hover:not(:disabled) {
+  border-color: var(--color-info);
+  color: var(--color-info);
+}
+
+.generate-modal__size-option:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.generate-modal__size-option--selected {
+  border-color: var(--color-info);
+  color: var(--color-info);
+  background-color: var(--color-info-bg, #eff6ff);
+}
+
+.generate-modal__size-frame {
+  display: inline-block;
+  flex-shrink: 0;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+}
+
+.generate-modal__custom-size {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.generate-modal__custom-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--brand-dark-2, #9ca3af);
+}
+
+.generate-modal__custom-field input {
+  width: 6.5rem;
+  padding: 0.4375rem 0.5rem;
+  border: 1px solid var(--brand-light-2, #d1d5db);
+  border-radius: 0.375rem;
+  font-size: 0.875rem;
+  color: var(--brand-dark-1);
+  background-color: var(--color-background, #fff);
+}
+
+.generate-modal__custom-field input:focus {
+  outline: none;
+  border-color: var(--color-info);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+}
+
+.generate-modal__custom-swap {
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--brand-light-2, #d1d5db);
+  border-radius: 0.375rem;
+  background-color: var(--color-background, #fff);
+  color: var(--brand-dark-1);
+  font-size: 0.9375rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.generate-modal__custom-swap:hover:not(:disabled) {
+  border-color: var(--color-info);
+  color: var(--color-info);
+}
+
+.generate-modal__custom-swap:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.generate-modal__custom-unit {
+  font-size: 0.75rem;
+  color: var(--brand-dark-2, #9ca3af);
+  padding-bottom: 0.5rem;
 }
 
 .generate-modal__picker {

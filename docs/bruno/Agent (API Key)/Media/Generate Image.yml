@@ -1,0 +1,25 @@
+info:
+  name: Generate Image
+  type: http
+  seq: 4
+
+http:
+  method: POST
+  url: "{{BASE_URL}}/api/v1/media/generate"
+  body:
+    type: json
+    data: |-
+      {
+        "prompt": "A beautiful sunset over the ocean",
+        "aspectRatio": "16:9",
+        "referenceMediaIds": [1]
+      }
+  auth:
+    type: bearer
+    token: "{{API_KEY}}"
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

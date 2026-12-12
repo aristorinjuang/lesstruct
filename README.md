@@ -168,7 +168,7 @@ Lesstruct's AI features are opt-in and bring-your-own-key — set the keys in `.
 | **Muse Wonder** | Extend Lesstruct further with the Lesstruct Module Development skill — optimized for Muse Code and Muse Wonder. |
 | **Muse Spark** | Enhance your writing and translate content into any language you've defined in `config.toml`. |
 | **Muse Voice Transcribe** | Speech-to-content: record your voice in the editor and Lesstruct turns it into publish-ready content — transcribed by Muse Voice Transcribe, then enhanced and formatted by Muse Spark. |
-| **Muse Image** | Generate any image you want, including exact 1200×630 Open Graph previews — guided by up to three reference images. |
+| **Muse Image** | Generate any image you want, in any aspect ratio or exact custom size, including exact 1200×630 Open Graph previews — guided by up to three reference images. |
 | **Muse SAM** | Keeps the platform safe by blurring faces, license plates, and nudity in images users upload, before anything is stored. |
 
 ## Plugin Development
@@ -217,7 +217,7 @@ Point it at a running server and create an API key from the admin panel to get s
 - API reference: [`docs/api-reference.md`](docs/api-reference.md)
 - Build from source: `make install-cli` (on PATH) or `make build-cli` → `bin/lesstruct-cli`
 
-`lesstruct-mcp` is a stdio MCP server over the same API — 54 tools across content, media, catalog, orders, payments, users, comments, import/export, and AI theme and plugin generation — so any MCP-native agent can operate the site. The same tool surface is available over the network as MCP Streamable HTTP at `POST /mcp` when `[mcp] enabled = true` is set in `config.toml`. Install the stdio binary with Go:
+`lesstruct-mcp` is a stdio MCP server over the same API — 60 tools across content, media, catalog, orders, payments, users, comments, import/export, and AI theme and plugin generation — so any MCP-native agent can operate the site. The same tool surface is available over the network as MCP Streamable HTTP at `POST /mcp` when `[mcp] enabled = true` is set in `config.toml`. Install the stdio binary with Go:
 
 ```bash
 go install github.com/aristorinjuang/lesstruct/cmd/lesstruct-mcp@latest

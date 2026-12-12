@@ -251,7 +251,7 @@ func setupTestRouterWithOptions(t *testing.T, headlessEnabled bool, mcpEnabled b
 	// module handler over the mock service, exactly like production mounts
 	// the module's handlers.
 	browserMediaSvc := mediaapimocks.NewMockMediaServiceInterface(t)
-	mediaHandler := mediaapi.NewMediaHandler(browserMediaSvc, nil, logger)
+	mediaHandler := mediaapi.NewMediaHandler(browserMediaSvc, logger)
 
 	// Initialize dashboard handler (Story 2.8)
 	dashboardHandler := handlers.NewDashboardHandler(mocks.NewMockDashboardServiceInterface(t), nil, logger)
@@ -465,7 +465,7 @@ func TestSetup(t *testing.T) {
 	// Initialize media handler with mock service (Story 2.3) — the real media
 	// module handler over the mock service, exactly like production mounts
 	// the module's handlers.
-	mediaHandler := mediaapi.NewMediaHandler(mediaapimocks.NewMockMediaServiceInterface(t), nil, logger)
+	mediaHandler := mediaapi.NewMediaHandler(mediaapimocks.NewMockMediaServiceInterface(t), logger)
 
 	// Initialize dashboard handler (Story 2.8)
 	dashboardHandler := handlers.NewDashboardHandler(mocks.NewMockDashboardServiceInterface(t), nil, logger)
@@ -2669,6 +2669,20 @@ func TestBearerAPIRoutes_MediaDualAuthDispatch(t *testing.T) {
 			name:     "DELETE /api/v1/media/{id} (browser) without Bearer reaches RequireAuth",
 			method:   http.MethodDelete,
 			path:     "/api/v1/media/5",
+			bearer:   false,
+			wantCode: "MISSING_TOKEN",
+		},
+		{
+			name:     "POST /api/v1/media/generate with Bearer reaches agent realm",
+			method:   http.MethodPost,
+			path:     "/api/v1/media/generate",
+			bearer:   true,
+			wantCode: "INVALID_API_KEY",
+		},
+		{
+			name:     "POST /api/v1/media/generate without Bearer reaches browser admin realm",
+			method:   http.MethodPost,
+			path:     "/api/v1/media/generate",
 			bearer:   false,
 			wantCode: "MISSING_TOKEN",
 		},

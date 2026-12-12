@@ -135,6 +135,7 @@ lesstruct-cli content publish 42
 ```bash
 lesstruct-cli media upload --file hero.webp --alt-text "Store hero"
 lesstruct-cli media list --limit 20
+lesstruct-cli media generate --prompt "A sunset over the ocean" --ratio 16:9
 lesstruct-cli media reencode
 ```
 
@@ -146,6 +147,12 @@ lesstruct-cli media reencode
 - `get <id>` — includes generated variants (thumbnails) when present.
 - `delete <id>` — owners delete their own; anyone else's requires Admin
   (403, or 404 with no disclosure for non-owners).
+- `generate` — `--prompt` is required. Pick one size: `--ratio <W:H>`
+  (e.g. `16:9`), `--size <WxH>` (exact pixels, e.g. `800x400`), or `--og`
+  (exact 1200×630). `--reference <path>` adds a reference file and
+  `--reference-id <id>` reuses library media as a reference (3 total max).
+  Can take up to two minutes; needs AI image generation configured
+  server-side (503 otherwise) and the `media` capability (403 otherwise).
 - `reencode` — one-time library rewrite in place via `POST
   /api/v1/media/reencode` (same filenames, URLs, and dimensions; only the
   stored bytes shrink). **Admin only.** Run once as needed;

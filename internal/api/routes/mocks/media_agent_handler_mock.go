@@ -92,6 +92,52 @@ func (_c *MockMediaAgentHandler_Delete_Call) RunAndReturn(run func(responseWrite
 	return _c
 }
 
+// GenerateImage provides a mock function for the type MockMediaAgentHandler
+func (_mock *MockMediaAgentHandler) GenerateImage(responseWriter http.ResponseWriter, request *http.Request) {
+	_mock.Called(responseWriter, request)
+	return
+}
+
+// MockMediaAgentHandler_GenerateImage_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GenerateImage'
+type MockMediaAgentHandler_GenerateImage_Call struct {
+	*mock.Call
+}
+
+// GenerateImage is a helper method to define mock.On call
+//   - responseWriter http.ResponseWriter
+//   - request *http.Request
+func (_e *MockMediaAgentHandler_Expecter) GenerateImage(responseWriter any, request any) *MockMediaAgentHandler_GenerateImage_Call {
+	return &MockMediaAgentHandler_GenerateImage_Call{Call: _e.mock.On("GenerateImage", responseWriter, request)}
+}
+
+func (_c *MockMediaAgentHandler_GenerateImage_Call) Run(run func(responseWriter http.ResponseWriter, request *http.Request)) *MockMediaAgentHandler_GenerateImage_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 http.ResponseWriter
+		if args[0] != nil {
+			arg0 = args[0].(http.ResponseWriter)
+		}
+		var arg1 *http.Request
+		if args[1] != nil {
+			arg1 = args[1].(*http.Request)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockMediaAgentHandler_GenerateImage_Call) Return() *MockMediaAgentHandler_GenerateImage_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *MockMediaAgentHandler_GenerateImage_Call) RunAndReturn(run func(responseWriter http.ResponseWriter, request *http.Request)) *MockMediaAgentHandler_GenerateImage_Call {
+	_c.Run(run)
+	return _c
+}
+
 // Get provides a mock function for the type MockMediaAgentHandler
 func (_mock *MockMediaAgentHandler) Get(responseWriter http.ResponseWriter, request *http.Request) {
 	_mock.Called(responseWriter, request)

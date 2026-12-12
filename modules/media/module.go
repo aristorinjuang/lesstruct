@@ -34,15 +34,6 @@ func WithService(service *mediadomain.Service) Option {
 	}
 }
 
-// WithImageGeneration adopts the AI image provider (composition root, nil
-// when unconfigured). Without one the generate endpoint answers
-// 503 not_configured (fail closed).
-func WithImageGeneration(service mediadomain.ImageGenerationService) Option {
-	return func(m *Module) {
-		m.imageGen = service
-	}
-}
-
 // WithRoles attaches the role registry for the browser upload/generate/delete
 // gates. Without one every authenticated caller may manage media (the legacy
 // behavior).
@@ -75,7 +66,6 @@ func WithLogger(logger kernel.Logger) Option {
 // Module is the media kernel module.
 type Module struct {
 	service    *mediadomain.Service
-	imageGen   mediadomain.ImageGenerationService
 	roles      api.RoleCapabilities
 	agentRoles agent.RoleCapabilities
 	logger     kernel.Logger
@@ -163,7 +153,6 @@ func New(opts ...Option) *Module {
 	}
 	m.browser = api.NewMediaHandler(
 		m.service,
-		m.imageGen,
 		m.logger,
 		api.WithMediaRoleService(m.roles),
 	)

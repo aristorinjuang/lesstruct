@@ -200,30 +200,32 @@ CORS_ALLOWED_ORIGINS=https://example.com,https://www.example.com,https://admin.e
 
 ### AI image generation (optional)
 
-When `AI_IMAGE_GENERATION_API_KEY` is set, the admin panel shows a "Generate with AI" button in the media library and content editor. Models with the `gemini-` prefix use Google Gemini, `gpt-image-` models use OpenAI's GPT Image API, `muse-image-` models use the GPT Image service against `AI_IMAGE_GENERATION_BASE_URL` (e.g. Meta Model API for Muse Image), and anything else falls back to Google Imagen.
+When `AI_IMAGE_GENERATION_API_KEY` is set, the admin panel shows a "Generate with AI" button in the media library and content editor, and the agent API, CLI (`media generate`), and MCP (`media_generate`) expose the same generator. Models with the `gemini-` prefix use Google Gemini (Nano Banana), `gpt-image-` models use OpenAI's GPT Image API, `muse-image-` models use the GPT Image service against `AI_IMAGE_GENERATION_BASE_URL` (e.g. Meta Model API for Muse Image), and anything else speaks the OpenAI images API shape against that base URL. Google Imagen 4 shut down on August 17, 2026 — migrate `imagen-4.0-*` model names to a Nano Banana successor such as `gemini-nano-banana-3`.
 
 Reference images (optional uploads or media-library picks shown as thumbnails in
-the generate dialog, up to 3 images of 10 MB each) are supported by the
-`gemini-*`, `gpt-image-*`, and `muse-image-*` models only — the default Imagen models are
-text-to-image, so the reference section is hidden when one of them is
-configured. Picking a library image as a reference fetches its bytes in the
+the generate dialog, up to 3 images of 10 MB each) are supported by all
+configured model families. Picking a library image as a reference fetches its bytes in the
 browser: with the S3 storage driver the bucket must allow cross-origin GET
-(`Access-Control-Allow-Origin`) for this to work.
+(`Access-Control-Allow-Origin`) for this to work. API callers may instead pass
+`referenceMediaIds` to reuse existing library media server-side.
 
-The "Open Graph image" checkbox generates an exact 1200x630 social preview:
-the prompt gains composition guidance and the output is center-cropped and
-resized server-side, so it works with every model. Set
-`AI_IMAGE_GENERATION_ASPECT_RATIO=16:9` to minimize the crop. Generated from
-the content editor, the image is inserted at the top of the content —
-`og:image` is always the content's first image.
+The generate dialog's Size presets (`1:1`, `16:9`, `4:3`, `3:2`, `3:4`, `4:5`,
+`9:16`), custom pixel sizes (`256`–`2048` px per side, ratio within `1:3`–`3:1`), and the
+`OG 1200×630` preset generate at each model's closest native ratio, then
+center-crop/resize server-side only when exact pixels are requested — native
+matches pass through untouched. The OG preset gains composition guidance in
+the prompt and, generated from the content editor, is inserted at the top of
+the content — `og:image` is always the content's first image. `AI_IMAGE_GENERATION_SIZE`
+and `AI_IMAGE_GENERATION_ASPECT_RATIO` remain the operator default for
+requests that pick no size.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `AI_IMAGE_GENERATION_API_KEY` | empty | API key for the image provider. |
-| `AI_IMAGE_GENERATION_BASE_URL` | empty | Override the images API base URL for `muse-image-*` models (e.g. `https://api.meta.ai/v1` for Meta Model API). Empty keeps OpenAI's API. |
-| `AI_IMAGE_GENERATION_MODEL` | `imagen-4.0-fast-generate-001` | Model name. Examples: `imagen-4.0-fast-generate-001`, `imagen-4.0-ultra-generate-001`, `gpt-image-1`, `gpt-image-1-mini`, `gemini-2.5-flash-image`, `muse-image-1.0`. |
-| `AI_IMAGE_GENERATION_SIZE` | empty | Pixel size, e.g. `1024x1024`. |
-| `AI_IMAGE_GENERATION_ASPECT_RATIO` | empty | Aspect ratio, e.g. `16:9`, `1:1`, `4:3`. |
+| `AI_IMAGE_GENERATION_BASE_URL` | empty | Override the images API base URL for `muse-image-*` and other OpenAI-compatible models (e.g. `https://api.meta.ai/v1` for Meta Model API). Empty keeps OpenAI's API. |
+| `AI_IMAGE_GENERATION_MODEL` | `gemini-3.1-flash-lite-image` | Model name. Examples: `gemini-3.1-flash-lite-image`, `gemini-nano-banana-3`, `gemini-3-pro-image`, `gpt-image-2.6-flare`, `gpt-image-2`, `muse-image-1.0`. |
+| `AI_IMAGE_GENERATION_SIZE` | empty | Default pixel size tier for requests without a size, e.g. `1024x1024` or `2K` (Gemini). |
+| `AI_IMAGE_GENERATION_ASPECT_RATIO` | empty | Default aspect ratio for requests without a size, e.g. `16:9`, `1:1`, `4:3`. |
 
 ### AI text generation (optional)
 
@@ -591,7 +593,7 @@ Absent block → headless disabled (the default; fully backward compatible).
 ### `[mcp]`
 
 Optional. When `enabled = true`, the server mounts the Model Context Protocol
-endpoint at `POST /mcp`, exposing the same 54 tools as the `lesstruct-mcp`
+endpoint at `POST /mcp`, exposing the same 60 tools as the `lesstruct-mcp`
 stdio binary over **Streamable HTTP**. A remote MCP host then drives the site
 with a Bearer API key — no local binary, no separate port.
 
@@ -1187,7 +1189,7 @@ THEME_DIR=themes/custom
 
 # AI image generation (optional)
 AI_IMAGE_GENERATION_API_KEY=sk-...
-AI_IMAGE_GENERATION_MODEL=gpt-image-1-mini
+AI_IMAGE_GENERATION_MODEL=gpt-image-2.6-flare
 
 # AI text generation (optional, e.g. DeepSeek)
 AI_TEXT_GENERATION_API_KEY=sk-...
@@ -1355,7 +1357,7 @@ RATE_LIMIT_AGENT_FAILURES_PER_MINUTE=15
 IMPORT_MAX_SIZE_MB=100
 AI_IMAGE_GENERATION_API_KEY=
 AI_IMAGE_GENERATION_BASE_URL=
-AI_IMAGE_GENERATION_MODEL=imagen-4.0-fast-generate-001
+AI_IMAGE_GENERATION_MODEL=gemini-3.1-flash-lite-image
 AI_IMAGE_GENERATION_SIZE=
 AI_IMAGE_GENERATION_ASPECT_RATIO=
 AI_TEXT_GENERATION_API_KEY=

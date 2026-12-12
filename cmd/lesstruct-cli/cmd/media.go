@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/aristorinjuang/lesstruct/pkg/apiv1"
 	"github.com/spf13/cobra"
@@ -159,6 +161,74 @@ func newMediaCmd(apiKey, baseURL, output *string) *cobra.Command {
 		},
 	}
 
+	var genPrompt, genRatio, genSize string
+	var genOG bool
+	var genReferences []string
+	var genReferenceIDs []int
+	generateCmd := &cobra.Command{
+		Use:   "generate",
+		Short: "Generate an image with AI",
+		Long: "Generate an image via POST /api/v1/media/generate and store it in the media library. " +
+			"--prompt is required. Pick one size: --ratio <W:H> (e.g. 16:9), --size <WxH> " +
+			"(exact pixels, e.g. 800x400), or --og (exact 1200x630 Open Graph). " +
+			"--reference <path> adds a reference image file (repeatable, up to 3 total); " +
+			"--reference-id <id> reuses an existing library image as a reference (repeatable). " +
+			"Generation can take up to two minutes. Requires a role with the media capability (403 otherwise) " +
+			"and AI image generation configured on the server (503 otherwise).",
+		Args:          cobra.NoArgs,
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runMediaGenerate(cmd, args, mediaGenerateOptions{
+				apiKey:       *apiKey,
+				baseURL:      *baseURL,
+				output:       *output,
+				prompt:       genPrompt,
+				ratio:        genRatio,
+				size:         genSize,
+				og:           genOG,
+				references:   genReferences,
+				referenceIDs: genReferenceIDs,
+			})
+		},
+	}
+	generateCmd.Flags().StringVar(
+		&genPrompt,
+		"prompt",
+		"",
+		"image description prompt (required)",
+	)
+	generateCmd.Flags().StringVar(
+		&genRatio,
+		"ratio",
+		"",
+		"aspect ratio preset, e.g. 1:1, 16:9, 4:3, 3:2, 3:4, 4:5, 9:16 (mutually exclusive with --size and --og)",
+	)
+	generateCmd.Flags().StringVar(
+		&genSize,
+		"size",
+		"",
+		"exact pixel size WxH, e.g. 800x400 (mutually exclusive with --ratio and --og)",
+	)
+	generateCmd.Flags().BoolVar(
+		&genOG,
+		"og",
+		false,
+		"exact 1200x630 Open Graph image (mutually exclusive with --ratio and --size)",
+	)
+	generateCmd.Flags().StringArrayVar(
+		&genReferences,
+		"reference",
+		nil,
+		"reference image file to guide generation (repeatable, up to 3 total references)",
+	)
+	generateCmd.Flags().IntSliceVar(
+		&genReferenceIDs,
+		"reference-id",
+		nil,
+		"existing media id to reuse as a reference image (repeatable, up to 3 total references)",
+	)
+
 	reencodeCmd := &cobra.Command{
 		Use:   "reencode",
 		Short: "Re-encode the media library in place (one-time)",
@@ -186,6 +256,7 @@ func newMediaCmd(apiKey, baseURL, output *string) *cobra.Command {
 	media.AddCommand(listCmd)
 	media.AddCommand(getCmd)
 	media.AddCommand(deleteCmd)
+	media.AddCommand(generateCmd)
 	media.AddCommand(reencodeCmd)
 	return media
 }
@@ -383,6 +454,153 @@ func runMediaDelete(cmd *cobra.Command, args []string, opts mediaReadOptions) er
 	// --output json: 204 → no body. The server envelope is empty; printing
 	// nothing to stdout is the honest answer. Exit 0 is the success signal.
 	return nil
+}
+
+// mediaGenerateOptions bundles the resolved flag values for runMediaGenerate.
+type mediaGenerateOptions struct {
+	apiKey       string
+	baseURL      string
+	output       string
+	prompt       string
+	ratio        string
+	size         string
+	og           bool
+	references   []string
+	referenceIDs []int
+}
+
+// parseGenerateSize parses a --size WxH value into width and height.
+func parseGenerateSize(raw string) (int, int, error) {
+	widthText, heightText, found := strings.Cut(raw, "x")
+	if !found {
+		widthText, heightText, found = strings.Cut(raw, "X")
+		if !found {
+			return 0, 0, fmt.Errorf("size must look like WxH, got %q", raw)
+		}
+	}
+	width, err := strconv.Atoi(strings.TrimSpace(widthText))
+	if err != nil || width <= 0 {
+		return 0, 0, fmt.Errorf("size width must be a positive integer, got %q", raw)
+	}
+	height, err := strconv.Atoi(strings.TrimSpace(heightText))
+	if err != nil || height <= 0 {
+		return 0, 0, fmt.Errorf("size height must be a positive integer, got %q", raw)
+	}
+	return width, height, nil
+}
+
+// runMediaGenerate implements `lesstruct-cli media generate`.
+func runMediaGenerate(cmd *cobra.Command, args []string, opts mediaGenerateOptions) error {
+	if err := validateOutput(opts.output); err != nil {
+		return err
+	}
+	if strings.TrimSpace(opts.prompt) == "" {
+		return &exitError{
+			code: client.ExitValidation,
+			msg:  "lesstruct-cli: --prompt is required",
+		}
+	}
+
+	width, height := 0, 0
+	if opts.size != "" {
+		parsedWidth, parsedHeight, err := parseGenerateSize(opts.size)
+		if err != nil {
+			return &exitError{
+				code: client.ExitValidation,
+				msg:  fmt.Sprintf("lesstruct-cli: --size %s", err),
+			}
+		}
+		width, height = parsedWidth, parsedHeight
+	}
+
+	sizingModes := 0
+	if opts.ratio != "" {
+		sizingModes++
+	}
+	if opts.size != "" {
+		sizingModes++
+	}
+	if opts.og {
+		sizingModes++
+	}
+	if sizingModes > 1 {
+		return &exitError{
+			code: client.ExitValidation,
+			msg:  "lesstruct-cli: use only one of --ratio, --size, or --og",
+		}
+	}
+
+	if len(opts.references)+len(opts.referenceIDs) > 3 {
+		return &exitError{
+			code: client.ExitValidation,
+			msg:  "lesstruct-cli: at most 3 reference images are allowed (--reference and --reference-id combined)",
+		}
+	}
+
+	references := make([]client.GenerateMediaReference, 0, len(opts.references))
+	for _, path := range opts.references {
+		info, err := os.Stat(path)
+		if err != nil {
+			return &exitError{
+				code: client.ExitValidation,
+				msg:  fmt.Sprintf("lesstruct-cli: read --reference %q: %s", path, err),
+			}
+		}
+		if info.IsDir() {
+			return &exitError{
+				code: client.ExitValidation,
+				msg:  fmt.Sprintf("lesstruct-cli: --reference %q is a directory", path),
+			}
+		}
+		if info.Size() > 10<<20 {
+			return &exitError{
+				code: client.ExitValidation,
+				msg:  fmt.Sprintf("lesstruct-cli: --reference %q exceeds the 10MB limit", path),
+			}
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return &exitError{
+				code: client.ExitValidation,
+				msg:  fmt.Sprintf("lesstruct-cli: read --reference %q: %s", path, err),
+			}
+		}
+		references = append(references, client.GenerateMediaReference{
+			Filename: filepath.Base(path),
+			Data:     data,
+		})
+	}
+
+	apiKey, baseURL, err := resolveCredentials(opts.apiKey, opts.baseURL)
+	if err != nil {
+		return &exitError{code: client.ExitGeneric, msg: err.Error()}
+	}
+
+	cl, err := client.New(baseURL, apiKey)
+	if err != nil {
+		return &exitError{code: client.ExitGeneric, msg: err.Error()}
+	}
+
+	data, meta, err := cl.GenerateMedia(cmd.Context(), client.GenerateMediaRequest{
+		Prompt:            opts.prompt,
+		OG:                opts.og,
+		AspectRatio:       opts.ratio,
+		Width:             width,
+		Height:            height,
+		ReferenceMediaIDs: opts.referenceIDs,
+		References:        references,
+	})
+	if err != nil {
+		return &exitError{code: client.ExitCode(err), msg: apiErrorMessage(err)}
+	}
+	if len(data) == 0 {
+		return &exitError{
+			code: client.ExitGeneric,
+			msg:  "lesstruct-cli: server returned no media",
+		}
+	}
+
+	return printMediaGet(cmd.OutOrStdout(), opts.output, data, meta, "Generated media")
 }
 
 // runMediaList implements `lesstruct-cli media list`.

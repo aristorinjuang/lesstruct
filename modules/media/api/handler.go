@@ -30,15 +30,23 @@ const (
 
 // generateImageRequest is the JSON body for the GenerateImage endpoint.
 type generateImageRequest struct {
-	Prompt string `json:"prompt"`
-	OG     bool   `json:"og"`
+	Prompt            string `json:"prompt"`
+	OG                bool   `json:"og"`
+	AspectRatio       string `json:"aspectRatio"`
+	Width             int    `json:"width"`
+	Height            int    `json:"height"`
+	ReferenceMediaIDs []int  `json:"referenceMediaIds"`
 }
 
 // generateImageParams carries a decoded GenerateImage request.
 type generateImageParams struct {
-	prompt     string
-	references []media.ImageReference
-	og         bool
+	prompt            string
+	references        []media.ImageReference
+	referenceMediaIDs []int
+	og                bool
+	aspectRatio       string
+	width             int
+	height            int
 }
 
 // handleMediaError maps a media-domain error to the browser error envelope.
@@ -104,6 +112,29 @@ func handleMediaError(w http.ResponseWriter, logger kernel.Logger, err error) {
 		statusCode = http.StatusForbidden
 		code = "forbidden"
 		message = "You are not authorized to perform this action"
+	case errors.Is(err, media.ErrImageGenerationNotConfigured):
+		statusCode = http.StatusServiceUnavailable
+		code = "not_configured"
+		message = "AI image generation is not configured"
+	case errors.Is(err, media.ErrInvalidPrompt):
+		statusCode = http.StatusBadRequest
+		code = "invalid_prompt"
+		message = "Prompt is required and must be less than 1000 characters"
+	case errors.Is(err, media.ErrInvalidImageSize):
+		statusCode = http.StatusBadRequest
+		code = "invalid_image_size"
+		message = "Invalid image size. Use one aspect-ratio preset, Open Graph, or custom width and height between 256 and 2048 pixels"
+	case errors.Is(err, media.ErrTooManyImageReferences):
+		statusCode = http.StatusBadRequest
+		code = "invalid_references"
+		message = fmt.Sprintf("Up to %d reference images are allowed", media.MaxImageReferences)
+	case errors.Is(err, media.ErrImageReferencesNotSupported):
+		statusCode = http.StatusBadRequest
+		code = "references_not_supported"
+		message = "The configured AI model does not support reference images"
+	case errors.Is(err, media.ErrImageGenerationFailed):
+		code = "generation_failed"
+		message = "Failed to generate image"
 	}
 
 	if statusCode >= http.StatusInternalServerError {
@@ -113,10 +144,32 @@ func handleMediaError(w http.ResponseWriter, logger kernel.Logger, err error) {
 	sendErrorResponse(w, statusCode, code, message, details)
 }
 
+// parseReferenceMediaIDs parses comma-separated media IDs from one or more
+// form values. It reports success alongside the parsed IDs.
+func parseReferenceMediaIDs(values []string) ([]int, bool) {
+	var ids []int
+	for _, value := range values {
+		for part := range strings.SplitSeq(value, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			id, err := strconv.Atoi(part)
+			if err != nil || id <= 0 {
+				return nil, false
+			}
+			ids = append(ids, id)
+		}
+	}
+	return ids, true
+}
+
 type MediaServiceInterface interface {
 	Upload(ctx context.Context, req media.UploadRequest) (*media.Media, error)
 	ForceUpload(ctx context.Context, req media.UploadRequest) (*media.Media, error)
 	GenerateFromBytes(ctx context.Context, imageBytes []byte, principal kernel.Principal, altText string, originalFilename string) (*media.Media, error)
+	GenerateImage(ctx context.Context, req media.GenerateImageRequest, principal kernel.Principal) (*media.Media, error)
+	IsImageGenerationEnabled() bool
 	GetByID(ctx context.Context, id int) (*media.Media, error)
 	Delete(ctx context.Context, id int, principal kernel.Principal) error
 	SearchMediaByCursor(ctx context.Context, principal kernel.Principal, search string, dateFilter string, limit int, beforeID int) ([]*media.Media, error)
@@ -144,10 +197,9 @@ func WithMediaRoleService(rs RoleCapabilities) MediaHandlerOption {
 }
 
 type MediaHandler struct {
-	mediaService    MediaServiceInterface
-	imageGenService media.ImageGenerationService
-	logger          kernel.Logger
-	roleService     RoleCapabilities
+	mediaService MediaServiceInterface
+	logger       kernel.Logger
+	roleService  RoleCapabilities
 }
 
 // mediaAllowed reports whether the caller's role may manage media. Without a
@@ -181,11 +233,18 @@ func (h *MediaHandler) parseGenerateImageRequest(
 	}
 
 	var req generateImageRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 		sendErrorResponse(w, http.StatusBadRequest, "invalid_request", "Invalid request body", nil)
 		return generateImageParams{}, false
 	}
-	return generateImageParams{prompt: req.Prompt, og: req.OG}, true
+	return generateImageParams{
+		prompt:            req.Prompt,
+		og:                req.OG,
+		aspectRatio:       req.AspectRatio,
+		width:             req.Width,
+		height:            req.Height,
+		referenceMediaIDs: req.ReferenceMediaIDs,
+	}, true
 }
 
 // parseGenerateMultipartRequest decodes the prompt, reference images, and Open
@@ -199,6 +258,11 @@ func (h *MediaHandler) parseGenerateMultipartRequest(
 		sendErrorResponse(w, http.StatusBadRequest, "invalid_request", "Failed to parse form data", nil)
 		return generateImageParams{}, false
 	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
 
 	var formFiles []*multipart.FileHeader
 	if r.MultipartForm != nil {
@@ -234,7 +298,46 @@ func (h *MediaHandler) parseGenerateMultipartRequest(
 		}
 	}
 
-	return generateImageParams{prompt: r.FormValue("prompt"), references: references, og: og}, true
+	aspectRatio := r.FormValue("aspectRatio")
+
+	width := 0
+	if raw := r.FormValue("width"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil {
+			sendErrorResponse(w, http.StatusBadRequest, "invalid_request", "Invalid width value. Use an integer", nil)
+			return generateImageParams{}, false
+		}
+		width = parsed
+	}
+	height := 0
+	if raw := r.FormValue("height"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil {
+			sendErrorResponse(w, http.StatusBadRequest, "invalid_request", "Invalid height value. Use an integer", nil)
+			return generateImageParams{}, false
+		}
+		height = parsed
+	}
+
+	var referenceMediaIDs []int
+	if r.MultipartForm != nil {
+		parsedIDs, ok := parseReferenceMediaIDs(r.MultipartForm.Value["referenceMediaIds"])
+		if !ok {
+			sendErrorResponse(w, http.StatusBadRequest, "invalid_request", "Invalid referenceMediaIds value. Use comma-separated integer IDs", nil)
+			return generateImageParams{}, false
+		}
+		referenceMediaIDs = parsedIDs
+	}
+
+	return generateImageParams{
+		prompt:            r.FormValue("prompt"),
+		references:        references,
+		referenceMediaIDs: referenceMediaIDs,
+		og:                og,
+		aspectRatio:       aspectRatio,
+		width:             width,
+		height:            height,
+	}, true
 }
 
 // readImageReference reads and validates a single reference image upload,
@@ -454,7 +557,7 @@ func (h *MediaHandler) GenerateImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.imageGenService == nil {
+	if !h.mediaService.IsImageGenerationEnabled() {
 		sendErrorResponse(w, http.StatusServiceUnavailable, "not_configured", "AI image generation is not configured", nil)
 		return
 	}
@@ -474,44 +577,20 @@ func (h *MediaHandler) GenerateImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(params.references) > 0 && !h.imageGenService.SupportsImageReferences() {
-		sendErrorResponse(w, http.StatusBadRequest, "references_not_supported", "The configured AI model does not support reference images", nil)
+	size, err := media.NewGenerationSize(params.aspectRatio, params.width, params.height, params.og)
+	if err != nil {
+		handleMediaError(w, h.logger, err)
 		return
 	}
-
-	prompt = media.BuildGenerationPrompt(prompt, params.og)
 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Minute)
 	defer cancel()
-	imageBytes, err := h.imageGenService.GenerateImage(ctx, prompt, params.references)
-	if err != nil {
-		h.logger.Error("Failed to generate image: %v", err)
-		if errors.Is(err, media.ErrImageReferencesNotSupported) {
-			sendErrorResponse(w, http.StatusBadRequest, "references_not_supported", "The configured AI model does not support reference images", nil)
-			return
-		}
-		sendErrorResponse(w, http.StatusInternalServerError, "generation_failed", "Failed to generate image", nil)
-		return
-	}
-
-	if params.og {
-		imageBytes, err = media.NewProcessor().CropToOpenGraph(imageBytes)
-		if err != nil {
-			h.logger.Error("Failed to crop generated image to Open Graph size: %v", err)
-			sendErrorResponse(w, http.StatusInternalServerError, "generation_failed", "Failed to generate image", nil)
-			return
-		}
-	}
-
-	stamp := time.Now().Format("20060102-150405")
-	originalFilename := fmt.Sprintf("ai-generated-%s.webp", stamp)
-	if params.og {
-		originalFilename = fmt.Sprintf("ai-generated-og-%s.webp", stamp)
-	}
-
-	altText := media.AltTextFromPrompt(params.prompt)
-
-	generatedMedia, err := h.mediaService.GenerateFromBytes(ctx, imageBytes, principal, altText, originalFilename)
+	generatedMedia, err := h.mediaService.GenerateImage(ctx, media.GenerateImageRequest{
+		Prompt:            prompt,
+		References:        params.references,
+		ReferenceMediaIDs: params.referenceMediaIDs,
+		Size:              size,
+	}, principal)
 	if err != nil {
 		handleMediaError(w, h.logger, err)
 		return
@@ -522,7 +601,6 @@ func (h *MediaHandler) GenerateImage(w http.ResponseWriter, r *http.Request) {
 
 func NewMediaHandler(
 	mediaService MediaServiceInterface,
-	imageGenService media.ImageGenerationService,
 	logger kernel.Logger,
 	opts ...MediaHandlerOption,
 ) *MediaHandler {
@@ -530,9 +608,8 @@ func NewMediaHandler(
 		logger = kernel.DefaultLogger()
 	}
 	h := &MediaHandler{
-		mediaService:    mediaService,
-		imageGenService: imageGenService,
-		logger:          logger,
+		mediaService: mediaService,
+		logger:       logger,
 	}
 	for _, opt := range opts {
 		opt(h)

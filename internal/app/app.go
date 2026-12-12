@@ -115,18 +115,6 @@ func isGeminiModel(model string) bool {
 	return strings.HasPrefix(model, "gemini-")
 }
 
-// isGPTModel returns true if the model name indicates an OpenAI GPT image model.
-func isGPTModel(model string) bool {
-	return strings.HasPrefix(model, "gpt-image-")
-}
-
-// isMuseImageModel returns true if the model name indicates a Meta Muse image
-// model. Muse Image speaks the OpenAI images API on the Meta Model API host,
-// so these models share the GPT Image service with a configured base URL.
-func isMuseImageModel(model string) bool {
-	return strings.HasPrefix(model, "muse-image-")
-}
-
 // isPostgres returns true when the database driver is PostgreSQL.
 func isPostgres(driver string) bool {
 	return driver == "postgres"
@@ -826,11 +814,38 @@ func Run(edition Edition) {
 			privacydomain.ParseConcepts(cfg.AISamConcepts),
 		)
 	}
-	mediaServiceOpts := make([]mediadomain.ServiceOption, 0, 1)
+	var imageGenService mediadomain.ImageGenerationService
+	if cfg.IsImageGenerationEnabled() {
+		if isGeminiModel(cfg.AIImageGenerationModel) {
+			imageGenService = mediainfra.NewGoogleGeminiService(
+				cfg.AIImageGenerationAPIKey,
+				cfg.AIImageGenerationModel,
+				cfg.AIImageGenerationSize,
+				cfg.AIImageGenerationAspectRatio,
+			)
+		} else {
+			// GPT Image, Muse Image (against its Meta base URL), and any
+			// other model speak the OpenAI images API shape.
+			imageGenService = mediainfra.NewGPTImageService(
+				cfg.AIImageGenerationAPIKey,
+				cfg.AIImageGenerationBaseURL,
+				cfg.AIImageGenerationModel,
+				cfg.AIImageGenerationSize,
+			)
+		}
+	}
+
+	mediaServiceOpts := make([]mediadomain.ServiceOption, 0, 2)
 	if privacyService != nil {
 		mediaServiceOpts = append(
 			mediaServiceOpts,
 			mediadomain.WithRedactor(modules.NewMediaPrivacyRedactor(privacyService)),
+		)
+	}
+	if imageGenService != nil {
+		mediaServiceOpts = append(
+			mediaServiceOpts,
+			mediadomain.WithImageGeneration(imageGenService),
 		)
 	}
 	mediaService := mediadomain.NewService(mediaRepo, mediaStorage, thumbnailService, mediaServiceOpts...)
@@ -853,36 +868,9 @@ func Run(edition Edition) {
 		return imageURL
 	}
 
-	var imageGenService mediadomain.ImageGenerationService
-	if cfg.IsImageGenerationEnabled() {
-		switch {
-		case isGeminiModel(cfg.AIImageGenerationModel):
-			imageGenService = mediainfra.NewGoogleGeminiService(
-				cfg.AIImageGenerationAPIKey,
-				cfg.AIImageGenerationModel,
-				cfg.AIImageGenerationSize,
-				cfg.AIImageGenerationAspectRatio,
-			)
-		case isGPTModel(cfg.AIImageGenerationModel) || isMuseImageModel(cfg.AIImageGenerationModel):
-			imageGenService = mediainfra.NewGPTImageService(
-				cfg.AIImageGenerationAPIKey,
-				cfg.AIImageGenerationBaseURL,
-				cfg.AIImageGenerationModel,
-				cfg.AIImageGenerationSize,
-			)
-		default:
-			imageGenService = mediainfra.NewGoogleImagen4Service(
-				cfg.AIImageGenerationAPIKey,
-				cfg.AIImageGenerationModel,
-				cfg.AIImageGenerationSize,
-				cfg.AIImageGenerationAspectRatio,
-			)
-		}
-	}
-
 	// Reference images are advertised to the admin panel only when the
-	// configured AI model accepts them (Gemini and GPT Image models do;
-	// the default Imagen models are text-to-image only).
+	// configured AI model accepts them (Gemini, GPT Image, and Muse Image
+	// models all do).
 	imageReferenceEnabled := imageGenService != nil && imageGenService.SupportsImageReferences()
 
 	// Initialize languages configuration (i18n) — loaded early so content
@@ -973,7 +961,6 @@ func Run(edition Edition) {
 	// dispatch, which a single RouteProvider call cannot express.
 	mediaModule := media.New(
 		media.WithService(mediaService),
-		media.WithImageGeneration(imageGenService),
 		media.WithRoles(modules.NewMediaRoleCapabilities(roleService)),
 		media.WithAgentRoles(modules.NewAgentMediaRoleCapabilities(roleService)),
 		media.WithLogger(modules.NewLogger(utilLogger)),

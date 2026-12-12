@@ -48,8 +48,8 @@ func (_m *MockImageGenerationService) EXPECT() *MockImageGenerationService_Expec
 }
 
 // GenerateImage provides a mock function for the type MockImageGenerationService
-func (_mock *MockImageGenerationService) GenerateImage(ctx context.Context, prompt string, references []media.ImageReference) ([]byte, error) {
-	ret := _mock.Called(ctx, prompt, references)
+func (_mock *MockImageGenerationService) GenerateImage(ctx context.Context, prompt string, references []media.ImageReference, size media.GenerationSize) ([]byte, error) {
+	ret := _mock.Called(ctx, prompt, references, size)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GenerateImage")
@@ -57,18 +57,18 @@ func (_mock *MockImageGenerationService) GenerateImage(ctx context.Context, prom
 
 	var r0 []byte
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, []media.ImageReference) ([]byte, error)); ok {
-		return returnFunc(ctx, prompt, references)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, []media.ImageReference, media.GenerationSize) ([]byte, error)); ok {
+		return returnFunc(ctx, prompt, references, size)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, []media.ImageReference) []byte); ok {
-		r0 = returnFunc(ctx, prompt, references)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, []media.ImageReference, media.GenerationSize) []byte); ok {
+		r0 = returnFunc(ctx, prompt, references, size)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]byte)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, string, []media.ImageReference) error); ok {
-		r1 = returnFunc(ctx, prompt, references)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, []media.ImageReference, media.GenerationSize) error); ok {
+		r1 = returnFunc(ctx, prompt, references, size)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -84,11 +84,12 @@ type MockImageGenerationService_GenerateImage_Call struct {
 //   - ctx context.Context
 //   - prompt string
 //   - references []media.ImageReference
-func (_e *MockImageGenerationService_Expecter) GenerateImage(ctx any, prompt any, references any) *MockImageGenerationService_GenerateImage_Call {
-	return &MockImageGenerationService_GenerateImage_Call{Call: _e.mock.On("GenerateImage", ctx, prompt, references)}
+//   - size media.GenerationSize
+func (_e *MockImageGenerationService_Expecter) GenerateImage(ctx any, prompt any, references any, size any) *MockImageGenerationService_GenerateImage_Call {
+	return &MockImageGenerationService_GenerateImage_Call{Call: _e.mock.On("GenerateImage", ctx, prompt, references, size)}
 }
 
-func (_c *MockImageGenerationService_GenerateImage_Call) Run(run func(ctx context.Context, prompt string, references []media.ImageReference)) *MockImageGenerationService_GenerateImage_Call {
+func (_c *MockImageGenerationService_GenerateImage_Call) Run(run func(ctx context.Context, prompt string, references []media.ImageReference, size media.GenerationSize)) *MockImageGenerationService_GenerateImage_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -102,10 +103,15 @@ func (_c *MockImageGenerationService_GenerateImage_Call) Run(run func(ctx contex
 		if args[2] != nil {
 			arg2 = args[2].([]media.ImageReference)
 		}
+		var arg3 media.GenerationSize
+		if args[3] != nil {
+			arg3 = args[3].(media.GenerationSize)
+		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -116,7 +122,7 @@ func (_c *MockImageGenerationService_GenerateImage_Call) Return(bytes []byte, er
 	return _c
 }
 
-func (_c *MockImageGenerationService_GenerateImage_Call) RunAndReturn(run func(ctx context.Context, prompt string, references []media.ImageReference) ([]byte, error)) *MockImageGenerationService_GenerateImage_Call {
+func (_c *MockImageGenerationService_GenerateImage_Call) RunAndReturn(run func(ctx context.Context, prompt string, references []media.ImageReference, size media.GenerationSize) ([]byte, error)) *MockImageGenerationService_GenerateImage_Call {
 	_c.Call.Return(run)
 	return _c
 }

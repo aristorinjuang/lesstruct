@@ -41,6 +41,22 @@ var (
 	// ErrProcessingFailed is returned when image bytes cannot be decoded,
 	// hashed, or transcoded.
 	ErrProcessingFailed = errors.New("media processing failed")
+	// ErrImageGenerationNotConfigured is returned when AI image generation is
+	// requested but no provider was wired into the service.
+	ErrImageGenerationNotConfigured = errors.New("AI image generation is not configured")
+	// ErrInvalidPrompt is returned when an image generation prompt is empty
+	// or exceeds the maximum length.
+	ErrInvalidPrompt = errors.New("invalid prompt")
+	// ErrInvalidImageSize is returned when the requested aspect ratio or
+	// custom dimensions fall outside the supported bounds, or when more
+	// than one sizing mode is supplied at once.
+	ErrInvalidImageSize = errors.New("invalid image size")
+	// ErrTooManyImageReferences is returned when a generation request carries
+	// more reference images than MaxImageReferences allows.
+	ErrTooManyImageReferences = errors.New("too many reference images")
+	// ErrImageGenerationFailed wraps a provider failure so handlers can map
+	// it to a generation_failed response without leaking provider detail.
+	ErrImageGenerationFailed = errors.New("image generation failed")
 )
 
 // getFileExtension extracts the file extension from a filename

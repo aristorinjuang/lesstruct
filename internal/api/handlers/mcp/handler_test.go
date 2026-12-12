@@ -81,7 +81,7 @@ func TestHandler_InitializeAndListTools(t *testing.T) {
 
 	tools, err := session.ListTools(context.Background(), nil)
 	require.NoError(t, err)
-	assert.Len(t, tools.Tools, 59)
+	assert.Len(t, tools.Tools, 60)
 }
 
 func TestHandler_ToolCallUsesRequestKey(t *testing.T) {

@@ -185,7 +185,7 @@ These are host-side constraints, not Lesstruct settings.
 
 ## Tool catalog
 
-54 tools, grouped by resource. Successful results are the server's
+60 tools, grouped by resource. Successful results are the server's
 `{data, meta}` envelope as JSON (follow `meta.pagination.nextCursor` while
 `meta.pagination.hasMore` is true); failures are MCP tool errors carrying the
 `CODE: message` line (e.g. `FORBIDDEN: …`, `NOT_FOUND: …`) so the agent can
@@ -194,7 +194,7 @@ react to them.
 | Group | Tools |
 |---|---|
 | content | `content_list`, `content_get`, `content_create`, `content_update`, `content_delete`, `content_publish`, `content_unpublish`, `content_system_fields` (admin only) |
-| media | `media_list`, `media_get`, `media_upload` (base64), `media_delete`, `media_reencode` (admin only, minutes-long) |
+| media | `media_list`, `media_get`, `media_upload` (base64), `media_delete`, `media_reencode` (admin only, minutes-long), `media_generate` (AI image from a prompt; optional `aspectRatio`, exact `width`/`height`, or `og`; optional base64 `references` and/or `referenceMediaIds`, up to two minutes) |
 | catalog (eCommerce) | `catalog_get`, `catalog_upsert` (merges: omitted fields keep server values; `price` required without a record) |
 | orders (eCommerce) | `orders_list`, `orders_get`, `orders_transition`, `orders_set_shipping` (pending only) |
 | payments (eCommerce) | `payments_list`, `payments_get`, `payments_verify`, `payments_reject` |

@@ -374,13 +374,16 @@ boundary, with webhook dedup resolving through a blind-index column.
   reject fail-closed with nothing stored, and duplicates dedup on the blurred
   hash. Faces stay visible only in profile pictures. See [configuration.md](configuration.md).
 - **AI image generation.** Generate images from the media library and the content
-  editor via Google Imagen, Gemini, GPT-Image, or Meta Muse Image (any
-  OpenAI-compatible images endpoint). Bring your own key. Gemini,
-  GPT-Image, and Muse Image models additionally accept up to 3 reference images (uploads or
-  media-library picks) to guide style, subject, or composition. An "Open Graph
-  image" mode generates an exact 1200x630 social preview (center-cropped) and,
-  from the editor, inserts it at the top of the content — og:image is always
-  the content's first image.
+  editor via Google Gemini (Nano Banana), GPT-Image, or Meta Muse Image (any
+  OpenAI-compatible images endpoint) — also over the agent API, `lesstruct-cli
+  media generate`, and the MCP `media_generate` tool. Bring your own key. All
+  model families accept up to 3 reference images (uploads, media-library picks,
+  or `referenceMediaIds`) to guide style, subject, or composition. The Size
+  selector offers `1:1`, `16:9`, `4:3`, `3:2`, `3:4`, `4:5`, and `9:16` presets,
+  exact custom pixel sizes (256–2048 px), and an `OG 1200×630` preset that
+  generates an exact social preview (center-cropped) and, from the editor,
+  inserts it at the top of the content — og:image is always the content's
+  first image.
 
 ## Internationalization {#internationalization}
 
@@ -421,11 +424,12 @@ boundary, with webhook dedup resolving through a blind-index column.
 - **Text enhancement and translation.** Refine rich-text (TipTap) post bodies from the editor — enhancement also rewrites the title and SEO meta description (mirrored to the OG title) — or translate between languages.
 - **Voice dictation.** Speak instead of typing: record up to five minutes in the content editor, get back formatted TipTap content (punctuation, headings, lists, links, tables, math) with a suggested title and meta description. Transcribed by Meta Muse Voice Transcribe (or any OpenAI-compatible speech endpoint), enhanced by your text model, previewed before inserting — and applied to empty fields only.
 - **AI-powered HTML/CSS authoring.** Describe what you want in plain language — the AI generates production-ready HTML & CSS with semantic markup, responsive layouts, and accessible design. Output is on-brand by default: the AI reuses your active theme's design tokens (`var(--color-primary)`, spacing, radius, fonts) and component classes rather than inventing arbitrary colors and fonts. Includes 9 quick-start presets (hero, pricing, testimonials, features, CTA, FAQ, stats, contact, newsletter) and iterative refinement — the AI can modify existing HTML based on your follow-up instructions. Your media library images are automatically surfaced as context. This replaces the need for a drag-and-drop page builder: describe, generate, refine, ship. Note: saving `format: html` content strips `<style>` blocks for every author (page CSS belongs in the theme; inline `style=""` attributes are unaffected).
-- **Image generation.** Generate images from the media library and the editor.
-  Gemini, GPT-Image, and Muse Image models accept optional reference images (uploaded or
-  picked from the library) to guide the result. Open Graph mode produces an
-  exact 1200x630 preview, auto-inserted at the top of the content it was
-  generated from.
+- **Image generation.** Generate images from the media library and the editor
+  with seven aspect-ratio presets, exact custom sizes, or the Open Graph
+  preset (exact 1200x630, auto-inserted at the top of the content it was
+  generated from). All model families (Gemini/Nano Banana, GPT-Image, Muse
+  Image) accept optional reference images (uploaded, picked from the library,
+  or referenced by media id via the agent API/CLI/MCP) to guide the result.
 - **AI theme generator.** Describe a theme in plain language; the generator returns a validated theme — stylesheet-only by default (`static/base.css` + `static/style.css`), or with page templates when you tick **Generate page templates** — grounded on the active edition's sources. Every result is validated before install and before activation (CSS parse, plus template parse and smoke renders when templates are present, plus a generated-content scan for scripts, handlers, `javascript:` URLs (entity-decoded), raw-text wrappers, template-assembled names, and `root/` files); failures are repaired up to twice and then refused with the reason reported. Download as `.zip` for manual `THEME_DIR` install, install and activate in place — activation applies immediately — preview any installed theme on the real content site first via a 15-minute signed preview (needs the AI key), or glance at every installed theme's rendered snapshot right on the Themes grid. The Themes page itself needs no AI key: listing, downloading, activating, deactivating, and snapshotting installed themes work keyless; only generate and preview stay gated. The same surface is available to agents and scripts via `lesstruct-cli theme` (admin API key) and MCP theme tools. See [configuration.md](configuration.md) and [theme-development.md](theme-development.md).
 - **AI plugin generator.** Describe a plugin in plain language; the generator returns a validated WASM plugin project (`main.go` + `go.mod` + a `project.json` manifest) implementing the hooks you select, grounded on the distilled SDK contract. Every result is validated before install (file contract, dependency-free Go parse, hook-export and host-function policy with grant coverage, plus a generated-content scan); failures are repaired up to twice and then refused with the reason reported. Download as `.zip`, compile with TinyGo, and drop the `.wasm` into `plugins/` — or build on the server with **Build & install** when builds are enabled. The Plugins page itself needs no AI key: listing, downloading, deleting, and installed-plugin status work keyless; only generate and build stay gated. The same surface is available to agents and scripts via `lesstruct-cli plugin` (admin API key) and MCP plugin tools. See [configuration.md](configuration.md) and [plugin-development.md](plugin-development.md).
 - **AI module generator.** Describe a module in plain language; the generator returns a validated Tier 1 Go module project (`go.mod` + `module.go` + `README.md` plus domain/api/store/admin overlays) implementing the kernel surfaces you select, grounded on the distilled module contract and pinned to the host kernel version. Every result is validated before staging (file contract, Go parse, `kernel.Module` lifecycle shape, layer import policy, `go.mod` hygiene, migration hygiene, plus a generated-content scan); failures are repaired up to twice and then refused with the reason reported. Tier 1 modules link at compile time: the download ships an `INSTALL.md` with the custom-edition wiring and rebuild steps — on an apply-enabled server, **Apply to checkout** stages the project into the checkout (`modules/<name>/`, `go.work`, `SUBMODULES`, regenerated custom edition) and verifies it, and **Remove from checkout** reverses an apply. The Modules page itself needs no AI key: listing, downloading, and deleting staged projects work keyless; only generate stays gated (apply/unapply keep the `MODULE_APPLY_ENABLED` gate). The same surface is available to agents and scripts via `lesstruct-cli module` (admin API key) and MCP module tools. See [configuration.md](configuration.md) and [module-generation.md](module-generation.md).
@@ -436,8 +440,9 @@ boundary, with webhook dedup resolving through a blind-index column.
   **Muse Spark** enhances writing and translates content into any language
   defined in `config.toml`; **Muse Voice Transcribe** turns recorded speech into
   publish-ready content, enhanced and formatted by Muse Spark; **Muse Image**
-  generates any image including exact 1200x630 Open Graph previews, guided by
-  up to three reference images; **Muse SAM** blurs faces, license plates, and
+  generates any image in any aspect ratio or exact custom size, including
+  exact 1200x630 Open Graph previews, guided by up to three reference
+  images; **Muse SAM** blurs faces, license plates, and
   nudity in uploaded images before anything is stored.
 - **Built for agents.** [`lesstruct-cli`](cli.md) is a thin Cobra client over `/api/v1`
   designed for AI agents and terminal-first humans. Markdown ingest, cursor
@@ -570,7 +575,7 @@ boundary, with webhook dedup resolving through a blind-index column.
   (dual-realm commerce endpoints plus the agent user admin), so agents can run the operator loop —
   upsert catalog data, list and transition orders, set shipping, decide payment proofs,
   triage registrations, suspend accounts, and edit invoice settings — without a browser session.
-- **[`lesstruct-mcp`](mcp.md).** An MCP server over the same API — 54 tools
+- **[`lesstruct-mcp`](mcp.md).** An MCP server over the same API — 60 tools
   across content, media, catalog, orders, payments, users, invoice settings,
   comments, import/export/SSG, theme and plugin generation, plus a `lesstruct_api` escape hatch — so any
   MCP-native agent (Claude Code, OpenCode, Cursor) can operate the site and the

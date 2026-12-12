@@ -3,11 +3,28 @@ package infrastructure
 import (
 	"context"
 	"fmt"
+	"sync"
 
 	"google.golang.org/genai"
 
 	mediadomain "github.com/aristorinjuang/lesstruct/modules/media/domain"
 )
+
+// geminiAspectRatios lists the aspect ratios Nano Banana (Gemini image)
+// models steer to natively. It is the cross-version intersection: 2.5
+// Flash Image through Nano Banana 3 all accept these values.
+var geminiAspectRatios = []string{
+	"1:1",
+	"3:2",
+	"2:3",
+	"4:3",
+	"3:4",
+	"5:4",
+	"4:5",
+	"16:9",
+	"9:16",
+	"21:9",
+}
 
 // buildGeminiContents builds the text prompt plus one inline image part per
 // reference image, matching how genai.Text builds a prompt-only request.
@@ -20,11 +37,31 @@ func buildGeminiContents(prompt string, references []mediadomain.ImageReference)
 	return []*genai.Content{{Role: genai.RoleUser, Parts: parts}}
 }
 
+// buildGeminiConfig assembles one request's image config: the requested
+// size maps to the closest native Nano Banana aspect ratio, and the
+// operator-configured image-size tier (1K/2K/4K) rides along unchanged.
+func buildGeminiConfig(size mediadomain.GenerationSize, imageSize string, defaultAspectRatio string) *genai.GenerateContentConfig {
+	config := &genai.GenerateContentConfig{}
+	imageConfig := &genai.ImageConfig{}
+	if imageSize != "" {
+		imageConfig.ImageSize = imageSize
+	}
+	if target := size.Ratio(); target > 0 {
+		imageConfig.AspectRatio = closestAspectRatio(target, geminiAspectRatios)
+	} else if defaultAspectRatio != "" {
+		imageConfig.AspectRatio = defaultAspectRatio
+	}
+	if imageConfig.ImageSize != "" || imageConfig.AspectRatio != "" {
+		config.ImageConfig = imageConfig
+	}
+	return config
+}
+
 // GoogleGeminiService implements mediadomain.ImageGenerationService using
-// Google Gemini models.
+// Google Gemini (Nano Banana) models.
 type GoogleGeminiService struct {
-	client      *genai.Client                // singleton client
-	config      *genai.GenerateContentConfig // singleton config
+	mu          sync.Mutex
+	client      *genai.Client
 	apiKey      string
 	model       string
 	size        string
@@ -32,6 +69,25 @@ type GoogleGeminiService struct {
 }
 
 var _ mediadomain.ImageGenerationService = (*GoogleGeminiService)(nil)
+
+// genaiClient lazily builds the singleton client under a mutex so
+// concurrent generations share one client safely.
+func (s *GoogleGeminiService) genaiClient() (*genai.Client, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client == nil {
+		// Background context: a canceled request must not poison the
+		// singleton, and a failed init is retried on the next call.
+		client, err := genai.NewClient(context.Background(), &genai.ClientConfig{
+			APIKey: s.apiKey,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("failed to create genai client: %w", err)
+		}
+		s.client = client
+	}
+	return s.client, nil
+}
 
 // SupportsImageReferences reports whether the service accepts reference images.
 // Gemini image models accept inline image parts alongside the prompt.
@@ -44,30 +100,16 @@ func (s *GoogleGeminiService) GenerateImage(
 	ctx context.Context,
 	prompt string,
 	references []mediadomain.ImageReference,
+	size mediadomain.GenerationSize,
 ) ([]byte, error) {
-	if s.client == nil {
-		var err error
-		s.client, err = genai.NewClient(ctx, &genai.ClientConfig{
-			APIKey: s.apiKey,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("failed to create genai client: %w", err)
-		}
-	}
-	if s.config == nil {
-		s.config = &genai.GenerateContentConfig{}
-		if s.size != "" || s.aspectRatio != "" {
-			s.config.ImageConfig = &genai.ImageConfig{}
-			if s.size != "" {
-				s.config.ImageConfig.ImageSize = s.size
-			}
-			if s.aspectRatio != "" {
-				s.config.ImageConfig.AspectRatio = s.aspectRatio
-			}
-		}
+	client, err := s.genaiClient()
+	if err != nil {
+		return nil, err
 	}
 
-	result, err := s.client.Models.GenerateContent(ctx, s.model, buildGeminiContents(prompt, references), s.config)
+	config := buildGeminiConfig(size, s.size, s.aspectRatio)
+
+	result, err := client.Models.GenerateContent(ctx, s.model, buildGeminiContents(prompt, references), config)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate image: %w", err)
 	}

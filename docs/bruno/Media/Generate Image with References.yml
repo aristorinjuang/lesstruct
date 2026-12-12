@@ -16,9 +16,12 @@ http:
         type: file
         value:
           - ./logo.png
-      - name: og
+      - name: width
         type: text
-        value: true
+        value: "800"
+      - name: height
+        type: text
+        value: "400"
   auth: inherit
 
 settings:

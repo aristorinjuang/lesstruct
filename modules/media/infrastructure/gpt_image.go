@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/textproto"
+	"sync"
 
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
@@ -112,6 +113,7 @@ func buildImageEditBody(
 // OpenAI-compatible image API (e.g. Meta Model API for Muse Image); empty
 // keeps OpenAI's default endpoint.
 type GPTImageService struct {
+	mu      sync.Mutex
 	client  *openai.Client // singleton client
 	apiKey  string
 	baseURL string
@@ -121,25 +123,44 @@ type GPTImageService struct {
 
 var _ mediadomain.ImageGenerationService = (*GPTImageService)(nil)
 
+// openaiClient lazily builds the singleton client under a mutex so
+// concurrent generations share one client safely.
+func (s *GPTImageService) openaiClient() *openai.Client {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client == nil {
+		options := []option.RequestOption{option.WithAPIKey(s.apiKey)}
+		if s.baseURL != "" {
+			options = append(options, option.WithBaseURL(s.baseURL))
+		}
+		client := openai.NewClient(options...)
+		s.client = &client
+	}
+	return s.client
+}
+
 // editImage generates a single image guided by reference images using the
 // image edits endpoint.
 func (s *GPTImageService) editImage(
 	ctx context.Context,
 	prompt string,
 	references []mediadomain.ImageReference,
+	size string,
 ) ([]byte, error) {
 	if s.baseURL != "" {
-		return s.editImageCompatible(ctx, prompt, references)
+		return s.editImageCompatible(ctx, prompt, references, size)
 	}
 	params := openai.ImageEditParams{
 		Model:  s.model,
 		Prompt: prompt,
 		Image:  openai.ImageEditParamsImageUnion{OfFileArray: buildImageEditFiles(references)},
 		N:      openai.Int(1),
-		Size:   openai.ImageEditParamsSize(s.size),
+	}
+	if size != "" {
+		params.Size = openai.ImageEditParamsSize(size)
 	}
 
-	response, err := s.client.Images.Edit(ctx, params)
+	response, err := s.openaiClient().Images.Edit(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("failed to edit image: %w", err)
 	}
@@ -156,14 +177,15 @@ func (s *GPTImageService) editImageCompatible(
 	ctx context.Context,
 	prompt string,
 	references []mediadomain.ImageReference,
+	size string,
 ) ([]byte, error) {
-	body, contentType, err := buildImageEditBody(s.model, prompt, s.size, references)
+	body, contentType, err := buildImageEditBody(s.model, prompt, size, references)
 	if err != nil {
 		return nil, err
 	}
 
 	var response openai.ImagesResponse
-	err = s.client.Post(
+	err = s.openaiClient().Post(
 		ctx,
 		"images/edits",
 		nil,
@@ -188,28 +210,27 @@ func (s *GPTImageService) GenerateImage(
 	ctx context.Context,
 	prompt string,
 	references []mediadomain.ImageReference,
+	size mediadomain.GenerationSize,
 ) ([]byte, error) {
-	if s.client == nil {
-		options := []option.RequestOption{option.WithAPIKey(s.apiKey)}
-		if s.baseURL != "" {
-			options = append(options, option.WithBaseURL(s.baseURL))
-		}
-		client := openai.NewClient(options...)
-		s.client = &client
+	effectiveSize := canonicalGPTSize(size)
+	if effectiveSize == "" {
+		effectiveSize = s.size
 	}
 
 	if len(references) > 0 {
-		return s.editImage(ctx, prompt, references)
+		return s.editImage(ctx, prompt, references, effectiveSize)
 	}
 
 	params := openai.ImageGenerateParams{
 		Model:  s.model,
 		Prompt: prompt,
 		N:      openai.Int(1),
-		Size:   openai.ImageGenerateParamsSize(s.size),
+	}
+	if effectiveSize != "" {
+		params.Size = openai.ImageGenerateParamsSize(effectiveSize)
 	}
 
-	response, err := s.client.Images.Generate(ctx, params)
+	response, err := s.openaiClient().Images.Generate(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate image: %w", err)
 	}

@@ -34,6 +34,19 @@ type MediaProjection struct {
 	UpdatedAt        time.Time                           `json:"updatedAt"`
 }
 
+// GenerateImageRequest is the JSON body of the agent media-generate
+// endpoint. At most one sizing mode applies: og (exact 1200x630),
+// aspectRatio (e.g. "16:9"), or width+height (exact custom pixels).
+// referenceMediaIds names existing library media reused as references.
+type GenerateImageRequest struct {
+	Prompt            string `json:"prompt"`
+	OG                bool   `json:"og,omitempty"`
+	AspectRatio       string `json:"aspectRatio,omitempty"`
+	Width             int    `json:"width,omitempty"`
+	Height            int    `json:"height,omitempty"`
+	ReferenceMediaIDs []int  `json:"referenceMediaIds,omitempty"`
+}
+
 // MediaResponse wraps a projected media item for the agent media responses.
 // Envelope body: {"data":{"media":{...}}}.
 type MediaResponse struct {

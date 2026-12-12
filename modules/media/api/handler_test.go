@@ -22,11 +22,9 @@ import (
 	mediaapi "github.com/aristorinjuang/lesstruct/modules/media/api"
 	apimocks "github.com/aristorinjuang/lesstruct/modules/media/api/mocks"
 	media "github.com/aristorinjuang/lesstruct/modules/media/domain"
-	mediamocks "github.com/aristorinjuang/lesstruct/modules/media/domain/mocks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	ximagewebp "golang.org/x/image/webp"
 )
 
 // stubRoles is a test-only role registry granting the media capability to a
@@ -119,18 +117,6 @@ func makeTestPNG(t *testing.T, width, height int) []byte {
 	return buf.Bytes()
 }
 
-// isOGWebP reports whether data is a WebP image of exactly the Open Graph size.
-func isOGWebP(data []byte) bool {
-	if len(data) < 12 || string(data[0:4]) != "RIFF" || string(data[8:12]) != "WEBP" {
-		return false
-	}
-	img, err := ximagewebp.Decode(bytes.NewReader(data))
-	if err != nil {
-		return false
-	}
-	return img.Bounds().Dx() == media.OGImageWidth && img.Bounds().Dy() == media.OGImageHeight
-}
-
 func TestMediaHandler_Upload_Duplicate(t *testing.T) {
 	tests := []struct {
 		name string
@@ -159,7 +145,7 @@ func TestMediaHandler_Upload_Duplicate(t *testing.T) {
 				mock.AnythingOfType("media.UploadRequest"),
 			).Return((*media.Media)(nil), dupErr)
 
-			handler := mediaapi.NewMediaHandler(mockService, nil, nil)
+			handler := mediaapi.NewMediaHandler(mockService, nil)
 
 			imgData := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
 			body, contentType := createMultipartFormData(t, "image", "sunset.jpg", imgData)
@@ -216,7 +202,7 @@ func TestMediaHandler_Upload_Force(t *testing.T) {
 				mock.AnythingOfType("media.UploadRequest"),
 			).Return(forceMedia, nil)
 
-			handler := mediaapi.NewMediaHandler(mockService, nil, nil)
+			handler := mediaapi.NewMediaHandler(mockService, nil)
 
 			imgData := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
 			body, contentType := createMultipartFormData(t, "image", "sunset.jpg", imgData)
@@ -259,7 +245,7 @@ func TestMediaHandler_Upload_ForceInvalidParam(t *testing.T) {
 				mock.AnythingOfType("media.UploadRequest"),
 			).Return(uploadedMedia, nil)
 
-			handler := mediaapi.NewMediaHandler(mockService, nil, nil)
+			handler := mediaapi.NewMediaHandler(mockService, nil)
 
 			imgData := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
 			body, contentType := createMultipartFormData(t, "image", "photo.jpg", imgData)
@@ -344,7 +330,7 @@ func TestMediaHandler_Upload_OtherErrors(t *testing.T) {
 				mock.AnythingOfType("media.UploadRequest"),
 			).Return((*media.Media)(nil), tt.serviceError)
 
-			handler := mediaapi.NewMediaHandler(mockService, nil, nil)
+			handler := mediaapi.NewMediaHandler(mockService, nil)
 
 			imgData := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
 			body, contentType := createMultipartFormData(t, "image", "test.png", imgData)
@@ -438,7 +424,7 @@ func TestMediaHandler_GetMediaByID_Variants(t *testing.T) {
 			mockService := apimocks.NewMockMediaServiceInterface(t)
 			mockService.EXPECT().GetByID(mock.Anything, 1).Return(mediaItem, nil)
 
-			handler := mediaapi.NewMediaHandler(mockService, nil, nil)
+			handler := mediaapi.NewMediaHandler(mockService, nil)
 
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/media/1", nil)
 			req.SetPathValue("id", "1")
@@ -601,7 +587,7 @@ func TestMediaHandler_GetMedia(t *testing.T) {
 				).Return(tt.mockTotal, nil)
 			}
 
-			handler := mediaapi.NewMediaHandler(mockService, nil, nil)
+			handler := mediaapi.NewMediaHandler(mockService, nil)
 
 			req := httptest.NewRequest(http.MethodGet, tt.target, nil)
 			req = req.WithContext(kernel.ContextWithPrincipal(req.Context(), principal))
@@ -704,7 +690,7 @@ func TestMediaHandler_GetMedia_NonAdminScopePassedThrough(t *testing.T) {
 		"",
 	).Return(0, nil)
 
-	handler := mediaapi.NewMediaHandler(mockService, nil, nil)
+	handler := mediaapi.NewMediaHandler(mockService, nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/media", nil)
 	req = req.WithContext(kernel.ContextWithPrincipal(req.Context(), buyer))
@@ -786,7 +772,7 @@ func TestMediaHandler_GenerateImage(t *testing.T) {
 			name:              "error - generation fails",
 			setupImageGen:     true,
 			requestBody:       `{"prompt":"fail"}`,
-			mockGenerateError: errors.New("API error"),
+			mockGenerateError: errors.Join(media.ErrImageGenerationFailed, errors.New("API error")),
 			expectGenerate:    true,
 			wantRefCount:      0,
 			expectedStatus:    http.StatusInternalServerError,
@@ -870,10 +856,11 @@ func TestMediaHandler_GenerateImage(t *testing.T) {
 			refFiles: []generateTestFile{
 				{filename: "ref.png", data: pngHeader},
 			},
-			expectRefsCheck: true,
-			supportsRefs:    false,
-			expectedStatus:  http.StatusBadRequest,
-			expectedCode:    "references_not_supported",
+			expectGenerate:    true,
+			mockGenerateError: media.ErrImageReferencesNotSupported,
+			wantRefCount:      1,
+			expectedStatus:    http.StatusBadRequest,
+			expectedCode:      "references_not_supported",
 		},
 		{
 			name:          "error - multipart missing prompt",
@@ -922,15 +909,15 @@ func TestMediaHandler_GenerateImage(t *testing.T) {
 			expectedCode:   "invalid_request",
 		},
 		{
-			name:             "error - og crop fails on invalid image",
-			setupImageGen:    true,
-			requestBody:      `{"prompt":"A sunset","og":true}`,
-			mockImageBytes:   []byte{0x89, 0x50, 0x4E, 0x47},
-			expectGenerate:   true,
-			wantRefCount:     0,
-			wantPromptSuffix: true,
-			expectedStatus:   http.StatusInternalServerError,
-			expectedCode:     "generation_failed",
+			name:              "error - generation fails after sizing",
+			setupImageGen:     true,
+			requestBody:       `{"prompt":"A sunset","og":true}`,
+			mockGenerateError: errors.Join(media.ErrImageGenerationFailed, errors.New("decode failed")),
+			expectGenerate:    true,
+			wantRefCount:      0,
+			wantPromptSuffix:  true,
+			expectedStatus:    http.StatusInternalServerError,
+			expectedCode:      "generation_failed",
 		},
 	}
 
@@ -938,55 +925,33 @@ func TestMediaHandler_GenerateImage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			mockService := apimocks.NewMockMediaServiceInterface(t)
 
-			var imageGenService media.ImageGenerationService
-			if tt.setupImageGen {
-				mockImageGen := mediamocks.NewMockImageGenerationService(t)
-				if tt.expectRefsCheck {
-					mockImageGen.EXPECT().SupportsImageReferences().Return(tt.supportsRefs)
+			mockService.EXPECT().IsImageGenerationEnabled().Return(tt.setupImageGen)
+			if tt.expectGenerate {
+				genErr := tt.mockGenerateError
+				if genErr == nil {
+					genErr = tt.mockSaveError
 				}
-				if tt.expectGenerate {
-					var promptMatcher any = mock.Anything
-					if tt.wantPromptSuffix {
-						promptMatcher = mock.MatchedBy(func(prompt string) bool {
-							return strings.Contains(prompt, media.OpenGraphPromptSuffix)
-						})
-					}
-					mockImageBytes := tt.mockImageBytes
-					if mockImageBytes == nil {
-						mockImageBytes = []byte{0x89, 0x50, 0x4E, 0x47}
-					}
-					mockImageGen.EXPECT().GenerateImage(
-						mock.Anything,
-						promptMatcher,
-						mock.MatchedBy(func(refs []media.ImageReference) bool {
-							return len(refs) == tt.wantRefCount
-						}),
-					).Return(mockImageBytes, tt.mockGenerateError)
-					if tt.expectSave {
-						var saveMatcher any = mock.Anything
-						if tt.wantOGSize {
-							saveMatcher = mock.MatchedBy(func(data []byte) bool {
-								return isOGWebP(data)
-							})
+				mockService.EXPECT().GenerateImage(
+					mock.Anything,
+					mock.MatchedBy(func(req media.GenerateImageRequest) bool {
+						if len(req.References) != tt.wantRefCount {
+							return false
 						}
-						mockService.EXPECT().GenerateFromBytes(
-							mock.Anything,
-							saveMatcher,
-							mock.Anything,
-							mock.Anything,
-							mock.Anything,
-						).Return(&media.Media{
-							ID:               100,
-							OriginalFilename: "ai-generated-20260605-120000.webp",
-							URL:              "http://localhost:8080/uploads/media/abc123.webp",
-							AltText:          "A beautiful sunset",
-						}, tt.mockSaveError)
-					}
-				}
-				imageGenService = mockImageGen
+						if tt.wantPromptSuffix && !req.Size.OG {
+							return false
+						}
+						return true
+					}),
+					mock.Anything,
+				).Return(&media.Media{
+					ID:               100,
+					OriginalFilename: "ai-generated-20260605-120000.webp",
+					URL:              "http://localhost:8080/uploads/media/abc123.webp",
+					AltText:          "A beautiful sunset",
+				}, genErr)
 			}
 
-			handler := mediaapi.NewMediaHandler(mockService, imageGenService, nil)
+			handler := mediaapi.NewMediaHandler(mockService, nil)
 
 			var body *bytes.Buffer
 			contentType := "application/json"
@@ -1016,11 +981,11 @@ func TestMediaHandler_GenerateImage(t *testing.T) {
 	}
 }
 
-// TestMediaHandler_GenerateImage_ClampsAltText verifies the generate endpoint
-// saves an over-long generation prompt as clamped alt text instead of failing
-// the domain's 500-rune alt-text validation. The OG composition suffix must
-// never leak into alt text either.
-func TestMediaHandler_GenerateImage_ClampsAltText(t *testing.T) {
+// TestMediaHandler_GenerateImage_ForwardsPrompt verifies the handler passes
+// the trimmed prompt and resolved size to the domain service untouched: alt
+// text clamping and the OG composition suffix live in the domain now, so the
+// handler must never leak the suffix into the prompt it forwards.
+func TestMediaHandler_GenerateImage_ForwardsPrompt(t *testing.T) {
 	longPrompt := strings.Repeat("a vivid landscape with mountains ", 20)
 
 	tests := []struct {
@@ -1028,11 +993,11 @@ func TestMediaHandler_GenerateImage_ClampsAltText(t *testing.T) {
 		og   bool
 	}{
 		{
-			name: "long prompt saved as clamped alt text",
+			name: "long prompt forwarded trimmed",
 			og:   false,
 		},
 		{
-			name: "og suffix excluded from alt text",
+			name: "og prompt forwarded without suffix",
 			og:   true,
 		},
 	}
@@ -1040,26 +1005,19 @@ func TestMediaHandler_GenerateImage_ClampsAltText(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			mockService := apimocks.NewMockMediaServiceInterface(t)
-			mockImageGen := mediamocks.NewMockImageGenerationService(t)
-			mockImageGen.EXPECT().GenerateImage(
-				mock.Anything,
-				mock.Anything,
-				mock.Anything,
-			).Return(makeTestPNG(t, 800, 600), nil)
+			mockService.EXPECT().IsImageGenerationEnabled().Return(true)
 
-			var gotAltText string
-			mockService.EXPECT().GenerateFromBytes(
+			var gotReq media.GenerateImageRequest
+			mockService.EXPECT().GenerateImage(
 				mock.Anything,
-				mock.Anything,
-				mock.Anything,
-				mock.MatchedBy(func(alt string) bool {
-					gotAltText = alt
+				mock.MatchedBy(func(req media.GenerateImageRequest) bool {
+					gotReq = req
 					return true
 				}),
 				mock.Anything,
 			).Return(&media.Media{ID: 100}, nil)
 
-			handler := mediaapi.NewMediaHandler(mockService, mockImageGen, nil)
+			handler := mediaapi.NewMediaHandler(mockService, nil)
 
 			requestBody := `{"prompt":"` + longPrompt + `"}`
 			if tt.og {
@@ -1074,10 +1032,9 @@ func TestMediaHandler_GenerateImage_ClampsAltText(t *testing.T) {
 			handler.GenerateImage(w, req)
 
 			require.Equal(t, http.StatusCreated, w.Code)
-			require.NotEmpty(t, gotAltText)
-			assert.LessOrEqual(t, len([]rune(gotAltText)), media.MaxAltTextLength)
-			assert.True(t, strings.HasPrefix(longPrompt, gotAltText), "alt text should be a prompt prefix")
-			assert.NotContains(t, gotAltText, media.OpenGraphPromptSuffix)
+			assert.Equal(t, strings.TrimSpace(longPrompt), gotReq.Prompt)
+			assert.NotContains(t, gotReq.Prompt, media.OpenGraphPromptSuffix)
+			assert.Equal(t, tt.og, gotReq.Size.OG)
 		})
 	}
 }
@@ -1203,7 +1160,7 @@ func TestMediaHandler_RoleGate(t *testing.T) {
 			if tt.withRoleSvc {
 				opts = append(opts, mediaapi.WithMediaRoleService(tt.roleSvc))
 			}
-			handler := mediaapi.NewMediaHandler(mockService, nil, nil, opts...)
+			handler := mediaapi.NewMediaHandler(mockService, nil, opts...)
 
 			status := tt.endpoint(t, handler)
 			require.Equal(t, tt.expectedStatus, status)
@@ -1257,7 +1214,7 @@ func TestMediaHandler_Upload_FailureCategories(t *testing.T) {
 				mock.AnythingOfType("media.UploadRequest"),
 			).Return((*media.Media)(nil), tt.serviceError)
 
-			handler := mediaapi.NewMediaHandler(mockService, nil, nil)
+			handler := mediaapi.NewMediaHandler(mockService, nil)
 
 			imgData := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
 			body, contentType := createMultipartFormData(t, "image", "test.png", imgData)
@@ -1296,7 +1253,7 @@ func TestMediaHandler_Upload_LogsServerErrors(t *testing.T) {
 		mock.AnythingOfType("media.UploadRequest"),
 	).Return((*media.Media)(nil), errors.New("disk full"))
 
-	handler := mediaapi.NewMediaHandler(mockService, nil, nil)
+	handler := mediaapi.NewMediaHandler(mockService, nil)
 
 	imgData := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
 	body, contentType := createMultipartFormData(t, "image", "test.png", imgData)
