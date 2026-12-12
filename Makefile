@@ -35,7 +35,7 @@ MOCKERY_VERSION := v3.8.1
 # `go run pkg@version` invocations below also bypass PATH entirely, so stale
 # tool binaries elsewhere on the system cannot shadow the pinned versions.
 # Keep the version in sync with the `toolchain` directive in go.mod.
-GOTOOLCHAIN_VERSION := go1.27.4
+GOTOOLCHAIN_VERSION := go1.27.5
 
 # SUBMODULES lists every nested Go module covered by the test/lint gates
 # alongside the root module. Add each new modules/<name> here on creation.
@@ -143,7 +143,7 @@ build-ecommerce:
 # verifies the workspace still builds through a throwaway file proxy (the
 # tags do not exist yet, so the real proxy cannot resolve them; only the
 # Lesstruct modules are exempted from checksum verification via GONOSUMDB —
-# a blanket GOSUMDB=off breaks the pinned go1.27.4 toolchain download the
+# a blanket GOSUMDB=off breaks the pinned go1.27.5 toolchain download the
 # lint gate needs), and prints the commit, tag, push, and verify sequence.
 # It never commits or tags by itself: review the diff, run the gates, then
 # follow the printed steps.

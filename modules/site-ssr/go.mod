@@ -2,7 +2,7 @@ module github.com/aristorinjuang/lesstruct/modules/site-ssr
 
 go 1.27
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/aristorinjuang/lesstruct/kernel v1.9.0
@@ -23,5 +23,5 @@ require (
 	github.com/stretchr/objx v0.5.3 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	golang.org/x/image v0.45.0 // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 )

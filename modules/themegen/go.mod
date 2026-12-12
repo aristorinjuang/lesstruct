@@ -2,7 +2,7 @@ module github.com/aristorinjuang/lesstruct/modules/themegen
 
 go 1.27
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/aristorinjuang/lesstruct/kernel v1.9.0
@@ -10,7 +10,7 @@ require (
 	github.com/openai/openai-go v1.12.0
 	github.com/stretchr/testify v1.11.1
 	github.com/tdewolff/minify/v2 v2.24.3
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.64.0
 )
 
 require (

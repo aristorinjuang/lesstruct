@@ -2,7 +2,7 @@ module github.com/aristorinjuang/lesstruct/modules/importers
 
 go 1.27
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/BurntSushi/toml v1.6.0
@@ -13,7 +13,7 @@ require (
 	github.com/aristorinjuang/lesstruct/modules/seo v1.9.0
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/image v0.45.0
-	golang.org/x/net v0.62.0
+	golang.org/x/net v0.64.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 

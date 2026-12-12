@@ -33,7 +33,7 @@ _This file contains critical rules and patterns that AI agents must follow when 
 - **openai/openai-go** 1.12.0 — text generation (OpenAI-compatible APIs via `AI_TEXT_GENERATION_BASE_URL`) and GPT/Muse image generation (via `AI_IMAGE_GENERATION_BASE_URL`)
 - **deepteams/webp** 1.2.1 + **golang.org/x/image** 0.45.0 — image transcoding for media uploads
 - **spf13/cobra** 1.10.2 — CLI framework (`cmd/lesstruct-cli`)
-- **golang.org/x/crypto** 0.57.0, **golang.org/x/net** 0.60.0
+- **golang.org/x/crypto** 0.58.0, **golang.org/x/net** 0.64.0
 - **stretchr/testify** 1.11.1 — test assertions
 - **mockery** — mock generation (`make mock`)
 - **govulncheck** — vulnerability scanning (`make vulncheck`)
