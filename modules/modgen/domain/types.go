@@ -39,6 +39,10 @@ var (
 	ErrSizeLimitExceeded = errors.New("size limit exceeded")
 	// ErrGenerationFailed reports an AI generation or repair failure.
 	ErrGenerationFailed = errors.New("generation failed")
+	// ErrOutputBudgetExhausted reports a model that spent its whole output
+	// budget on reasoning and returned no content, even after one retry
+	// with a larger budget.
+	ErrOutputBudgetExhausted = errors.New("output budget exhausted")
 	// ErrProjectExists reports an install colliding with an existing project.
 	ErrProjectExists = errors.New("project exists")
 	// ErrProjectNotFound reports a lookup for a missing project.

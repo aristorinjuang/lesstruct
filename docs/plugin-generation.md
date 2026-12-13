@@ -35,7 +35,11 @@ Open **Plugin Generator** (`/admin/plugin-generator`) and write a brief —
 (`http_get`, `log_info`, …). Generation runs in the background (server
 budget 120 seconds; builds have their own 5-minute budget): the panel
 shows the current step and elapsed time, the page can be left, and a
-header chip tracks the job until the result lands.
+header chip tracks the job until the result lands. Every completed run
+returns its token usage (`data.usage`: prompt, completion, and reasoning
+tokens summed over every model call) for metering; see
+[configuration.md](configuration.md) for the reasoning-effort and
+output-budget settings.
 
 Every result passes the same gate the host trusts: file contract and Go
 parse always, plus hook-export and host-function policy, plus a
@@ -124,6 +128,15 @@ out — downloads are binary. See [mcp.md](mcp.md) for the tool catalog.
   malformed model response is re-asked once before that); the response
   `details` (CLI `--output json`, MCP error text) carry the final
   findings.
+- `500 output_budget_exhausted` — the model used its whole output budget
+  on reasoning and returned no content (the server already retried once
+  at twice the `AI_PLUGGEN_MAX_COMPLETION_TOKENS` budget — 65536 by
+  default). Set `AI_PLUGGEN_REASONING_EFFORT=minimal` (default `low`),
+  raise the token budget when the provider allows it, or switch models.
+  The failed run's token usage rides in `error.details.usage`. If the
+  provider instead answers 400 naming `reasoning_effort` or
+  `max_completion_tokens`, set `AI_PLUGGEN_REASONING_EFFORT=off` (or lower
+  the token budget) — some providers reject fields they do not support.
 - `500 build_failed: module[lesstruct] not instantiated` at startup-load —
   a manually copied `.wasm` whose `.manifest` sidecar was left behind (or
   predates the sidecar shipping in downloads): copy the

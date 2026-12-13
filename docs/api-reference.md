@@ -888,6 +888,8 @@ Generate a theme from a natural-language brief. Validates and auto-installs as i
 
 Warnings (for example an external `url()` host) keep `valid: true` and surface in `validation.findings`. The admin panel no longer renders the report — it toasts the first error finding instead — but `validation.findings` stays in the contract for machine consumers (MCP/CLI). When the validation gate still fails after the repair loop, the API answers `500 generation_failed` and repeats the final findings in `error.details` (`{ "valid": false, "findings": [...] }`).
 
+**Token usage:** `data.usage` carries `{ "promptTokens": N, "completionTokens": N, "reasoningTokens": N, "totalTokens": N }` summed over every model call of the run (completion includes reasoning) so hosts can meter it; the key is omitted when the provider reported no usage. On failure the same object rides in `error.details.usage` next to the findings. The Go client decodes it via `client.DataUsage`, `GenerationJob.Usage`, `APIError.Usage`, and `JobErrorInfo.Usage` (`pkg/apiv1`). If the model spends its whole output budget on reasoning and returns an empty completion — after one retry at twice the budget — the API answers `500 output_budget_exhausted` ("The model used its output budget on reasoning") instead of `generation_failed`.
+
 #### Asynchronous generation
 
 Send `Prefer: respond-async` to start the work as a background job instead of holding the request open:
@@ -968,6 +970,8 @@ Generate a WASM plugin project from a natural-language brief. Validates and inst
 
 Warnings keep `valid: true` and surface in `validation.findings`. When the validation gate still fails after the repair loop, the API answers `500 generation_failed` and repeats the final findings in `error.details` (`{ "valid": false, "findings": [...] }`). Compile the result with TinyGo (`tinygo build -o <name>.wasm -target=wasi main.go`) and drop the `.wasm` into `plugins/`.
 
+**Token usage:** `data.usage` carries `{ "promptTokens": N, "completionTokens": N, "reasoningTokens": N, "totalTokens": N }` summed over every model call of the run (completion includes reasoning) so hosts can meter it; the key is omitted when the provider reported no usage. On failure the same object rides in `error.details.usage` next to the findings. The Go client decodes it via `client.DataUsage`, `GenerationJob.Usage`, `APIError.Usage`, and `JobErrorInfo.Usage` (`pkg/apiv1`). If the model spends its whole output budget on reasoning and returns an empty completion — after one retry at twice the budget — the API answers `500 output_budget_exhausted` ("The model used its output budget on reasoning") instead of `generation_failed`.
+
 ### Build
 
 ```
@@ -1035,6 +1039,8 @@ Generate a Tier 1 Go module project from a natural-language brief. Validates and
 > `go.mod` must require the host kernel version with no `replace` directives; `domain/` must import no transport, SQL, or `lesstruct/internal`; every `api/` handler must write through `kernel/httpx`; migrations must be idempotent with no cross-module foreign keys.
 
 Warnings keep `valid: true` and surface in `validation.findings` — including unrequested surfaces the model added beyond the brief and the tier-guidance nudge when a hook-shaped brief fits a Tier 2 plugin better. When the validation gate still fails after the repair loop, the API answers `500 generation_failed` and repeats the final findings in `error.details` (`{ "valid": false, "findings": [...] }`). Tier 1 modules link at compile time: download the project, copy the tree into `modules/<name>/` in a source checkout, wire a custom edition, and rebuild — there is no runtime install.
+
+**Token usage:** `data.usage` carries `{ "promptTokens": N, "completionTokens": N, "reasoningTokens": N, "totalTokens": N }` summed over every model call of the run (completion includes reasoning) so hosts can meter it; the key is omitted when the provider reported no usage. On failure the same object rides in `error.details.usage` next to the findings. The Go client decodes it via `client.DataUsage`, `GenerationJob.Usage`, `APIError.Usage`, and `JobErrorInfo.Usage` (`pkg/apiv1`). If the model spends its whole output budget on reasoning and returns an empty completion — after one retry at twice the budget — the API answers `500 output_budget_exhausted` ("The model used its output budget on reasoning") instead of `generation_failed`.
 
 #### Asynchronous generation
 

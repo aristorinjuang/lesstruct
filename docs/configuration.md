@@ -246,6 +246,8 @@ When `AI_THEMGEN_API_KEY` or `AI_TEXT_GENERATION_API_KEY` is set, the admin pane
 | `AI_THEMGEN_API_KEY` | empty | Dedicated API key for theme generation. Falls back to `AI_TEXT_GENERATION_API_KEY`. |
 | `AI_THEMGEN_BASE_URL` | empty | Override the API base URL. Falls back to `AI_TEXT_GENERATION_BASE_URL`. |
 | `AI_THEMGEN_MODEL` | empty | Chat model name. Falls back to `AI_TEXT_GENERATION_MODEL`, then `gpt-5-mini`. |
+| `AI_THEMGEN_REASONING_EFFORT` | `low` | `reasoning_effort` sent with every theme-generation completion: `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `off`, or `none` (`off` and `none` omit the field for models that reject it). Reasoning models spend part of the output budget on reasoning tokens, so the effort also shapes how much of the budget reasoning consumes. |
+| `AI_THEMGEN_MAX_COMPLETION_TOKENS` | `65536` | First-attempt `max_completion_tokens` for theme generation. A completion that returns empty with `finish_reason: "length"` (the model spent the budget reasoning) retries once at twice this value. Lower it for providers with smaller output caps so the retry still fits. |
 | `THEMES_DIR` | `themes` | Filesystem root for installed themes (one dir per theme). |
 
 The `[theme]` block in `config.toml` holds the active installed theme (`active = ""` = embedded default). It is managed by `POST /api/v1/themegen/themes/{name}/activate`; `THEME_DIR` overrides it when set.
@@ -259,6 +261,8 @@ When `AI_PLUGGEN_API_KEY` or `AI_TEXT_GENERATION_API_KEY` is set, the admin pane
 | `AI_PLUGGEN_API_KEY` | empty | Dedicated API key for plugin generation. Falls back to `AI_TEXT_GENERATION_API_KEY`. |
 | `AI_PLUGGEN_BASE_URL` | empty | Override the API base URL. Falls back to `AI_TEXT_GENERATION_BASE_URL`. |
 | `AI_PLUGGEN_MODEL` | empty | Chat model name. Falls back to `AI_TEXT_GENERATION_MODEL`, then `gpt-5-mini`. |
+| `AI_PLUGGEN_REASONING_EFFORT` | `low` | `reasoning_effort` sent with every plugin-generation completion: `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, or `off` (omits the field). See `AI_THEMGEN_REASONING_EFFORT`. |
+| `AI_PLUGGEN_MAX_COMPLETION_TOKENS` | `65536` | First-attempt `max_completion_tokens` for plugin generation; a length-truncated empty completion retries once at twice this value. Lower it for providers with smaller output caps so the retry still fits. See `AI_THEMGEN_MAX_COMPLETION_TOKENS`. |
 | `PLUGIN_BUILD_ENABLED` | `false` | Opt in to server-side plugin builds: compile with TinyGo and install into `plugins/` on the server. |
 | `TINYGO_PATH` | `tinygo` | TinyGo binary used for server-side builds (PATH lookup by default). |
 | `PLUGIN_BUILD_TIMEOUT` | `5m` | Overall deadline for one server-side build (Go duration). |
@@ -274,6 +278,8 @@ With `MODULE_APPLY_ENABLED=true` (plus a Go toolchain and a source checkout at t
 | `AI_MODGEN_API_KEY` | empty | Dedicated API key for module generation. Falls back to `AI_TEXT_GENERATION_API_KEY`. |
 | `AI_MODGEN_BASE_URL` | empty | Override the API base URL. Falls back to `AI_TEXT_GENERATION_BASE_URL`. |
 | `AI_MODGEN_MODEL` | empty | Chat model name. Falls back to `AI_TEXT_GENERATION_MODEL`, then `gpt-5-mini`. |
+| `AI_MODGEN_REASONING_EFFORT` | `low` | `reasoning_effort` sent with every module-generation completion: `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, or `off` (omits the field). See `AI_THEMGEN_REASONING_EFFORT`. |
+| `AI_MODGEN_MAX_COMPLETION_TOKENS` | `65536` | First-attempt `max_completion_tokens` for module generation; a length-truncated empty completion retries once at twice this value. Lower it for providers with smaller output caps so the retry still fits. See `AI_THEMGEN_MAX_COMPLETION_TOKENS`. |
 | `MODULE_APPLY_ENABLED` | `false` | Opt in to checkout applies: stage generated modules into the server's source checkout and verify them. |
 | `MODULE_APPLY_ROOT` | empty | Source checkout applies target. Empty means the server working directory. |
 | `GO_PATH` | `go` | Go toolchain used for apply verification (PATH lookup by default). |

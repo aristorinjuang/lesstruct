@@ -597,3 +597,121 @@ func TestLoad_SpeechToText(t *testing.T) {
 		})
 	}
 }
+
+func TestLoad_GeneratorReasoningBudgets(t *testing.T) {
+	tests := []struct {
+		name        string
+		setupEnv    func(*testing.T)
+		wantErr     bool
+		errMsg      string
+		checkConfig func(*testing.T, *appconfig.Config)
+	}{
+		{
+			name: "success - defaults are low effort with a 65536 budget",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				_ = os.Unsetenv("AI_THEMGEN_REASONING_EFFORT")
+				_ = os.Unsetenv("AI_THEMGEN_MAX_COMPLETION_TOKENS")
+				_ = os.Unsetenv("AI_PLUGGEN_REASONING_EFFORT")
+				_ = os.Unsetenv("AI_PLUGGEN_MAX_COMPLETION_TOKENS")
+				_ = os.Unsetenv("AI_MODGEN_REASONING_EFFORT")
+				_ = os.Unsetenv("AI_MODGEN_MAX_COMPLETION_TOKENS")
+			},
+			wantErr: false,
+			checkConfig: func(t *testing.T, cfg *appconfig.Config) {
+				assert.Equal(t, appconfig.ReasoningEffortLow, cfg.EffectiveThemGenReasoningEffort())
+				assert.Equal(t, 65536, cfg.EffectiveThemGenMaxCompletionTokens())
+				assert.Equal(t, appconfig.ReasoningEffortLow, cfg.EffectivePlugGenReasoningEffort())
+				assert.Equal(t, 65536, cfg.EffectivePlugGenMaxCompletionTokens())
+				assert.Equal(t, appconfig.ReasoningEffortLow, cfg.EffectiveModGenReasoningEffort())
+				assert.Equal(t, 65536, cfg.EffectiveModGenMaxCompletionTokens())
+			},
+		},
+		{
+			name: "success - per-generator values load and normalize",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				t.Setenv("AI_THEMGEN_REASONING_EFFORT", "XHigh")
+				t.Setenv("AI_THEMGEN_MAX_COMPLETION_TOKENS", "32768")
+				t.Setenv("AI_PLUGGEN_REASONING_EFFORT", "off")
+				t.Setenv("AI_PLUGGEN_MAX_COMPLETION_TOKENS", "2048")
+				t.Setenv("AI_MODGEN_REASONING_EFFORT", "minimal")
+				t.Setenv("AI_MODGEN_MAX_COMPLETION_TOKENS", "1024")
+			},
+			wantErr: false,
+			checkConfig: func(t *testing.T, cfg *appconfig.Config) {
+				assert.Equal(t, appconfig.ReasoningEffortXHigh, cfg.AIThemGenReasoningEffort)
+				assert.Equal(t, 32768, cfg.AIThemGenMaxCompletionTokens)
+				assert.Equal(t, appconfig.ReasoningEffortOff, cfg.AIPlugGenReasoningEffort)
+				assert.Equal(t, 2048, cfg.AIPlugGenMaxCompletionTokens)
+				assert.Equal(t, appconfig.ReasoningEffortMinimal, cfg.AIModGenReasoningEffort)
+				assert.Equal(t, 1024, cfg.AIModGenMaxCompletionTokens)
+			},
+		},
+		{
+			name: "error - unknown theme reasoning effort fails closed",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				t.Setenv("AI_THEMGEN_REASONING_EFFORT", "turbo")
+			},
+			wantErr: true,
+			errMsg:  "AI_THEMGEN_REASONING_EFFORT must be",
+		},
+		{
+			name: "error - zero plugin output budget fails closed",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				t.Setenv("AI_PLUGGEN_MAX_COMPLETION_TOKENS", "0")
+			},
+			wantErr: true,
+			errMsg:  "AI_PLUGGEN_MAX_COMPLETION_TOKENS must be positive",
+		},
+		{
+			name: "error - negative module output budget fails closed",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				t.Setenv("AI_MODGEN_MAX_COMPLETION_TOKENS", "-5")
+			},
+			wantErr: true,
+			errMsg:  "AI_MODGEN_MAX_COMPLETION_TOKENS must be positive",
+		},
+		{
+			name: "success - none effort is preserved for the adapter to omit",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				t.Setenv("AI_THEMGEN_REASONING_EFFORT", "none")
+			},
+			wantErr: false,
+			checkConfig: func(t *testing.T, cfg *appconfig.Config) {
+				assert.Equal(t, appconfig.ReasoningEffortNone, cfg.EffectiveThemGenReasoningEffort())
+			},
+		},
+		{
+			name: "error - non-numeric theme output budget fails closed",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				t.Setenv("AI_THEMGEN_MAX_COMPLETION_TOKENS", "32k")
+			},
+			wantErr: true,
+			errMsg:  "AI_THEMGEN_MAX_COMPLETION_TOKENS must be an integer",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.setupEnv(t)
+			cfg, err := appconfig.Load()
+
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.errMsg)
+				return
+			}
+			require.NoError(t, err)
+
+			if tt.checkConfig != nil {
+				tt.checkConfig(t, cfg)
+			}
+		})
+	}
+}

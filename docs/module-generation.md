@@ -38,7 +38,11 @@ module should implement (`routes`, `public_routes`, `migrations`,
 model infer them from the brief. Generation runs in the background (server
 budget 5 minutes): the panel shows the current step — drafting,
 validating, repairing, installing — and elapsed time, the page can be
-left, and a header chip tracks the job until the result lands.
+left, and a header chip tracks the job until the result lands. Every
+completed run returns its token usage (`data.usage`: prompt, completion,
+and reasoning tokens summed over every model call) for metering; see
+[configuration.md](configuration.md) for the reasoning-effort and
+output-budget settings.
 
 Every result passes the same gate the host trusts: the file contract
 (`go.mod` + `module.go` + `README.md` plus the domain/api/store/admin
@@ -182,6 +186,15 @@ See [mcp.md](mcp.md) for the tool catalog.
   malformed model response is re-asked once before that); the response
   `details` (CLI `--output json`, MCP error text) carry the final
   findings.
+- `500 output_budget_exhausted` — the model used its whole output budget
+  on reasoning and returned no content (the server already retried once
+  at twice the `AI_MODGEN_MAX_COMPLETION_TOKENS` budget — 65536 by
+  default). Set `AI_MODGEN_REASONING_EFFORT=minimal` (default `low`),
+  raise the token budget when the provider allows it, or switch models.
+  The failed run's token usage rides in `error.details.usage`. If the
+  provider instead answers 400 naming `reasoning_effort` or
+  `max_completion_tokens`, set `AI_MODGEN_REASONING_EFFORT=off` (or lower
+  the token budget) — some providers reject fields they do not support.
 - `400 invalid_surfaces` — a surface is outside the known vocabulary
   (`routes`, `public_routes`, `migrations`, `posttypes`, `roles`,
   `themes`, `admin`).

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/aristorinjuang/lesstruct/kernel"
+	"github.com/aristorinjuang/lesstruct/kernel/jobs"
 	"github.com/aristorinjuang/lesstruct/modules/plugingen/api"
 	plugingendomain "github.com/aristorinjuang/lesstruct/modules/plugingen/domain"
 	"github.com/go-chi/chi/v5"
@@ -22,6 +23,7 @@ import (
 
 type fakeService struct {
 	project       plugingendomain.Project
+	usage         jobs.TokenUsage
 	err           error
 	buildResult   plugingendomain.BuildResult
 	buildErr      error
@@ -31,8 +33,9 @@ type fakeService struct {
 	buildCalls    atomic.Int32
 }
 
-func (f *fakeService) Generate(_ context.Context, _ plugingendomain.Brief) (plugingendomain.Project, plugingendomain.ValidationReport, error) {
+func (f *fakeService) Generate(ctx context.Context, _ plugingendomain.Brief) (plugingendomain.Project, plugingendomain.ValidationReport, error) {
 	f.generateCalls.Add(1)
+	jobs.ReportUsage(ctx, f.usage)
 	if f.blockGenerate != nil {
 		<-f.blockGenerate
 	}

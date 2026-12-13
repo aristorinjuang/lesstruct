@@ -34,6 +34,8 @@
 | SEO metadata | Derived title/description/OG/canonical data produced at publish time or on demand. | `seo.GeneratedMetadata` |
 | Import job | An asynchronous WordPress/Hugo migration with warnings and a terminal status. | importer job store |
 | Generation job | An asynchronous AI generation (theme, plugin, module, or plugin build) with a stage and a terminal status, started with `Prefer: respond-async` and polled through its status endpoint. | `kernel/jobs` job store |
+| Token usage | Prompt, completion (including reasoning), reasoning, and total tokens summed over one generation run's model calls; hosts meter runs from it. | `kernel/jobs.TokenUsage` |
+| Output budget exhausted | A reasoning model spent its whole `max_completion_tokens` budget on reasoning and returned no content, even after one retry at double the budget. | `ErrOutputBudgetExhausted` (each generator domain) |
 
 ## Identity & Access
 

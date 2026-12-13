@@ -101,13 +101,13 @@ type installedProjectResponse struct {
 	Source    string   `json:"source"`
 }
 
-// discardLogger drops log lines. It backs the nil-logger fallback so the
-// handler is safe to construct in any context.
-type discardLogger struct{}
-
-func (discardLogger) Info(string, ...any) {}
-
-func (discardLogger) Error(string, ...any) {}
+// generationErrorDetails is the error.details payload for a failed
+// generation: the final validation report plus the run's token usage.
+type generationErrorDetails struct {
+	Valid    bool              `json:"valid"`
+	Findings []findingResponse `json:"findings"`
+	Usage    *jobs.TokenUsage  `json:"usage,omitempty"`
+}
 
 func toProjectResponse(project plugingendomain.Project) projectResponse {
 	return projectResponse{
@@ -135,6 +135,20 @@ func toValidationResponse(report plugingendomain.ValidationReport) validationRes
 		Valid:    report.Valid,
 		Findings: findings,
 	}
+}
+
+// toGenerationErrorDetails assembles the failure details: the final report
+// and, when any model call reported usage, the run's accumulated tokens.
+func toGenerationErrorDetails(report plugingendomain.ValidationReport, usage jobs.TokenUsage) generationErrorDetails {
+	validation := toValidationResponse(report)
+	details := generationErrorDetails{
+		Valid:    validation.Valid,
+		Findings: validation.Findings,
+	}
+	if usage != (jobs.TokenUsage{}) {
+		details.Usage = &usage
+	}
+	return details
 }
 
 func toInstalledProjectResponse(project plugingendomain.InstalledProject) installedProjectResponse {
@@ -173,6 +187,8 @@ func mapPluginError(err error) (int, string, string) {
 		return http.StatusInternalServerError, "build_failed", "Failed to build plugin"
 	case errors.Is(err, plugingendomain.ErrGenerationUnavailable):
 		return http.StatusServiceUnavailable, "generation_unavailable", "Plugin generation is not configured"
+	case errors.Is(err, plugingendomain.ErrOutputBudgetExhausted):
+		return http.StatusInternalServerError, "output_budget_exhausted", "The model used its output budget on reasoning"
 	case errors.Is(err, plugingendomain.ErrGenerationFailed):
 		return http.StatusInternalServerError, "generation_failed", "Failed to generate plugin"
 	default:
@@ -301,12 +317,17 @@ func (h *PluginGenHandler) queueSnapshot(runner *jobs.Runner) queueResponse {
 	return queueResponse{Running: running, Waiting: waiting}
 }
 
-// generationData is today's 200 data object for a generated project.
-func (h *PluginGenHandler) generationData(project plugingendomain.Project, report plugingendomain.ValidationReport) map[string]any {
-	return map[string]any{
+// generationData is today's 200 data object for a generated project, plus
+// the run's token usage when any model call reported it.
+func (h *PluginGenHandler) generationData(project plugingendomain.Project, report plugingendomain.ValidationReport, usage jobs.TokenUsage) map[string]any {
+	data := map[string]any{
 		"project":    toProjectResponse(project),
 		"validation": toValidationResponse(report),
 	}
+	if usage != (jobs.TokenUsage{}) {
+		data["usage"] = usage
+	}
+	return data
 }
 
 // buildData is today's 200 data object for a plugin build.
@@ -319,14 +340,17 @@ func (h *PluginGenHandler) buildData(result plugingendomain.BuildResult) map[str
 
 // runGeneration executes one generation job and maps its outcome.
 func (h *PluginGenHandler) runGeneration(ctx context.Context, brief plugingendomain.Brief) (json.RawMessage, *jobs.JobError) {
+	recorder := jobs.NewUsageRecorder()
+	ctx = jobs.WithUsageRecorder(ctx, recorder)
 	project, report, err := h.service.Generate(ctx, brief)
+	usage := recorder.Usage()
 	if err != nil {
 		status, code, message := mapPluginError(err)
 		h.logger.Error("Failed to generate plugin: %v", err)
-		details, _ := json.Marshal(toValidationResponse(report))
+		details, _ := json.Marshal(toGenerationErrorDetails(report, usage))
 		return nil, &jobs.JobError{Status: status, Code: code, Message: message, Details: details}
 	}
-	data, err := json.Marshal(h.generationData(project, report))
+	data, err := json.Marshal(h.generationData(project, report, usage))
 	if err != nil {
 		h.logger.Error("Failed to encode generated plugin: %v", err)
 		return nil, &jobs.JobError{Status: http.StatusInternalServerError, Code: "generation_failed", Message: "Failed to generate plugin"}
@@ -390,14 +414,17 @@ func (h *PluginGenHandler) generateAndWait(w http.ResponseWriter, r *http.Reques
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), generateTimeout)
 	defer cancel()
+	recorder := jobs.NewUsageRecorder()
+	ctx = jobs.WithUsageRecorder(ctx, recorder)
 	project, report, err := h.service.Generate(ctx, brief)
+	usage := recorder.Usage()
 	if err != nil {
 		status, code, message := mapPluginError(err)
 		h.logger.Error("Failed to generate plugin: %v", err)
-		sendErrorResponse(w, status, code, message, toValidationResponse(report))
+		sendErrorResponse(w, status, code, message, toGenerationErrorDetails(report, usage))
 		return
 	}
-	sendSuccessResponse(w, http.StatusOK, h.generationData(project, report))
+	sendSuccessResponse(w, http.StatusOK, h.generationData(project, report, usage))
 }
 
 // buildAsync starts a build job and answers 202 at once.
@@ -679,7 +706,7 @@ func (h *PluginGenHandler) buildTimeoutOrDefault() time.Duration {
 func NewPluginGenHandler(service PluginService, status PluginStatusReader, logger kernel.Logger, buildTimeout time.Duration, opts ...PluginGenHandlerOption) *PluginGenHandler {
 	runnerLogger := logger
 	if logger == nil {
-		logger = discardLogger{}
+		logger = kernel.DefaultLogger()
 	}
 	h := &PluginGenHandler{
 		service:      service,

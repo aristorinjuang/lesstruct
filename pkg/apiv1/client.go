@@ -96,6 +96,16 @@ func (e *APIError) Error() string {
 	return e.Message
 }
 
+// Usage returns the token usage carried in the error details, and whether
+// the details carried usage at all. A failed generation still reports the
+// tokens its model calls spent.
+func (e *APIError) Usage() (TokenUsage, bool) {
+	if e == nil {
+		return TokenUsage{}, false
+	}
+	return DataUsage(e.Details)
+}
+
 // CreateContentRequest is the agent content-create payload. It mirrors the
 // {data, error, meta} contract documented in docs/api-reference.md — the client
 // hard-codes it (it cannot import the server's DTO types).

@@ -78,6 +78,16 @@ type JobErrorInfo struct {
 	Details json.RawMessage `json:"details,omitempty"`
 }
 
+// Usage returns the token usage carried in the failure details, and whether
+// the details carried usage at all. A failed generation still reports the
+// tokens its model calls spent.
+func (e *JobErrorInfo) Usage() (TokenUsage, bool) {
+	if e == nil {
+		return TokenUsage{}, false
+	}
+	return DataUsage(e.Details)
+}
+
 // GenerationJob mirrors the server's job object for a generation or build.
 type GenerationJob struct {
 	Kind          string          `json:"kind"`
@@ -90,6 +100,12 @@ type GenerationJob struct {
 	BudgetSeconds int             `json:"budgetSeconds"`
 	Result        json.RawMessage `json:"result,omitempty"`
 	Error         *JobErrorInfo   `json:"error,omitempty"`
+}
+
+// Usage returns the token usage carried in the job's result, and whether
+// the result carried usage at all.
+func (j GenerationJob) Usage() (TokenUsage, bool) {
+	return DataUsage(j.Result)
 }
 
 // PendingJobError reports that the caller's deadline passed while a

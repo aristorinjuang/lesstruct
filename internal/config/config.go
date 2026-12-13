@@ -21,6 +21,34 @@ const (
 	// transcription endpoint (POST /v1/audio/transcriptions) as the
 	// speech-to-text provider. Read via AI_SPEECH_TO_TEXT_PROVIDER.
 	SpeechToTextProviderOpenAI = "openai"
+
+	// ReasoningEffortOff omits the reasoning_effort request field for
+	// providers and models that reject it.
+	ReasoningEffortOff = "off"
+	// ReasoningEffortNone is the OpenAI-authored no-reasoning value; the
+	// generator adapters omit the field for it exactly like off.
+	ReasoningEffortNone = "none"
+	// ReasoningEffortMinimal asks a reasoning model for minimal reasoning.
+	ReasoningEffortMinimal = "minimal"
+	// ReasoningEffortLow asks a reasoning model for low reasoning; it is the
+	// default for every AI generator.
+	ReasoningEffortLow = "low"
+	// ReasoningEffortMedium asks a reasoning model for medium reasoning.
+	ReasoningEffortMedium = "medium"
+	// ReasoningEffortHigh asks a reasoning model for high reasoning.
+	ReasoningEffortHigh = "high"
+	// ReasoningEffortXHigh asks a reasoning model for extra-high reasoning.
+	ReasoningEffortXHigh = "xhigh"
+	// ReasoningEffortMax asks a reasoning model for maximum reasoning.
+	ReasoningEffortMax = "max"
+	// DefaultGenerationReasoningEffort is the reasoning effort every AI
+	// generator sends when its env var is unset.
+	DefaultGenerationReasoningEffort = ReasoningEffortLow
+	// DefaultGenerationMaxCompletionTokens is the first-attempt
+	// max_completion_tokens every AI generator sends when its env var is
+	// unset. A length-truncated empty completion retries once with twice
+	// this budget.
+	DefaultGenerationMaxCompletionTokens = 65536
 )
 
 // getEnv retrieves an environment variable or returns a default value
@@ -60,6 +88,60 @@ func getEnvBool(key string, defaultValue bool) bool {
 		}
 	}
 	return defaultValue
+}
+
+// normalizeGenerationReasoningEffort folds a reasoning-effort env value to
+// its canonical form: an empty value selects the default.
+func normalizeGenerationReasoningEffort(effort string) string {
+	normalized := strings.ToLower(strings.TrimSpace(effort))
+	if normalized == "" {
+		return DefaultGenerationReasoningEffort
+	}
+	return normalized
+}
+
+// validateGenerationBudget checks one generator's reasoning effort and
+// first-attempt output budget. effortEnv and tokensEnv name the env vars in
+// the failure so operators can find the offending setting.
+func validateGenerationBudget(effortEnv, effort, tokensEnv string, tokens int) error {
+	switch normalizeGenerationReasoningEffort(effort) {
+	case ReasoningEffortOff, ReasoningEffortNone, ReasoningEffortMinimal, ReasoningEffortLow,
+		ReasoningEffortMedium, ReasoningEffortHigh, ReasoningEffortXHigh,
+		ReasoningEffortMax:
+	default:
+		return fmt.Errorf(
+			"%s must be %q, %q, %q, %q, %q, %q, %q, or %q, got %q",
+			effortEnv,
+			ReasoningEffortOff,
+			ReasoningEffortNone,
+			ReasoningEffortMinimal,
+			ReasoningEffortLow,
+			ReasoningEffortMedium,
+			ReasoningEffortHigh,
+			ReasoningEffortXHigh,
+			ReasoningEffortMax,
+			effort,
+		)
+	}
+	if tokens <= 0 {
+		return fmt.Errorf("%s must be positive, got %d", tokensEnv, tokens)
+	}
+	return nil
+}
+
+// generationTokensEnv reads one generator's first-attempt output budget,
+// failing closed on a non-numeric value instead of silently falling back to
+// the default the way getEnvInt does for other settings.
+func generationTokensEnv(key string) (int, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return DefaultGenerationMaxCompletionTokens, nil
+	}
+	tokens, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("%s must be an integer, got %q", key, raw)
+	}
+	return tokens, nil
 }
 
 // isValidOrigin checks if an origin string has a valid http/https scheme and a non-empty host
@@ -195,6 +277,13 @@ type Config struct {
 	// back to AITextGenerationModel, then to gpt-5-mini.
 	// Read via AI_THEMGEN_MODEL.
 	AIThemGenModel string
+	// AIThemGenReasoningEffort is the reasoning_effort sent with theme
+	// generation chat completions. Read via AI_THEMGEN_REASONING_EFFORT.
+	AIThemGenReasoningEffort string
+	// AIThemGenMaxCompletionTokens is the first-attempt
+	// max_completion_tokens for theme generation. Read via
+	// AI_THEMGEN_MAX_COMPLETION_TOKENS.
+	AIThemGenMaxCompletionTokens int
 
 	// AIPlugGenAPIKey enables the AI plugin generator: a dedicated key for
 	// plugin project generation. Empty falls back to AITextGenerationAPIKey.
@@ -208,6 +297,13 @@ type Config struct {
 	// back to AITextGenerationModel, then to gpt-5-mini.
 	// Read via AI_PLUGGEN_MODEL.
 	AIPlugGenModel string
+	// AIPlugGenReasoningEffort is the reasoning_effort sent with plugin
+	// generation chat completions. Read via AI_PLUGGEN_REASONING_EFFORT.
+	AIPlugGenReasoningEffort string
+	// AIPlugGenMaxCompletionTokens is the first-attempt
+	// max_completion_tokens for plugin generation. Read via
+	// AI_PLUGGEN_MAX_COMPLETION_TOKENS.
+	AIPlugGenMaxCompletionTokens int
 
 	// AIModGenAPIKey enables the AI module generator: a dedicated key for
 	// module project generation. Empty falls back to AITextGenerationAPIKey.
@@ -221,6 +317,13 @@ type Config struct {
 	// back to AITextGenerationModel, then to gpt-5-mini.
 	// Read via AI_MODGEN_MODEL.
 	AIModGenModel string
+	// AIModGenReasoningEffort is the reasoning_effort sent with module
+	// generation chat completions. Read via AI_MODGEN_REASONING_EFFORT.
+	AIModGenReasoningEffort string
+	// AIModGenMaxCompletionTokens is the first-attempt
+	// max_completion_tokens for module generation. Read via
+	// AI_MODGEN_MAX_COMPLETION_TOKENS.
+	AIModGenMaxCompletionTokens int
 
 	// PluginBuildEnabled gates server-side plugin builds: compiling a
 	// generated project with TinyGo and installing the .wasm into plugins/.
@@ -334,6 +437,21 @@ func (c *Config) EffectiveThemGenModel() string {
 	return "gpt-5-mini"
 }
 
+// EffectiveThemGenReasoningEffort resolves the theme generation
+// reasoning_effort, defaulting to low.
+func (c *Config) EffectiveThemGenReasoningEffort() string {
+	return normalizeGenerationReasoningEffort(c.AIThemGenReasoningEffort)
+}
+
+// EffectiveThemGenMaxCompletionTokens resolves the theme generation
+// first-attempt output budget, defaulting to 65536.
+func (c *Config) EffectiveThemGenMaxCompletionTokens() int {
+	if c.AIThemGenMaxCompletionTokens <= 0 {
+		return DefaultGenerationMaxCompletionTokens
+	}
+	return c.AIThemGenMaxCompletionTokens
+}
+
 // IsPluginGenerationEnabled returns true when the plugin generator can run:
 // a dedicated AI_PLUGGEN_API_KEY or the shared text-generation key.
 func (c *Config) IsPluginGenerationEnabled() bool {
@@ -359,6 +477,21 @@ func (c *Config) EffectivePlugGenModel() string {
 		return c.AITextGenerationModel
 	}
 	return "gpt-5-mini"
+}
+
+// EffectivePlugGenReasoningEffort resolves the plugin generation
+// reasoning_effort, defaulting to low.
+func (c *Config) EffectivePlugGenReasoningEffort() string {
+	return normalizeGenerationReasoningEffort(c.AIPlugGenReasoningEffort)
+}
+
+// EffectivePlugGenMaxCompletionTokens resolves the plugin generation
+// first-attempt output budget, defaulting to 65536.
+func (c *Config) EffectivePlugGenMaxCompletionTokens() int {
+	if c.AIPlugGenMaxCompletionTokens <= 0 {
+		return DefaultGenerationMaxCompletionTokens
+	}
+	return c.AIPlugGenMaxCompletionTokens
 }
 
 // IsModuleGenerationEnabled returns true when the module generator can run:
@@ -393,6 +526,21 @@ func (c *Config) EffectiveModGenModel() string {
 		return c.AITextGenerationModel
 	}
 	return "gpt-5-mini"
+}
+
+// EffectiveModGenReasoningEffort resolves the module generation
+// reasoning_effort, defaulting to low.
+func (c *Config) EffectiveModGenReasoningEffort() string {
+	return normalizeGenerationReasoningEffort(c.AIModGenReasoningEffort)
+}
+
+// EffectiveModGenMaxCompletionTokens resolves the module generation
+// first-attempt output budget, defaulting to 65536.
+func (c *Config) EffectiveModGenMaxCompletionTokens() int {
+	if c.AIModGenMaxCompletionTokens <= 0 {
+		return DefaultGenerationMaxCompletionTokens
+	}
+	return c.AIModGenMaxCompletionTokens
 }
 
 // IsSamEnabled returns true when the SAM API key is configured. The privacy
@@ -473,6 +621,21 @@ func Load() (*Config, error) {
 		agentFailuresPerMinute = 15
 	}
 
+	// The generators' output budgets fail closed on non-numeric values: a
+	// typo like "32k" must not silently widen the budget to the default.
+	themeGenerationTokens, err := generationTokensEnv("AI_THEMGEN_MAX_COMPLETION_TOKENS")
+	if err != nil {
+		return nil, err
+	}
+	pluginGenerationTokens, err := generationTokensEnv("AI_PLUGGEN_MAX_COMPLETION_TOKENS")
+	if err != nil {
+		return nil, err
+	}
+	moduleGenerationTokens, err := generationTokensEnv("AI_MODGEN_MAX_COMPLETION_TOKENS")
+	if err != nil {
+		return nil, err
+	}
+
 	cfg := &Config{
 		Host:                     getEnv("HOST", "0.0.0.0"),
 		Port:                     getEnvInt("PORT", 8080),
@@ -535,14 +698,26 @@ func Load() (*Config, error) {
 		AIThemGenAPIKey:  getEnv("AI_THEMGEN_API_KEY", ""),
 		AIThemGenBaseURL: getEnv("AI_THEMGEN_BASE_URL", ""),
 		AIThemGenModel:   getEnv("AI_THEMGEN_MODEL", ""),
-		ThemesDir:        getEnv("THEMES_DIR", "themes"),
+		AIThemGenReasoningEffort: normalizeGenerationReasoningEffort(
+			getEnv("AI_THEMGEN_REASONING_EFFORT", DefaultGenerationReasoningEffort),
+		),
+		AIThemGenMaxCompletionTokens: themeGenerationTokens,
+		ThemesDir:                    getEnv("THEMES_DIR", "themes"),
 
 		AIPlugGenAPIKey:  getEnv("AI_PLUGGEN_API_KEY", ""),
 		AIPlugGenBaseURL: getEnv("AI_PLUGGEN_BASE_URL", ""),
 		AIPlugGenModel:   getEnv("AI_PLUGGEN_MODEL", ""),
-		AIModGenAPIKey:   getEnv("AI_MODGEN_API_KEY", ""),
-		AIModGenBaseURL:  getEnv("AI_MODGEN_BASE_URL", ""),
-		AIModGenModel:    getEnv("AI_MODGEN_MODEL", ""),
+		AIPlugGenReasoningEffort: normalizeGenerationReasoningEffort(
+			getEnv("AI_PLUGGEN_REASONING_EFFORT", DefaultGenerationReasoningEffort),
+		),
+		AIPlugGenMaxCompletionTokens: pluginGenerationTokens,
+		AIModGenAPIKey:               getEnv("AI_MODGEN_API_KEY", ""),
+		AIModGenBaseURL:              getEnv("AI_MODGEN_BASE_URL", ""),
+		AIModGenModel:                getEnv("AI_MODGEN_MODEL", ""),
+		AIModGenReasoningEffort: normalizeGenerationReasoningEffort(
+			getEnv("AI_MODGEN_REASONING_EFFORT", DefaultGenerationReasoningEffort),
+		),
+		AIModGenMaxCompletionTokens: moduleGenerationTokens,
 
 		PluginBuildEnabled: getEnvBool("PLUGIN_BUILD_ENABLED", false),
 		TinyGoPath:         getEnv("TINYGO_PATH", "tinygo"),
@@ -653,6 +828,32 @@ func Load() (*Config, error) {
 
 	if cfg.HugoImportTimeout <= 0 {
 		return nil, fmt.Errorf("HUGO_IMPORT_TIMEOUT must be positive, got %v", cfg.HugoImportTimeout)
+	}
+
+	// Validate the AI generators' reasoning efforts and output budgets.
+	if err := validateGenerationBudget(
+		"AI_THEMGEN_REASONING_EFFORT",
+		cfg.AIThemGenReasoningEffort,
+		"AI_THEMGEN_MAX_COMPLETION_TOKENS",
+		cfg.AIThemGenMaxCompletionTokens,
+	); err != nil {
+		return nil, err
+	}
+	if err := validateGenerationBudget(
+		"AI_PLUGGEN_REASONING_EFFORT",
+		cfg.AIPlugGenReasoningEffort,
+		"AI_PLUGGEN_MAX_COMPLETION_TOKENS",
+		cfg.AIPlugGenMaxCompletionTokens,
+	); err != nil {
+		return nil, err
+	}
+	if err := validateGenerationBudget(
+		"AI_MODGEN_REASONING_EFFORT",
+		cfg.AIModGenReasoningEffort,
+		"AI_MODGEN_MAX_COMPLETION_TOKENS",
+		cfg.AIModGenMaxCompletionTokens,
+	); err != nil {
+		return nil, err
 	}
 
 	// Validate speech-to-text provider

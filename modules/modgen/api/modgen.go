@@ -101,13 +101,13 @@ type installedProjectResponse struct {
 	Applied   bool     `json:"applied"`
 }
 
-// discardLogger drops log lines. It backs the nil-logger fallback so the
-// handler is safe to construct in any context.
-type discardLogger struct{}
-
-func (discardLogger) Info(string, ...any) {}
-
-func (discardLogger) Error(string, ...any) {}
+// generationErrorDetails is the error.details payload for a failed
+// generation: the final validation report plus the run's token usage.
+type generationErrorDetails struct {
+	Valid    bool              `json:"valid"`
+	Findings []findingResponse `json:"findings"`
+	Usage    *jobs.TokenUsage  `json:"usage,omitempty"`
+}
 
 func toProjectResponse(project modgendomain.Project) projectResponse {
 	return projectResponse{
@@ -131,6 +131,20 @@ func toValidationResponse(report modgendomain.ValidationReport) validationRespon
 		Valid:    report.Valid,
 		Findings: findings,
 	}
+}
+
+// toGenerationErrorDetails assembles the failure details: the final report
+// and, when any model call reported usage, the run's accumulated tokens.
+func toGenerationErrorDetails(report modgendomain.ValidationReport, usage jobs.TokenUsage) generationErrorDetails {
+	validation := toValidationResponse(report)
+	details := generationErrorDetails{
+		Valid:    validation.Valid,
+		Findings: validation.Findings,
+	}
+	if usage != (jobs.TokenUsage{}) {
+		details.Usage = &usage
+	}
+	return details
 }
 
 func toInstalledProjectResponse(project modgendomain.InstalledProject) installedProjectResponse {
@@ -226,6 +240,8 @@ func mapModuleError(err error) (int, string, string) {
 		return http.StatusNotFound, "module_not_found", "Module project not found"
 	case errors.Is(err, modgendomain.ErrGenerationUnavailable):
 		return http.StatusServiceUnavailable, "generation_unavailable", "Module generation is not configured"
+	case errors.Is(err, modgendomain.ErrOutputBudgetExhausted):
+		return http.StatusInternalServerError, "output_budget_exhausted", "The model used its output budget on reasoning"
 	case errors.Is(err, modgendomain.ErrGenerationFailed):
 		return http.StatusInternalServerError, "generation_failed", "Failed to generate module"
 	case errors.Is(err, modgendomain.ErrApplyUnavailable):
@@ -368,25 +384,33 @@ func (h *ModuleGenHandler) queueSnapshot() queueResponse {
 	return queueResponse{Running: running, Waiting: waiting}
 }
 
-// generationData is today's 200 data object for a generated module.
-func (h *ModuleGenHandler) generationData(project modgendomain.Project, report modgendomain.ValidationReport) map[string]any {
-	return map[string]any{
+// generationData is today's 200 data object for a generated module, plus
+// the run's token usage when any model call reported it.
+func (h *ModuleGenHandler) generationData(project modgendomain.Project, report modgendomain.ValidationReport, usage jobs.TokenUsage) map[string]any {
+	data := map[string]any{
 		"project":    toProjectResponse(project),
 		"validation": toValidationResponse(report),
 	}
+	if usage != (jobs.TokenUsage{}) {
+		data["usage"] = usage
+	}
+	return data
 }
 
 // runGeneration executes one generation job and maps its outcome to the
 // job result or job error. It logs a failure once, as the wait path does.
 func (h *ModuleGenHandler) runGeneration(ctx context.Context, brief modgendomain.Brief) (json.RawMessage, *jobs.JobError) {
+	recorder := jobs.NewUsageRecorder()
+	ctx = jobs.WithUsageRecorder(ctx, recorder)
 	project, report, err := h.service.Generate(ctx, brief)
+	usage := recorder.Usage()
 	if err != nil {
 		status, code, message := mapModuleError(err)
 		h.logger.Error("Failed to generate module: %v", err)
-		details, _ := json.Marshal(toValidationResponse(report))
+		details, _ := json.Marshal(toGenerationErrorDetails(report, usage))
 		return nil, &jobs.JobError{Status: status, Code: code, Message: message, Details: details}
 	}
-	data, err := json.Marshal(h.generationData(project, report))
+	data, err := json.Marshal(h.generationData(project, report, usage))
 	if err != nil {
 		h.logger.Error("Failed to encode generated module: %v", err)
 		return nil, &jobs.JobError{Status: http.StatusInternalServerError, Code: "generation_failed", Message: "Failed to generate module"}
@@ -429,14 +453,17 @@ func (h *ModuleGenHandler) generateAndWait(w http.ResponseWriter, r *http.Reques
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), generateTimeout)
 	defer cancel()
+	recorder := jobs.NewUsageRecorder()
+	ctx = jobs.WithUsageRecorder(ctx, recorder)
 	project, report, err := h.service.Generate(ctx, brief)
+	usage := recorder.Usage()
 	if err != nil {
 		status, code, message := mapModuleError(err)
 		h.logger.Error("Failed to generate module: %v", err)
-		sendErrorResponse(w, status, code, message, toValidationResponse(report))
+		sendErrorResponse(w, status, code, message, toGenerationErrorDetails(report, usage))
 		return
 	}
-	sendSuccessResponse(w, http.StatusOK, h.generationData(project, report))
+	sendSuccessResponse(w, http.StatusOK, h.generationData(project, report, usage))
 }
 
 // Generate creates a module project from a natural-language brief, validates
@@ -699,7 +726,7 @@ func (h *ModuleGenHandler) applyTimeoutOrDefault() time.Duration {
 func NewModuleGenHandler(service ModuleService, logger kernel.Logger, applyTimeout time.Duration, opts ...ModuleGenHandlerOption) *ModuleGenHandler {
 	runnerLogger := logger
 	if logger == nil {
-		logger = discardLogger{}
+		logger = kernel.DefaultLogger()
 	}
 	h := &ModuleGenHandler{
 		service:      service,

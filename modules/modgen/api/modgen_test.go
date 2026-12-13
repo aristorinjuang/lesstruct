@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/aristorinjuang/lesstruct/kernel"
+	"github.com/aristorinjuang/lesstruct/kernel/jobs"
 	"github.com/aristorinjuang/lesstruct/modules/modgen/api"
 	modgendomain "github.com/aristorinjuang/lesstruct/modules/modgen/domain"
 	"github.com/go-chi/chi/v5"
@@ -19,6 +20,7 @@ import (
 
 type fakeService struct {
 	project       modgendomain.Project
+	usage         jobs.TokenUsage
 	result        modgendomain.ApplyResult
 	unapply       modgendomain.UnapplyResult
 	unapplyErr    error
@@ -35,7 +37,8 @@ type fakeService struct {
 	applyStarted  chan struct{}
 }
 
-func (f *fakeService) Generate(_ context.Context, _ modgendomain.Brief) (modgendomain.Project, modgendomain.ValidationReport, error) {
+func (f *fakeService) Generate(ctx context.Context, _ modgendomain.Brief) (modgendomain.Project, modgendomain.ValidationReport, error) {
+	jobs.ReportUsage(ctx, f.usage)
 	if f.err != nil {
 		return modgendomain.Project{}, modgendomain.ValidationReport{}, f.err
 	}

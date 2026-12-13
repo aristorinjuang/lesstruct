@@ -36,7 +36,6 @@ import (
 	mediadomain "github.com/aristorinjuang/lesstruct/modules/media/domain"
 	modgenmodule "github.com/aristorinjuang/lesstruct/modules/modgen"
 	modgendomain "github.com/aristorinjuang/lesstruct/modules/modgen/domain"
-	modgeninfra "github.com/aristorinjuang/lesstruct/modules/modgen/infrastructure"
 	modgenstore "github.com/aristorinjuang/lesstruct/modules/modgen/store"
 	plugingenmodule "github.com/aristorinjuang/lesstruct/modules/plugingen"
 	plugingendomain "github.com/aristorinjuang/lesstruct/modules/plugingen/domain"
@@ -57,7 +56,6 @@ import (
 	themenmodule "github.com/aristorinjuang/lesstruct/modules/themegen"
 	themenapi "github.com/aristorinjuang/lesstruct/modules/themegen/api"
 	themegendomain "github.com/aristorinjuang/lesstruct/modules/themegen/domain"
-	themeninfra "github.com/aristorinjuang/lesstruct/modules/themegen/infrastructure"
 	themenstore "github.com/aristorinjuang/lesstruct/modules/themegen/store"
 )
 
@@ -340,14 +338,7 @@ func (s *state) wire(core *app.Core) error {
 	if s.themeProvider != nil && s.themeProvider.Name() == "theme-storefront" {
 		themGenEdition = themegendomain.EditionStorefront
 	}
-	var generation themegendomain.ThemeGenerationService
-	if cfg.IsThemeGenerationEnabled() {
-		generation = themeninfra.NewOpenAIThemeService(
-			cmp.Or(cfg.AIThemGenAPIKey, cfg.AITextGenerationAPIKey),
-			cfg.EffectiveThemGenBaseURL(),
-			cfg.EffectiveThemGenModel(),
-		)
-	}
+	generation := newThemeGeneration(cfg)
 	themeSources := themeBaseCSS
 	if themeStyleCSS != "" {
 		themeSources += "\n--- style ---\n" + themeStyleCSS
@@ -402,14 +393,7 @@ func (s *state) wire(core *app.Core) error {
 	// status read are generation-independent: the service is always built
 	// and only the generation backend stays gated on the AI key, so the
 	// Plugins surface works without one.
-	var plugenGeneration plugingendomain.PluginGenerationService
-	if cfg.IsPluginGenerationEnabled() {
-		plugenGeneration = plugingeninfra.NewOpenAIPluginService(
-			cmp.Or(cfg.AIPlugGenAPIKey, cfg.AITextGenerationAPIKey),
-			cfg.EffectivePlugGenBaseURL(),
-			cfg.EffectivePlugGenModel(),
-		)
-	}
+	plugenGeneration := newPluginGeneration(cfg)
 	pluginProjectStore := plugingenstore.NewStore("plugins/src", "plugins")
 	pluginSources := plugingendomain.NewPluginSources("", "")
 	var plugenBuilder plugingendomain.Builder
@@ -462,14 +446,7 @@ func (s *state) wire(core *app.Core) error {
 			log.Printf("Warning: host kernel version is unknown: generated go.mod files will not pin a kernel version")
 		}
 	}
-	var modgenGeneration modgendomain.ModuleGenerationService
-	if cfg.IsModuleGenerationEnabled() {
-		modgenGeneration = modgeninfra.NewOpenAIModuleService(
-			cmp.Or(cfg.AIModGenAPIKey, cfg.AITextGenerationAPIKey),
-			cfg.EffectiveModGenBaseURL(),
-			cfg.EffectiveModGenModel(),
-		)
-	}
+	modgenGeneration := newModuleGeneration(cfg)
 	moduleProjectStore := modgenstore.NewStore("modules-gen", modKernelVersion)
 	var modgenApplier modgendomain.Applier
 	if modApplier, ready := newModuleApplier(cfg, modKernelVersion); ready {

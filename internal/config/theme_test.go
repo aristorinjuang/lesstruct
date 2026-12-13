@@ -103,9 +103,9 @@ func TestSaveTheme(t *testing.T) {
 
 func TestThemesRoot(t *testing.T) {
 	tests := []struct {
-		name     string
+		name      string
 		themesDir string
-		expected string
+		expected  string
 	}{
 		{
 			name:      "success - default",
@@ -129,32 +129,58 @@ func TestThemesRoot(t *testing.T) {
 
 func TestThemeGenerationFlags(t *testing.T) {
 	tests := []struct {
-		name         string
-		cfg          *config.Config
-		enabled      bool
-		expectedBase string
-		expectedModel string
+		name           string
+		cfg            *config.Config
+		enabled        bool
+		expectedBase   string
+		expectedModel  string
+		expectedEffort string
+		expectedTokens int
 	}{
 		{
-			name:         "success - disabled without keys",
-			cfg:          &config.Config{},
-			enabled:      false,
-			expectedBase: "",
-			expectedModel: "gpt-5-mini",
+			name:           "success - disabled without keys",
+			cfg:            &config.Config{},
+			enabled:        false,
+			expectedBase:   "",
+			expectedModel:  "gpt-5-mini",
+			expectedEffort: "low",
+			expectedTokens: 65536,
 		},
 		{
-			name:         "success - enabled via text key",
-			cfg:          &config.Config{AITextGenerationAPIKey: "k", AITextGenerationBaseURL: "https://x", AITextGenerationModel: "m"},
-			enabled:      true,
-			expectedBase: "https://x",
-			expectedModel: "m",
+			name:           "success - enabled via text key",
+			cfg:            &config.Config{AITextGenerationAPIKey: "k", AITextGenerationBaseURL: "https://x", AITextGenerationModel: "m"},
+			enabled:        true,
+			expectedBase:   "https://x",
+			expectedModel:  "m",
+			expectedEffort: "low",
+			expectedTokens: 65536,
 		},
 		{
-			name:         "success - dedicated overrides shared",
-			cfg:          &config.Config{AITextGenerationAPIKey: "k", AITextGenerationBaseURL: "https://shared", AITextGenerationModel: "shared-m", AIThemGenAPIKey: "d", AIThemGenBaseURL: "https://ded", AIThemGenModel: "ded-m"},
-			enabled:      true,
-			expectedBase: "https://ded",
-			expectedModel: "ded-m",
+			name:           "success - dedicated overrides shared",
+			cfg:            &config.Config{AITextGenerationAPIKey: "k", AITextGenerationBaseURL: "https://shared", AITextGenerationModel: "shared-m", AIThemGenAPIKey: "d", AIThemGenBaseURL: "https://ded", AIThemGenModel: "ded-m"},
+			enabled:        true,
+			expectedBase:   "https://ded",
+			expectedModel:  "ded-m",
+			expectedEffort: "low",
+			expectedTokens: 65536,
+		},
+		{
+			name:           "success - dedicated reasoning budget wins",
+			cfg:            &config.Config{AIThemGenReasoningEffort: "High", AIThemGenMaxCompletionTokens: 32768},
+			enabled:        false,
+			expectedBase:   "",
+			expectedModel:  "gpt-5-mini",
+			expectedEffort: "high",
+			expectedTokens: 32768,
+		},
+		{
+			name:           "success - off effort is preserved",
+			cfg:            &config.Config{AIThemGenReasoningEffort: "off", AIThemGenMaxCompletionTokens: 1024},
+			enabled:        false,
+			expectedBase:   "",
+			expectedModel:  "gpt-5-mini",
+			expectedEffort: "off",
+			expectedTokens: 1024,
 		},
 	}
 
@@ -163,6 +189,8 @@ func TestThemeGenerationFlags(t *testing.T) {
 			assert.Equal(t, tt.enabled, tt.cfg.IsThemeGenerationEnabled())
 			assert.Equal(t, tt.expectedBase, tt.cfg.EffectiveThemGenBaseURL())
 			assert.Equal(t, tt.expectedModel, tt.cfg.EffectiveThemGenModel())
+			assert.Equal(t, tt.expectedEffort, tt.cfg.EffectiveThemGenReasoningEffort())
+			assert.Equal(t, tt.expectedTokens, tt.cfg.EffectiveThemGenMaxCompletionTokens())
 		})
 	}
 }

@@ -119,13 +119,13 @@ type installedThemeResponse struct {
 	Source    string `json:"source"`
 }
 
-// discardLogger drops log lines. It backs the nil-logger fallback so the
-// handler is safe to construct in any context.
-type discardLogger struct{}
-
-func (discardLogger) Info(string, ...any) {}
-
-func (discardLogger) Error(string, ...any) {}
+// generationErrorDetails is the error.details payload for a failed
+// generation: the final validation report plus the run's token usage.
+type generationErrorDetails struct {
+	Valid    bool              `json:"valid"`
+	Findings []findingResponse `json:"findings"`
+	Usage    *jobs.TokenUsage  `json:"usage,omitempty"`
+}
 
 func toThemeResponse(theme themegendomain.Theme) themeResponse {
 	return themeResponse{
@@ -149,6 +149,20 @@ func toValidationResponse(report themegendomain.ValidationReport) validationResp
 		Valid:    report.Valid,
 		Findings: findings,
 	}
+}
+
+// toGenerationErrorDetails assembles the failure details: the final report
+// and, when any model call reported usage, the run's accumulated tokens.
+func toGenerationErrorDetails(report themegendomain.ValidationReport, usage jobs.TokenUsage) generationErrorDetails {
+	validation := toValidationResponse(report)
+	details := generationErrorDetails{
+		Valid:    validation.Valid,
+		Findings: validation.Findings,
+	}
+	if usage != (jobs.TokenUsage{}) {
+		details.Usage = &usage
+	}
+	return details
 }
 
 func toInstalledThemeResponse(theme themegendomain.InstalledTheme) installedThemeResponse {
@@ -181,6 +195,8 @@ func mapThemeError(err error) (int, string, string) {
 		return http.StatusInternalServerError, "activation_failed", "Failed to activate theme"
 	case errors.Is(err, themegendomain.ErrGenerationUnavailable):
 		return http.StatusServiceUnavailable, "generation_unavailable", "Theme generation is not configured"
+	case errors.Is(err, themegendomain.ErrOutputBudgetExhausted):
+		return http.StatusInternalServerError, "output_budget_exhausted", "The model used its output budget on reasoning"
 	case errors.Is(err, themegendomain.ErrGenerationFailed):
 		return http.StatusInternalServerError, "generation_failed", "Failed to generate theme"
 	default:
@@ -321,25 +337,33 @@ func (h *ThemGenHandler) queueSnapshot() queueResponse {
 	return queueResponse{Running: running, Waiting: waiting}
 }
 
-// generationData is today's 200 data object for a generated theme.
-func (h *ThemGenHandler) generationData(theme themegendomain.Theme, report themegendomain.ValidationReport) map[string]any {
-	return map[string]any{
+// generationData is today's 200 data object for a generated theme, plus
+// the run's token usage when any model call reported it.
+func (h *ThemGenHandler) generationData(theme themegendomain.Theme, report themegendomain.ValidationReport, usage jobs.TokenUsage) map[string]any {
+	data := map[string]any{
 		"theme":      toThemeResponse(theme),
 		"validation": toValidationResponse(report),
 	}
+	if usage != (jobs.TokenUsage{}) {
+		data["usage"] = usage
+	}
+	return data
 }
 
 // runGeneration executes one generation job and maps its outcome to the
 // job result or job error. It logs a failure once, as the wait path does.
 func (h *ThemGenHandler) runGeneration(ctx context.Context, brief themegendomain.Brief, edition themegendomain.Edition) (json.RawMessage, *jobs.JobError) {
+	recorder := jobs.NewUsageRecorder()
+	ctx = jobs.WithUsageRecorder(ctx, recorder)
 	theme, report, err := h.service.Generate(ctx, brief, edition)
+	usage := recorder.Usage()
 	if err != nil {
 		status, code, message := mapThemeError(err)
 		h.logger.Error("Failed to generate theme: %v", err)
-		details, _ := json.Marshal(toValidationResponse(report))
+		details, _ := json.Marshal(toGenerationErrorDetails(report, usage))
 		return nil, &jobs.JobError{Status: status, Code: code, Message: message, Details: details}
 	}
-	data, err := json.Marshal(h.generationData(theme, report))
+	data, err := json.Marshal(h.generationData(theme, report, usage))
 	if err != nil {
 		h.logger.Error("Failed to encode generated theme: %v", err)
 		return nil, &jobs.JobError{Status: http.StatusInternalServerError, Code: "generation_failed", Message: "Failed to generate theme"}
@@ -382,14 +406,17 @@ func (h *ThemGenHandler) generateAndWait(w http.ResponseWriter, r *http.Request,
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), timeout)
 	defer cancel()
+	recorder := jobs.NewUsageRecorder()
+	ctx = jobs.WithUsageRecorder(ctx, recorder)
 	theme, report, err := h.service.Generate(ctx, brief, edition)
+	usage := recorder.Usage()
 	if err != nil {
 		status, code, message := mapThemeError(err)
 		h.logger.Error("Failed to generate theme: %v", err)
-		sendErrorResponse(w, status, code, message, toValidationResponse(report))
+		sendErrorResponse(w, status, code, message, toGenerationErrorDetails(report, usage))
 		return
 	}
-	sendSuccessResponse(w, http.StatusOK, h.generationData(theme, report))
+	sendSuccessResponse(w, http.StatusOK, h.generationData(theme, report, usage))
 }
 
 // restoreActive writes name back as the active theme, clearing to the
@@ -825,8 +852,8 @@ func (h *ThemGenHandler) Snapshot(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, doc)
 }
 
-// NewThemGenHandler builds the theme generator handler. A nil logger
-// degrades to a discard sink so the handler is safe in any context. A nil
+// NewThemGenHandler builds the theme generator handler. A nil logger falls
+// back to the kernel's stderr logger so failures always leave a trace. A nil
 // reloader keeps the restart-hint activation behavior.
 func NewThemGenHandler(
 	service ThemeService,
@@ -838,7 +865,7 @@ func NewThemGenHandler(
 ) *ThemGenHandler {
 	runnerLogger := logger
 	if logger == nil {
-		logger = discardLogger{}
+		logger = kernel.DefaultLogger()
 	}
 	if defaultEdition == "" {
 		defaultEdition = themegendomain.EditionBlog

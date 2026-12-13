@@ -22,6 +22,10 @@ var (
 	ErrSizeLimitExceeded = errors.New("size limit exceeded")
 	// ErrGenerationFailed reports an AI generation or repair failure.
 	ErrGenerationFailed = errors.New("generation failed")
+	// ErrOutputBudgetExhausted reports a model that spent its whole output
+	// budget on reasoning and returned no content, even after one retry
+	// with a larger budget.
+	ErrOutputBudgetExhausted = errors.New("output budget exhausted")
 	// ErrThemeExists reports an install colliding with an existing theme dir.
 	ErrThemeExists = errors.New("theme exists")
 	// ErrThemeNotFound reports a lookup for a missing theme.
