@@ -71,7 +71,7 @@ func (m *CORSMiddleware) handlePreflight(w http.ResponseWriter, r *http.Request)
 	if isOriginAllowed(origin, m.allowedOrigins) {
 		m.setCORSHeaders(w, origin)
 		w.Header().Set(accessControlAllowMethods, "GET, POST, PUT, DELETE, OPTIONS, PATCH")
-		w.Header().Set(accessControlAllowHeaders, "Content-Type, Authorization, X-Requested-With")
+		w.Header().Set(accessControlAllowHeaders, "Content-Type, Authorization, X-Requested-With, Prefer")
 		w.Header().Set(accessControlMaxAge, "86400")
 	} else if origin != "" {
 		m.logger.Info("CORS preflight rejected: unauthorized origin %s", origin)

@@ -190,6 +190,7 @@ type TextGenSurface interface {
 // no AI key and mounts whenever the module wires a handler.
 type ThemGenSurface interface {
 	Generate(http.ResponseWriter, *http.Request)
+	GenerateStatus(http.ResponseWriter, *http.Request)
 	List(http.ResponseWriter, *http.Request)
 	Download(http.ResponseWriter, *http.Request)
 	Activate(http.ResponseWriter, *http.Request)
@@ -217,7 +218,9 @@ type SpeechSurface interface {
 // status read need no AI key and mount whenever the module wires a handler.
 type PlugGenSurface interface {
 	Generate(http.ResponseWriter, *http.Request)
+	GenerateStatus(http.ResponseWriter, *http.Request)
 	Build(http.ResponseWriter, *http.Request)
+	BuildStatus(http.ResponseWriter, *http.Request)
 	List(http.ResponseWriter, *http.Request)
 	Download(http.ResponseWriter, *http.Request)
 	Delete(http.ResponseWriter, *http.Request)
@@ -233,6 +236,7 @@ type PlugGenSurface interface {
 // modGenApplyEnabled.
 type ModGenSurface interface {
 	Generate(http.ResponseWriter, *http.Request)
+	GenerateStatus(http.ResponseWriter, *http.Request)
 	Apply(http.ResponseWriter, *http.Request)
 	Unapply(http.ResponseWriter, *http.Request)
 	List(http.ResponseWriter, *http.Request)
@@ -716,6 +720,8 @@ func Setup(
 		dual.Get("/api/v1/themegen/themes/{name}/snapshot", themGenHandler.Snapshot)
 		if themGenEnabled {
 			dual.Post("/api/v1/themegen/generate", themGenHandler.Generate)
+			dual.Get("/api/v1/themegen/generate/status", themGenHandler.GenerateStatus)
+			dual.Get("/api/v1/themegen/generate/status/{jobId}", themGenHandler.GenerateStatus)
 		}
 	}
 
@@ -751,7 +757,10 @@ func Setup(
 		dual.Get("/api/v1/plugins", plugGenHandler.Status)
 		if plugGenEnabled {
 			dual.Post("/api/v1/plugingen/generate", plugGenHandler.Generate)
+			dual.Get("/api/v1/plugingen/generate/status", plugGenHandler.GenerateStatus)
+			dual.Get("/api/v1/plugingen/generate/status/{jobId}", plugGenHandler.GenerateStatus)
 			dual.Post("/api/v1/plugingen/projects/{name}/build", plugGenHandler.Build)
+			dual.Get("/api/v1/plugingen/projects/{name}/build/status/{jobId}", plugGenHandler.BuildStatus)
 		}
 	}
 
@@ -760,9 +769,9 @@ func Setup(
 	// key — while generate stays behind the modGenEnabled feature flag.
 	// Like plugingen, both the API-key agent and the JWT browser are
 	// dispatched by credential; both realms are admin-only (generation burns
-	// AI credit). Generated projects are inert source, so there is no
-	// build/status surface — the zip ships INSTALL.md with the
-	// custom-edition wiring and rebuild steps.
+	// AI credit). Generated projects are inert source — the zip ships
+	// INSTALL.md with the custom-edition wiring and rebuild steps; the
+	// generation status leaf rides the generate leaf's flag below.
 	if modGenHandler != nil {
 		dual := dualAuthRegistrar{
 			root: r,
@@ -786,6 +795,8 @@ func Setup(
 		dual.Delete("/api/v1/modgen/projects/{name}", modGenHandler.Delete)
 		if modGenEnabled {
 			dual.Post("/api/v1/modgen/generate", modGenHandler.Generate)
+			dual.Get("/api/v1/modgen/generate/status", modGenHandler.GenerateStatus)
+			dual.Get("/api/v1/modgen/generate/status/{jobId}", modGenHandler.GenerateStatus)
 		}
 		// Apply is separately gated: the tree edit needs the explicit
 		// MODULE_APPLY_ENABLED opt-in, while staging stays available

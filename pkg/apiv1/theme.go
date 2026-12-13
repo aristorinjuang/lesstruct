@@ -1,7 +1,6 @@
 package client
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -30,23 +29,17 @@ type GenerateThemeRequest struct {
 
 // GenerateTheme sends POST /api/v1/themegen/generate and returns the decoded
 // data ({theme, validation}) and meta payloads, or an *APIError on failure.
-// The call uses a dedicated client with ThemeGenerateTimeout instead of the
-// shared 30s client. On a failed validation gate the *APIError carries the
-// final findings in Details so the caller can report the reason.
+// It asks for the asynchronous answer and polls until the job ends; an
+// older server that answers 200 directly is returned as the final result.
+// On a failed validation gate the *APIError carries the final findings in
+// Details so the caller can report the reason.
 func (c *Client) GenerateTheme(
 	ctx context.Context,
 	req GenerateThemeRequest,
 ) (json.RawMessage, json.RawMessage, error) {
-	generateClient := &http.Client{
-		Transport:     c.http.Transport,
-		CheckRedirect: redirectPolicy,
-		Timeout:       ThemeGenerateTimeout,
-	}
-	encoded, err := json.Marshal(req)
-	if err != nil {
-		return nil, nil, fmt.Errorf("marshal request body: %w", err)
-	}
-	return c.doRequestWithClient(generateClient, ctx, http.MethodPost, "/api/v1/themegen/generate", nil, "application/json", bytes.NewReader(encoded))
+	return c.runJob(ctx, "/api/v1/themegen/generate", req, "theme_generate", func(jobID string) string {
+		return "/api/v1/themegen/generate/status/" + jobID
+	}, ThemeGenerateTimeout)
 }
 
 // ThemesList sends GET /api/v1/themegen/themes and returns the decoded data

@@ -60,6 +60,26 @@ func TestPluginCommands(t *testing.T) {
 			wantOut:  []string{"Generated plugin: my-plugin"},
 		},
 		{
+			name: "success - generate polls an async job",
+			args: []string{"generate", "--description", "Uppercase titles", "--hooks", "before_save"},
+			routes: map[string]themeStub{
+				"POST /api/v1/plugingen/generate":              {status: http.StatusAccepted, body: `{"data":{"jobId":"abc123","state":"queued"},"error":null}`},
+				"GET /api/v1/plugingen/generate/status/abc123": {status: http.StatusOK, body: `{"data":{"jobId":"abc123","job":{"kind":"plugin_generate","state":"succeeded","attempt":0,"createdAt":"2026-12-13T10:00:00Z","budgetSeconds":120,"result":{"project":{"name":"my-plugin","language":"go","rationale":"Uppercases titles.","hooks":["before_save"],"files":{"main.go":"package main"}},"validation":{"valid":true,"findings":[]}}}},"error":null,"meta":{}}`},
+			},
+			wantCode: 0,
+			wantOut:  []string{"Generated plugin: my-plugin"},
+		},
+		{
+			name: "success - build polls an async job",
+			args: []string{"build", "my-plugin"},
+			routes: map[string]themeStub{
+				"POST /api/v1/plugingen/projects/my-plugin/build":              {status: http.StatusAccepted, body: `{"data":{"jobId":"abc123","state":"queued"},"error":null}`},
+				"GET /api/v1/plugingen/projects/my-plugin/build/status/abc123": {status: http.StatusOK, body: `{"data":{"jobId":"abc123","job":{"kind":"plugin_build","state":"succeeded","attempt":0,"createdAt":"2026-12-13T10:00:00Z","budgetSeconds":300,"result":{"installed":true,"requiresRestart":false}}},"error":null,"meta":{}}`},
+			},
+			wantCode: 0,
+			wantOut:  []string{"Installed plugin: my-plugin"},
+		},
+		{
 			name: "success - list prints project",
 			args: []string{"list"},
 			routes: map[string]themeStub{

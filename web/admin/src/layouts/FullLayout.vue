@@ -6,6 +6,7 @@ import Sidebar from '@/components/organisms/Sidebar.vue'
 import Header from '@/components/organisms/Header.vue'
 import BottomNav from '@/components/organisms/BottomNav.vue'
 import { useContentStore } from '@/stores/domain/content'
+import { useGenerationJobsStore } from '@/stores/ui/generationJobs'
 
 const route = useRoute()
 const { updateActiveItem, closeMobileMenu, sidebarCollapsed } = useNavigation()
@@ -19,7 +20,7 @@ watch(
     // Close mobile menu on route change
     closeMobileMenu()
   },
-  { immediate: true }
+  { immediate: true },
 )
 
 // Handle escape key to close mobile menu
@@ -30,6 +31,7 @@ function handleEscape(event: KeyboardEvent) {
 }
 
 onMounted(() => {
+  useGenerationJobsStore().restore()
   document.addEventListener('keydown', handleEscape)
   // Eagerly fetch post types so sidebar navigation shows custom types on first load
   contentStore.fetchPostTypes().catch(() => {
@@ -45,9 +47,7 @@ onUnmounted(() => {
 <template>
   <div class="full-layout">
     <!-- Skip to content link for accessibility -->
-    <a href="#main-content" class="skip-to-content">
-      Skip to main content
-    </a>
+    <a href="#main-content" class="skip-to-content"> Skip to main content </a>
 
     <Header />
     <div class="full-layout__container">
@@ -107,7 +107,9 @@ onUnmounted(() => {
   padding: 1.5rem;
   overflow-y: auto;
   margin-left: 256px;
-  transition: margin-left 0.3s ease, width 0.3s ease;
+  transition:
+    margin-left 0.3s ease,
+    width 0.3s ease;
   width: calc(100% - 256px);
 }
 

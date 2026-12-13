@@ -13,6 +13,7 @@ vi.mock('@/composables/useAuth', () => ({
 
 import FullLayout from './FullLayout.vue'
 import { useNavigationStore } from '@/stores/ui/navigation'
+import { useGenerationJobsStore } from '@/stores/ui/generationJobs'
 
 describe('FullLayout', () => {
   let router: Router
@@ -215,6 +216,34 @@ describe('FullLayout', () => {
       })
 
       expect(addEventListenerSpy).toHaveBeenCalledWith('keydown', expect.any(Function))
+    })
+
+    it('should restore generation job tracking on mount', async () => {
+      localStorage.setItem(
+        'lesstruct_generation_jobs',
+        JSON.stringify([
+          {
+            key: 'themegen',
+            jobId: 'cf00cf00cf00cf00cf00cf00cf00cf00',
+            startPath: '/api/v1/themegen/generate',
+          },
+        ]),
+      )
+      const jobs = useGenerationJobsStore()
+      const restore = vi.spyOn(jobs, 'restore')
+
+      mount(FullLayout, {
+        global: {
+          plugins: [router, pinia],
+          stubs: {
+            Sidebar: true,
+            Header: true,
+          },
+        },
+      })
+
+      expect(restore).toHaveBeenCalledTimes(1)
+      expect(jobs.active['themegen']?.jobId).toBe('cf00cf00cf00cf00cf00cf00cf00cf00')
     })
 
     it('should remove escape key listener on unmount', async () => {

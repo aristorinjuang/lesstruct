@@ -202,9 +202,9 @@ react to them.
 | users | `users_list`, `users_pending`, `users_approve`, `users_reject`, `users_mark_spam`, `users_suspend`, `users_unsuspend`, `users_soft_delete` (`reject`/`mark_spam`/`soft_delete` require `confirm: true`) |
 | comment | `comment_create`, `comment_list`, `comment_delete`, `comment_moderate` (admin only: `approved`/`rejected`/`spam`) |
 | transfer | `import_wordpress`, `import_status`, `import_hugo`, `hugo_import_status`, `export_content`, `ssg_generate` |
-| theme | `theme_generate` (minutes-long — returns name, rationale, validation, and file paths, not contents), `theme_list`, `theme_activate`, `theme_deactivate`, `theme_delete` (requires `confirm: true`) — all admin only |
-| plugin | `plugin_generate` (minutes-long — returns name, rationale, validation, and file paths, not contents), `plugin_build` (minutes-long, needs a build-enabled server), `plugin_projects`, `plugin_status`, `plugin_delete` (requires `confirm: true`) — all admin only |
-| module | `module_generate` (minutes-long — returns name, rationale, validation, and file paths, not contents), `module_projects`, `module_delete` (requires `confirm: true`), `module_apply` (minutes-long, needs an apply-enabled server, requires `confirm: true`, optional `replace`), `module_unapply` (requires `confirm: true`) — all admin only |
+| theme | `theme_generate` (minutes-long: the tool polls the asynchronous job until it ends, which exceeds the per-turn host limits above — returns name, rationale, validation, and file paths, not contents), `theme_list`, `theme_activate`, `theme_deactivate`, `theme_delete` (requires `confirm: true`) — all admin only |
+| plugin | `plugin_generate` (minutes-long: polls the asynchronous job — returns name, rationale, validation, and file paths, not contents), `plugin_build` (minutes-long, polls the build job, needs a build-enabled server), `plugin_projects`, `plugin_status`, `plugin_delete` (requires `confirm: true`) — all admin only |
+| module | `module_generate` (minutes-long: polls the asynchronous job until it ends — returns name, rationale, validation, and file paths, not contents), `module_projects`, `module_delete` (requires `confirm: true`), `module_apply` (minutes-long, needs an apply-enabled server, requires `confirm: true`, optional `replace`), `module_unapply` (requires `confirm: true`) — all admin only |
 | escape hatch | `lesstruct_api` — any `GET`/`POST`/`PUT`/`PATCH`/`DELETE` on a `/api/v1/` path with query/body |
 
 Conventions:

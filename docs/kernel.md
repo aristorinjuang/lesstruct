@@ -31,6 +31,7 @@ keep:
 | `capability` | Contract | Capability-string vocabulary (`Split`, `ManageContent`). |
 | `conformance` | Fixture | Embeddable test suites third parties run against their implementations (`CheckAuthorizer`, `CheckAdminExtension`). |
 | `httpx` | Published language | The one JSON response envelope; byte-identical to the legacy writers by pinned test. |
+| `jobs` | Published language | Background job records, a replaceable store, and a runner that executes work detached from the request that started it (the AI generators run through it). |
 | `content`, `customfield` | Published language | Content/field types and validation shared by every content-touching module. |
 | `database` | Contract | `Driver`/`Dialect` abstraction (placeholders, `RETURNING`, upsert, duplicate mapping) — how single-source stores run on three databases. |
 | `storage` | Contract | `Save`/`Delete`/`GetURL` file-storage seam. |

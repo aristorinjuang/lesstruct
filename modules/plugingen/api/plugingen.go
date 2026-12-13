@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/aristorinjuang/lesstruct/kernel"
+	"github.com/aristorinjuang/lesstruct/kernel/jobs"
 	plugingendomain "github.com/aristorinjuang/lesstruct/modules/plugingen/domain"
 	"github.com/go-chi/chi/v5"
 )
@@ -30,6 +31,18 @@ const (
 	// maxConcurrentBuilds bounds server-wide parallel builds to one: a
 	// compiler saturates a core, and builds are rare admin operations.
 	maxConcurrentBuilds = 1
+	// maxQueuedGenerations bounds generation jobs waiting for a free slot.
+	maxQueuedGenerations = 8
+	// maxQueuedBuilds bounds build jobs waiting for the build slot.
+	maxQueuedBuilds = 4
+	// jobKindGenerate is the jobs kind for plugin generations.
+	jobKindGenerate = "plugin_generate"
+	// jobKindBuild is the jobs kind for plugin builds.
+	jobKindBuild = "plugin_build"
+	// asyncByDefault selects the 202 answer without a Prefer header. It is
+	// false in v1.12 so existing clients keep today's behaviour; Prefer:
+	// respond-async opts in, Prefer: wait always waits.
+	asyncByDefault = false
 )
 
 var (
@@ -71,6 +84,12 @@ type findingResponse struct {
 type validationResponse struct {
 	Valid    bool              `json:"valid"`
 	Findings []findingResponse `json:"findings"`
+}
+
+// queueResponse is the JSON projection of a queue snapshot.
+type queueResponse struct {
+	Running int `json:"running"`
+	Waiting int `json:"waiting"`
 }
 
 // installedProjectResponse is the JSON projection of an installed project.
@@ -207,6 +226,22 @@ func WithRoleService(rs RoleCapabilities) PluginGenHandlerOption {
 	}
 }
 
+// WithJobStore supplies the store generation and build jobs are recorded
+// in. Without one the handler keeps an in-memory store.
+func WithJobStore(store jobs.Store) PluginGenHandlerOption {
+	return func(h *PluginGenHandler) {
+		h.jobStore = store
+	}
+}
+
+// WithJobObserver installs a callback invoked exactly once when a
+// generation or build job ends, with the finished job.
+func WithJobObserver(observe func(jobs.Job)) PluginGenHandlerOption {
+	return func(h *PluginGenHandler) {
+		h.observer = observe
+	}
+}
+
 // PluginGenHandler serves the AI plugin generator surface: generate, list,
 // download, delete, and status.
 type PluginGenHandler struct {
@@ -215,6 +250,10 @@ type PluginGenHandler struct {
 	logger       kernel.Logger
 	buildTimeout time.Duration
 	roleService  RoleCapabilities
+	jobStore     jobs.Store
+	observer     func(jobs.Job)
+	genRunner    *jobs.Runner
+	buildRunner  *jobs.Runner
 }
 
 // publishAllowed reports whether the caller's role may generate or build.
@@ -256,8 +295,205 @@ func (h *PluginGenHandler) requirePrincipal(w http.ResponseWriter, r *http.Reque
 	return true
 }
 
+// queueSnapshot returns the queue depths of runner.
+func (h *PluginGenHandler) queueSnapshot(runner *jobs.Runner) queueResponse {
+	running, waiting := runner.Stats()
+	return queueResponse{Running: running, Waiting: waiting}
+}
+
+// generationData is today's 200 data object for a generated project.
+func (h *PluginGenHandler) generationData(project plugingendomain.Project, report plugingendomain.ValidationReport) map[string]any {
+	return map[string]any{
+		"project":    toProjectResponse(project),
+		"validation": toValidationResponse(report),
+	}
+}
+
+// buildData is today's 200 data object for a plugin build.
+func (h *PluginGenHandler) buildData(result plugingendomain.BuildResult) map[string]any {
+	return map[string]any{
+		"installed":       result.Installed,
+		"requiresRestart": result.RequiresRestart,
+	}
+}
+
+// runGeneration executes one generation job and maps its outcome.
+func (h *PluginGenHandler) runGeneration(ctx context.Context, brief plugingendomain.Brief) (json.RawMessage, *jobs.JobError) {
+	project, report, err := h.service.Generate(ctx, brief)
+	if err != nil {
+		status, code, message := mapPluginError(err)
+		h.logger.Error("Failed to generate plugin: %v", err)
+		details, _ := json.Marshal(toValidationResponse(report))
+		return nil, &jobs.JobError{Status: status, Code: code, Message: message, Details: details}
+	}
+	data, err := json.Marshal(h.generationData(project, report))
+	if err != nil {
+		h.logger.Error("Failed to encode generated plugin: %v", err)
+		return nil, &jobs.JobError{Status: http.StatusInternalServerError, Code: "generation_failed", Message: "Failed to generate plugin"}
+	}
+	return data, nil
+}
+
+// runBuild executes one build job and maps its outcome.
+func (h *PluginGenHandler) runBuild(ctx context.Context, name string) (json.RawMessage, *jobs.JobError) {
+	result, err := h.service.Build(ctx, name)
+	if err != nil {
+		status, code, message := mapPluginError(err)
+		h.logger.Error("Failed to build plugin: %v", err)
+		return nil, &jobs.JobError{Status: status, Code: code, Message: message}
+	}
+	data, err := json.Marshal(h.buildData(result))
+	if err != nil {
+		h.logger.Error("Failed to encode plugin build result: %v", err)
+		return nil, &jobs.JobError{Status: http.StatusInternalServerError, Code: "build_failed", Message: "Failed to build plugin"}
+	}
+	return data, nil
+}
+
+// prefersAsyncFor reports whether this request takes the async answer.
+func (h *PluginGenHandler) prefersAsyncFor(r *http.Request) bool {
+	return jobs.PrefersAsync(r) || (asyncByDefault && !jobs.PrefersWait(r))
+}
+
+// generateAsync starts a generation job and answers 202 at once.
+func (h *PluginGenHandler) generateAsync(w http.ResponseWriter, r *http.Request, brief plugingendomain.Brief) {
+	job, err := h.genRunner.Enqueue(r.Context(), jobs.Job{
+		Kind:          jobKindGenerate,
+		BudgetSeconds: int(generateTimeout.Seconds()),
+	}, func(ctx context.Context) (json.RawMessage, *jobs.JobError) {
+		return h.runGeneration(ctx, brief)
+	})
+	if errors.Is(err, jobs.ErrQueueFull) {
+		sendErrorResponse(w, http.StatusTooManyRequests, "generation_queue_full", "Plugin generation queue is full", nil)
+		return
+	}
+	if err != nil {
+		h.logger.Error("Failed to enqueue plugin generation: %v", err)
+		sendErrorResponse(w, http.StatusInternalServerError, "generation_failed", "Failed to generate plugin", nil)
+		return
+	}
+	sendSuccessResponse(w, http.StatusAccepted, map[string]any{
+		"jobId": job.ID,
+		"state": string(job.State),
+		"queue": h.queueSnapshot(h.genRunner),
+	})
+}
+
+// generateAndWait runs one generation in the request, as before jobs.
+func (h *PluginGenHandler) generateAndWait(w http.ResponseWriter, r *http.Request, brief plugingendomain.Brief) {
+	select {
+	case generateSemaphore <- struct{}{}:
+		defer func() { <-generateSemaphore }()
+	default:
+		sendErrorResponse(w, http.StatusTooManyRequests, "generation_busy", "Plugin generation is busy", nil)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), generateTimeout)
+	defer cancel()
+	project, report, err := h.service.Generate(ctx, brief)
+	if err != nil {
+		status, code, message := mapPluginError(err)
+		h.logger.Error("Failed to generate plugin: %v", err)
+		sendErrorResponse(w, status, code, message, toValidationResponse(report))
+		return
+	}
+	sendSuccessResponse(w, http.StatusOK, h.generationData(project, report))
+}
+
+// buildAsync starts a build job and answers 202 at once.
+func (h *PluginGenHandler) buildAsync(w http.ResponseWriter, r *http.Request, name string) {
+	job, err := h.buildRunner.Enqueue(r.Context(), jobs.Job{
+		Kind:          jobKindBuild,
+		BudgetSeconds: int(h.buildTimeoutOrDefault().Seconds()),
+	}, func(ctx context.Context) (json.RawMessage, *jobs.JobError) {
+		return h.runBuild(ctx, name)
+	})
+	if errors.Is(err, jobs.ErrQueueFull) {
+		sendErrorResponse(w, http.StatusTooManyRequests, "build_queue_full", "Plugin build queue is full", nil)
+		return
+	}
+	if err != nil {
+		h.logger.Error("Failed to enqueue plugin build: %v", err)
+		sendErrorResponse(w, http.StatusInternalServerError, "build_failed", "Failed to build plugin", nil)
+		return
+	}
+	sendSuccessResponse(w, http.StatusAccepted, map[string]any{
+		"jobId": job.ID,
+		"state": string(job.State),
+		"queue": h.queueSnapshot(h.buildRunner),
+	})
+}
+
+// buildAndWait runs one build in the request, as before jobs.
+func (h *PluginGenHandler) buildAndWait(w http.ResponseWriter, r *http.Request, name string) {
+	select {
+	case buildSemaphore <- struct{}{}:
+		defer func() { <-buildSemaphore }()
+	default:
+		sendErrorResponse(w, http.StatusTooManyRequests, "build_busy", "Plugin build is busy", nil)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.buildTimeoutOrDefault())
+	defer cancel()
+	result, err := h.service.Build(ctx, name)
+	if err != nil {
+		status, code, message := mapPluginError(err)
+		h.logger.Error("Failed to build plugin: %v", err)
+		sendErrorResponse(w, status, code, message, nil)
+		return
+	}
+	sendSuccessResponse(w, http.StatusOK, h.buildData(result))
+}
+
+// sendJobStatus answers for one job of kind, or the newest when allowLatest
+// and no id is given.
+func (h *PluginGenHandler) sendJobStatus(w http.ResponseWriter, r *http.Request, kind string, runner *jobs.Runner, allowLatest bool, failCode, failMessage string) {
+	if !h.requirePrincipal(w, r) {
+		return
+	}
+	if !h.publishAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
+	if h.service == nil {
+		sendErrorResponse(w, http.StatusServiceUnavailable, "generation_unavailable", "Plugin generation is not configured", nil)
+		return
+	}
+	jobID := strings.TrimSpace(chi.URLParam(r, "jobId"))
+	var (
+		job jobs.Job
+		err error
+	)
+	if jobID == "" && allowLatest {
+		job, err = h.jobStore.Latest(r.Context(), kind)
+	} else if jobID != "" {
+		job, err = h.jobStore.Get(r.Context(), jobID)
+		if err == nil && job.Kind != kind {
+			err = jobs.ErrNotFound
+		}
+	} else {
+		err = jobs.ErrNotFound
+	}
+	if errors.Is(err, jobs.ErrNotFound) {
+		sendErrorResponse(w, http.StatusNotFound, "not_found", "Generation job not found", nil)
+		return
+	}
+	if err != nil {
+		h.logger.Error("Failed to read plugin job: %v", err)
+		sendErrorResponse(w, http.StatusInternalServerError, failCode, failMessage, nil)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	sendSuccessResponse(w, http.StatusOK, map[string]any{
+		"jobId": job.ID,
+		"job":   job,
+		"queue": h.queueSnapshot(runner),
+	})
+}
+
 // Generate creates a plugin project from a natural-language brief, validates
-// it, and installs it as a source project.
+// it, and installs it as a source project. With Prefer: respond-async it
+// starts a job and answers 202; otherwise it waits, as before.
 func (h *PluginGenHandler) Generate(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
 		return
@@ -290,26 +526,17 @@ func (h *PluginGenHandler) Generate(w http.ResponseWriter, r *http.Request) {
 		language = "go"
 	}
 	brief := plugingendomain.NewBrief(description, language, req.Hooks, req.Capabilities)
-	select {
-	case generateSemaphore <- struct{}{}:
-		defer func() { <-generateSemaphore }()
-	default:
-		sendErrorResponse(w, http.StatusTooManyRequests, "generation_busy", "Plugin generation is busy", nil)
+	if h.prefersAsyncFor(r) {
+		h.generateAsync(w, r, brief)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), generateTimeout)
-	defer cancel()
-	project, report, err := h.service.Generate(ctx, brief)
-	if err != nil {
-		status, code, message := mapPluginError(err)
-		h.logger.Error("Failed to generate plugin: %v", err)
-		sendErrorResponse(w, status, code, message, toValidationResponse(report))
-		return
-	}
-	sendSuccessResponse(w, http.StatusOK, map[string]any{
-		"project":    toProjectResponse(project),
-		"validation": toValidationResponse(report),
-	})
+	h.generateAndWait(w, r, brief)
+}
+
+// GenerateStatus reports one plugin generation job by id, or the newest
+// when no id is given.
+func (h *PluginGenHandler) GenerateStatus(w http.ResponseWriter, r *http.Request) {
+	h.sendJobStatus(w, r, jobKindGenerate, h.genRunner, true, "generation_failed", "Failed to generate plugin")
 }
 
 // List returns the installed plugin projects.
@@ -381,26 +608,18 @@ func (h *PluginGenHandler) Build(w http.ResponseWriter, r *http.Request) {
 		sendErrorResponse(w, http.StatusServiceUnavailable, "generation_unavailable", "Plugin generation is not configured", nil)
 		return
 	}
-	select {
-	case buildSemaphore <- struct{}{}:
-		defer func() { <-buildSemaphore }()
-	default:
-		sendErrorResponse(w, http.StatusTooManyRequests, "build_busy", "Plugin build is busy", nil)
+	name := strings.TrimSpace(chi.URLParam(r, "name"))
+	if h.prefersAsyncFor(r) {
+		h.buildAsync(w, r, name)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), h.buildTimeoutOrDefault())
-	defer cancel()
-	result, err := h.service.Build(ctx, strings.TrimSpace(chi.URLParam(r, "name")))
-	if err != nil {
-		status, code, message := mapPluginError(err)
-		h.logger.Error("Failed to build plugin: %v", err)
-		sendErrorResponse(w, status, code, message, nil)
-		return
-	}
-	sendSuccessResponse(w, http.StatusOK, map[string]any{
-		"installed":       result.Installed,
-		"requiresRestart": result.RequiresRestart,
-	})
+	h.buildAndWait(w, r, name)
+}
+
+// BuildStatus reports one plugin build job by id; the project name in the
+// path is ignored, the job id identifies the build.
+func (h *PluginGenHandler) BuildStatus(w http.ResponseWriter, r *http.Request) {
+	h.sendJobStatus(w, r, jobKindBuild, h.buildRunner, false, "build_failed", "Failed to build plugin")
 }
 
 // Delete removes an installed project.
@@ -458,6 +677,7 @@ func (h *PluginGenHandler) buildTimeoutOrDefault() time.Duration {
 // NewPluginGenHandler builds the plugin generator handler. A non-positive
 // buildTimeout selects the default server-side build budget.
 func NewPluginGenHandler(service PluginService, status PluginStatusReader, logger kernel.Logger, buildTimeout time.Duration, opts ...PluginGenHandlerOption) *PluginGenHandler {
+	runnerLogger := logger
 	if logger == nil {
 		logger = discardLogger{}
 	}
@@ -470,5 +690,24 @@ func NewPluginGenHandler(service PluginService, status PluginStatusReader, logge
 	for _, opt := range opts {
 		opt(h)
 	}
+	if h.jobStore == nil {
+		h.jobStore = jobs.NewMemoryStore()
+	}
+	baseOpts := []jobs.RunnerOption{jobs.WithQueueCap(maxQueuedGenerations)}
+	if runnerLogger != nil {
+		baseOpts = append(baseOpts, jobs.WithLogger(runnerLogger))
+	}
+	if h.observer != nil {
+		baseOpts = append(baseOpts, jobs.WithObserver(h.observer))
+	}
+	h.genRunner = jobs.NewRunner(h.jobStore, append([]jobs.RunnerOption{jobs.WithSlots(generateSemaphore)}, baseOpts...)...)
+	buildOpts := []jobs.RunnerOption{jobs.WithSlots(buildSemaphore), jobs.WithQueueCap(maxQueuedBuilds)}
+	if runnerLogger != nil {
+		buildOpts = append(buildOpts, jobs.WithLogger(runnerLogger))
+	}
+	if h.observer != nil {
+		buildOpts = append(buildOpts, jobs.WithObserver(h.observer))
+	}
+	h.buildRunner = jobs.NewRunner(h.jobStore, buildOpts...)
 	return h
 }

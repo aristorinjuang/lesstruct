@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/aristorinjuang/lesstruct/kernel"
+	"github.com/aristorinjuang/lesstruct/kernel/jobs"
 	"github.com/aristorinjuang/lesstruct/modules/modgen/admin"
 	"github.com/aristorinjuang/lesstruct/modules/modgen/api"
 	modgendomain "github.com/aristorinjuang/lesstruct/modules/modgen/domain"
@@ -48,6 +49,22 @@ func WithApplyTimeout(timeout time.Duration) Option {
 	}
 }
 
+// WithJobStore supplies the store generation jobs are recorded in. Without
+// one the handler keeps an in-memory store.
+func WithJobStore(store jobs.Store) Option {
+	return func(m *Module) {
+		m.jobStore = store
+	}
+}
+
+// WithJobObserver installs a callback invoked exactly once when a
+// generation job ends, with the finished job.
+func WithJobObserver(observe func(jobs.Job)) Option {
+	return func(m *Module) {
+		m.jobObserver = observe
+	}
+}
+
 // WithRoles attaches the role registry for the publish and admin gates.
 // Without one every authenticated caller may call every endpoint (the legacy
 // behavior).
@@ -63,6 +80,8 @@ type Module struct {
 	logger       kernel.Logger
 	applyTimeout time.Duration
 	roles        api.RoleCapabilities
+	jobStore     jobs.Store
+	jobObserver  func(jobs.Job)
 	handler      *api.ModuleGenHandler
 }
 
@@ -128,6 +147,13 @@ func New(opts ...Option) *Module {
 	if m.service != nil {
 		svc = m.service
 	}
-	m.handler = api.NewModuleGenHandler(svc, m.logger, m.applyTimeout, api.WithRoleService(m.roles))
+	m.handler = api.NewModuleGenHandler(
+		svc,
+		m.logger,
+		m.applyTimeout,
+		api.WithRoleService(m.roles),
+		api.WithJobStore(m.jobStore),
+		api.WithJobObserver(m.jobObserver),
+	)
 	return m
 }

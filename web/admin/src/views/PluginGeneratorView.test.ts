@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import PluginGeneratorView from './PluginGeneratorView.vue'
 import { usePlugingenStore, type GeneratedPlugin } from '@/stores/domain/plugingen'
+import { useGenerationJobsStore } from '@/stores/ui/generationJobs'
 import api from '@/utils/request'
 
 vi.mock('@/utils/request', () => ({
@@ -204,5 +205,91 @@ describe('PluginGeneratorView', () => {
     await flushPromises()
 
     expect(wrapper.findAll('button').some((b) => b.text() === 'Build & install')).toBe(false)
+  })
+
+  it('shows generation progress while a job is running', async () => {
+    const { wrapper } = await createWrapper()
+    const jobs = useGenerationJobsStore()
+    jobs.active = {
+      plugingen: {
+        key: 'plugingen',
+        jobId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        startPath: '/api/v1/plugingen/generate',
+        statusPath: '/api/v1/plugingen/generate/status/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        job: {
+          kind: 'plugin_generate',
+          state: 'running',
+          stage: 'repairing',
+          attempt: 2,
+          createdAt: new Date().toISOString(),
+          budgetSeconds: 120,
+        },
+        queue: { running: 2, waiting: 0 },
+        failures: 0,
+      },
+    }
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.text()).toContain('Repairing, attempt 2 of 2')
+    expect(wrapper.text()).toContain('You can leave this page')
+  })
+
+  it('shows build progress and a build failure title', async () => {
+    const { wrapper } = await createWrapper('ok', true)
+
+    await wrapper.find('#plugingen-description').setValue('Uppercase titles')
+    await findButton(wrapper, 'Generate').trigger('click')
+    await flushPromises()
+
+    const jobs = useGenerationJobsStore()
+    jobs.active = {
+      'plugin-build': {
+        key: 'plugin-build',
+        jobId: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        startPath: '/api/v1/plugingen/projects/my-plugin/build',
+        statusPath:
+          '/api/v1/plugingen/projects/my-plugin/build/status/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        job: {
+          kind: 'plugin_build',
+          state: 'running',
+          stage: 'compiling',
+          attempt: 0,
+          createdAt: new Date().toISOString(),
+          budgetSeconds: 300,
+        },
+        queue: { running: 1, waiting: 0 },
+        failures: 0,
+      },
+    }
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('Compiling…')
+    expect(findButton(wrapper, 'Building…')).toBeTruthy()
+
+    jobs.active = {}
+    jobs.finished = {
+      'plugin-build': {
+        kind: 'plugin_build',
+        state: 'failed',
+        attempt: 0,
+        createdAt: new Date().toISOString(),
+        budgetSeconds: 300,
+        error: { status: 500, code: 'build_failed', message: 'Failed to build plugin' },
+      },
+    }
+    await wrapper.vm.$nextTick()
+    expect(wrapper.text()).toContain('Build failed')
+    expect(wrapper.text()).toContain('Failed to build plugin')
+    expect(wrapper.text()).not.toContain('Plugin build generation failed')
+  })
+
+  it('shows the lost message after a server restart', async () => {
+    const { wrapper } = await createWrapper()
+    const jobs = useGenerationJobsStore()
+    jobs.lost = ['plugingen']
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.text()).toContain(
+      "The server restarted, so this generation's result is gone. Generate again.",
+    )
   })
 })

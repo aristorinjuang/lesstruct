@@ -1,11 +1,31 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import api from '@/utils/request'
 import Button from '@/components/atoms/Button.vue'
 import Toast from '@/components/molecules/Toast.vue'
+import GenerationProgress from '@/components/molecules/GenerationProgress.vue'
+import GenerationFailure from '@/components/molecules/GenerationFailure.vue'
 import { usePlugingenStore, firstProblemFromError } from '@/stores/domain/plugingen'
+import { useGenerationJobsStore } from '@/stores/ui/generationJobs'
 
 const store = usePlugingenStore()
+const jobs = useGenerationJobsStore()
+const activeRecord = computed(() => jobs.active['plugingen'] ?? null)
+const activeJob = computed(() => activeRecord.value?.job ?? null)
+const isLost = computed(() => jobs.lost.includes('plugingen'))
+const failedJob = computed(() => {
+  const job = jobs.finished['plugingen']
+  return job?.state === 'failed' ? job : null
+})
+const generating = computed(() => store.isLoading || activeRecord.value !== null)
+const buildRecord = computed(() => jobs.active['plugin-build'] ?? null)
+const buildJob = computed(() => buildRecord.value?.job ?? null)
+const buildLost = computed(() => jobs.lost.includes('plugin-build'))
+const buildFailedJob = computed(() => {
+  const job = jobs.finished['plugin-build']
+  return job?.state === 'failed' ? job : null
+})
+const building = computed(() => buildRecord.value !== null)
 const description = ref('')
 const hooksInput = ref('before_save')
 const capabilitiesInput = ref('log_info')
@@ -193,11 +213,27 @@ async function handleBuild() {
             type="button"
             variant="primary"
             :is-loading="store.isLoading"
+            :disabled="generating"
             @click="handleGenerate"
           >
-            {{ store.isLoading ? 'Generating…' : 'Generate' }}
+            {{
+              generating ? (activeJob?.state === 'queued' ? 'Queued…' : 'Generating…') : 'Generate'
+            }}
           </Button>
         </div>
+        <GenerationProgress
+          v-if="activeRecord || isLost"
+          :job="activeJob"
+          :queue="activeRecord?.queue ?? null"
+          :queued="activeJob?.state === 'queued' || (!activeJob && !!activeRecord)"
+          :reconnecting="jobs.reconnecting"
+          :lost="isLost"
+        />
+        <GenerationFailure
+          v-if="failedJob?.error"
+          :error="failedJob.error"
+          @retry="handleGenerate"
+        />
       </div>
 
       <div v-if="store.project" class="plugingen-card">
@@ -216,12 +252,28 @@ async function handleBuild() {
             type="button"
             variant="primary"
             :is-loading="store.isLoading"
+            :disabled="building"
             @click="handleBuild"
           >
-            Build &amp; install
+            {{ building ? 'Building…' : 'Build & install' }}
           </Button>
           <Button type="button" variant="danger" @click="handleDelete">Delete</Button>
         </div>
+        <GenerationProgress
+          v-if="buildRecord || buildLost"
+          kind="build"
+          :job="buildJob"
+          :queue="buildRecord?.queue ?? null"
+          :queued="buildJob?.state === 'queued' || (!buildJob && !!buildRecord)"
+          :reconnecting="jobs.reconnecting"
+          :lost="buildLost"
+        />
+        <GenerationFailure
+          v-if="buildFailedJob?.error"
+          title="Build failed"
+          :error="buildFailedJob.error"
+          @retry="handleBuild"
+        />
         <p class="plugingen-hint">
           Compile with TinyGo (<code
             >tinygo build -o {{ store.project.name }}.wasm -target=wasi main.go</code

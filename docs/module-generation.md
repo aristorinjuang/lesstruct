@@ -35,8 +35,10 @@ Open **Module Generator** (`/admin/module-generator`) and write a brief —
 "forum threads with moderation" is plenty. Pick the kernel surfaces the
 module should implement (`routes`, `public_routes`, `migrations`,
 `posttypes`, `roles`, `themes`, `admin`) — or leave them empty and let the
-model infer them from the brief. Generation can take minutes: the request budget
-is 5 minutes.
+model infer them from the brief. Generation runs in the background (server
+budget 5 minutes): the panel shows the current step — drafting,
+validating, repairing, installing — and elapsed time, the page can be
+left, and a header chip tracks the job until the result lands.
 
 Every result passes the same gate the host trusts: the file contract
 (`go.mod` + `module.go` + `README.md` plus the domain/api/store/admin
@@ -158,7 +160,10 @@ hosts do not truncate them), `module_projects`, `module_apply` (minutes-long;
 needs an apply-enabled server — stages the project and reports
 verification), `module_unapply` (requires `confirm: true`), and
 `module_delete` (requires `confirm: true`). Gate failures surface the first
-error finding as the tool error. Download stays out — downloads are binary.
+error finding as the tool error. The generate tool polls the asynchronous
+job until it ends, so a tool call lasts minutes — past some hosts'
+per-turn limits (see [mcp.md](mcp.md)). Download stays out — downloads
+are binary.
 See [mcp.md](mcp.md) for the tool catalog.
 
 ## Troubleshooting
@@ -166,8 +171,11 @@ See [mcp.md](mcp.md) for the tool catalog.
 - `503 generation_unavailable` — the surface is mounted but generation has
   no AI key configured; check [configuration.md](configuration.md). (With
   no key at all the routes stay unmounted and answer `404`.)
-- `429 generation_busy` — two generations already running server-wide; wait
-  and retry.
+- `429 generation_busy` — two generations already running server-wide
+  (waiting requests only); wait and retry. Asynchronous requests queue
+  instead: `429 generation_queue_full` when 8 jobs already wait, and a
+  job that waits the full 5-minute budget fails with
+  `503 generation_timeout`.
 - `409 module_exists` — a project with the same name is already staged;
   delete it (or pick another brief) to regenerate.
 - `500 generation_failed` — the gate still failed after two repairs (a

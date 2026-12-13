@@ -28,7 +28,11 @@ Open **Theme Generator** (`/admin/theme-generator`) and write a brief —
 "a dark editorial theme with serif headings" is plenty. Pick a style preset
 or leave `auto`; tick **Generate page templates** to also generate
 `templates/*.html` overrides (stylesheet-only is the default). Generation
-can take minutes: the request budget is 130 seconds, 190 with templates.
+runs in the background (server budget 120 seconds, 180 with templates):
+the panel shows the current step — drafting, validating, repairing,
+installing — and the elapsed time, and the page can be left; a chip in
+the header tracks the job, the tab title counts it, and the result is
+waiting when you return (it survives a reload too).
 
 Every result passes the same gate the engine itself uses: file contract and
 CSS parse always (including `css-style-close`, which rejects `</style` in
@@ -97,7 +101,9 @@ Five tools, all admin only: `theme_generate` (returns name, rationale,
 validation, and file paths — contents stay out of the payload so hosts do
 not truncate them), `theme_list`, `theme_activate`, `theme_deactivate`, and
 `theme_delete` (requires `confirm: true`). Gate failures surface the first
-error finding as the tool error. Preview and download stay out — preview is
+error finding as the tool error. The tools poll the asynchronous job
+until it ends, so a tool call lasts minutes — past some hosts' per-turn
+limits (see [mcp.md](mcp.md)). Preview and download stay out — preview is
 a per-browser cookie, downloads are binary. See [mcp.md](mcp.md) for the
 tool catalog.
 
@@ -105,8 +111,13 @@ tool catalog.
 
 - `503 generation_unavailable` — no AI key configured; check
   [configuration.md](configuration.md).
-- `429 generation_busy` — two generations already running server-wide; wait
-  and retry.
+- `429 generation_busy` — two generations already running server-wide
+  (waiting requests only); wait and retry. Asynchronous requests queue
+  instead: `429 generation_queue_full` when 8 jobs are already waiting,
+  and a job that waits a full budget for a slot fails with
+  `503 generation_timeout`.
+- `404 not_found` from a status poll — the server restarted and the job
+  record is gone; generate again.
 - `500 generation_failed` — the gate still failed after two repairs; the
   response `details` (CLI `--output json`, MCP error text) carry the final
   findings.

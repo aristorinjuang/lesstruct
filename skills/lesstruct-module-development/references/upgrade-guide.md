@@ -19,7 +19,7 @@
 Stability classes: **contracts** (`Module`, `Kernel`, capability/provider
 interfaces, `Principal`, registry/`Prune` semantics) are strict semver —
 new sentinel errors are minor, changed meanings are major.
-**Published-language** libraries (`httpx`, `content`, `customfield`,
+**Published-language** libraries (`httpx`, `jobs`, `content`, `customfield`,
 `database`, `storage`, `seo`, `sanitize`, `tiptap`, `i18n`, `posttype`,
 `capability`, `conformance`) evolve with deprecation notices —
 behavior-preserving additions are minor.

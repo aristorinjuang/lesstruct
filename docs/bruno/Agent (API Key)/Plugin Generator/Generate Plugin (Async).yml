@@ -1,0 +1,28 @@
+info:
+  name: Generate Plugin (Async)
+  type: http
+  seq: 6
+
+http:
+  method: POST
+  url: "{{BASE_URL}}/api/v1/plugingen/generate"
+  headers:
+    - name: Prefer
+      value: respond-async
+      disabled: false
+  body:
+    type: json
+    data: |-
+      {
+        "description": "Uppercase post titles on save",
+        "language": "go",
+        "hooks": ["before_save"],
+        "capabilities": ["log_info"]
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

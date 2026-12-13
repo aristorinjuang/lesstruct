@@ -32,8 +32,10 @@ language.
 Open **Plugin Generator** (`/admin/plugin-generator`) and write a brief —
 "uppercase post titles on save" is plenty. Pick the hooks to implement
 (`before_save`, `after_create`, …) and the host functions the plugin needs
-(`http_get`, `log_info`, …). Generation can take minutes: the request budget
-is 130 seconds.
+(`http_get`, `log_info`, …). Generation runs in the background (server
+budget 120 seconds; builds have their own 5-minute budget): the panel
+shows the current step and elapsed time, the page can be left, and a
+header chip tracks the job until the result lands.
 
 Every result passes the same gate the host trusts: file contract and Go
 parse always, plus hook-export and host-function policy, plus a
@@ -99,7 +101,10 @@ validation, hooks, capabilities, and file paths — contents stay out of the
 payload so hosts do not truncate them), `plugin_build` (needs a
 build-enabled server), `plugin_projects`,
 `plugin_status`, and `plugin_delete` (requires `confirm: true`). Gate
-failures surface the first error finding as the tool error. Download stays
+failures surface the first error finding as the tool error. The generate
+and build tools poll the asynchronous job until it ends, so a tool call
+lasts minutes — past some hosts' per-turn limits (see [mcp.md](mcp.md)).
+Download stays
 out — downloads are binary. See [mcp.md](mcp.md) for the tool catalog.
 
 ## Troubleshooting
@@ -108,9 +113,11 @@ out — downloads are binary. See [mcp.md](mcp.md) for the tool catalog.
   [configuration.md](configuration.md).
 - `503 build_unavailable` — server-side builds are not enabled: set
   `PLUGIN_BUILD_ENABLED=true` and install TinyGo on the host.
-- `429 generation_busy` — two generations already running server-wide; wait
-  and retry.
-- `429 build_busy` — a build is already running server-wide; wait and retry.
+- `429 generation_busy` / `429 build_busy` — every slot taken (waiting
+  requests only). Asynchronous requests queue instead:
+  `429 generation_queue_full` / `429 build_queue_full` when the queue is
+  full, and a job that waits a full budget fails with
+  `503 generation_timeout` / `503 build_timeout`.
 - `409 plugin_exists` — the plugin is already installed; delete the `.wasm`
   from `plugins/` (or run the build again after deleting it) to replace it.
 - `500 generation_failed` — the gate still failed after two repairs (a

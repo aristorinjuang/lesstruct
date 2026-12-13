@@ -310,29 +310,49 @@ func (c *Client) doRequestWithClient(
 	contentType string,
 	body io.Reader,
 ) (json.RawMessage, json.RawMessage, error) {
+	data, meta, _, err := c.doRequestFull(httpClient, ctx, method, path, query, contentType, body, nil)
+	return data, meta, err
+}
+
+// doRequestFull additionally reports the HTTP status and accepts extra
+// request headers. Generation calls use it to tell a 202 job answer from
+// the final 200 and to send Prefer: respond-async.
+func (c *Client) doRequestFull(
+	httpClient *http.Client,
+	ctx context.Context,
+	method string,
+	path string,
+	query url.Values,
+	contentType string,
+	body io.Reader,
+	headers map[string]string,
+) (json.RawMessage, json.RawMessage, int, error) {
 	reqURL := c.baseURL.JoinPath(path)
 	if len(query) > 0 {
 		reqURL.RawQuery = query.Encode()
 	}
 	req, err := http.NewRequestWithContext(ctx, method, reqURL.String(), body)
 	if err != nil {
-		return nil, nil, &APIError{StatusCode: 0, Code: "REQUEST_ERROR", Message: err.Error()}
+		return nil, nil, 0, &APIError{StatusCode: 0, Code: "REQUEST_ERROR", Message: err.Error()}
 	}
 	req.Header.Set("Authorization", "Bearer "+c.apiKey)
 	req.Header.Set("Accept", "application/json")
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return nil, nil, &APIError{StatusCode: 0, Code: "NETWORK_ERROR", Message: err.Error()}
+		return nil, nil, 0, &APIError{StatusCode: 0, Code: "NETWORK_ERROR", Message: err.Error()}
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, nil, &APIError{StatusCode: resp.StatusCode, Message: fmt.Sprintf("read response: %s", err)}
+		return nil, nil, resp.StatusCode, &APIError{StatusCode: resp.StatusCode, Message: fmt.Sprintf("read response: %s", err)}
 	}
 
 	// 204 No Content, 304 Not Modified, or any 2xx with an empty body — success
@@ -350,26 +370,26 @@ func (c *Client) doRequestWithClient(
 		if len(raw) > 0 {
 			var probe envelope
 			if err := json.Unmarshal(raw, &probe); err == nil && probe.Error != nil {
-				return nil, nil, &APIError{
+				return nil, nil, resp.StatusCode, &APIError{
 					StatusCode: resp.StatusCode,
 					Code:       probe.Error.Code,
 					Message:    probe.Error.Message,
 				}
 			}
 		}
-		return nil, nil, nil
+		return nil, nil, resp.StatusCode, nil
 	}
 
 	var env envelope
 	if err := json.Unmarshal(raw, &env); err != nil {
-		return nil, nil, &APIError{
+		return nil, nil, resp.StatusCode, &APIError{
 			StatusCode: resp.StatusCode,
 			Message:    fmt.Sprintf("unexpected non-JSON response (status %d)", resp.StatusCode),
 		}
 	}
 
 	if env.Error != nil {
-		return nil, nil, &APIError{
+		return nil, nil, resp.StatusCode, &APIError{
 			StatusCode: resp.StatusCode,
 			Code:       env.Error.Code,
 			Message:    env.Error.Message,
@@ -377,14 +397,14 @@ func (c *Client) doRequestWithClient(
 		}
 	}
 	if resp.StatusCode >= 400 {
-		return nil, nil, &APIError{
+		return nil, nil, resp.StatusCode, &APIError{
 			StatusCode: resp.StatusCode,
 			Code:       codeForStatus(resp.StatusCode),
 			Message:    fmt.Sprintf("request failed (status %d)", resp.StatusCode),
 		}
 	}
 
-	return env.Data, env.Meta, nil
+	return env.Data, env.Meta, resp.StatusCode, nil
 }
 
 // Do sends an arbitrary JSON request with the given method to path and returns

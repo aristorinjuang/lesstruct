@@ -1,12 +1,24 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import api from '@/utils/request'
 import Button from '@/components/atoms/Button.vue'
 import ThemeSnapshot from '@/components/molecules/ThemeSnapshot.vue'
 import Toast from '@/components/molecules/Toast.vue'
+import GenerationProgress from '@/components/molecules/GenerationProgress.vue'
+import GenerationFailure from '@/components/molecules/GenerationFailure.vue'
 import { useThemegenStore, firstProblemFromError } from '@/stores/domain/themegen'
+import { useGenerationJobsStore } from '@/stores/ui/generationJobs'
 
 const store = useThemegenStore()
+const jobs = useGenerationJobsStore()
+const activeRecord = computed(() => jobs.active['themegen'] ?? null)
+const activeJob = computed(() => activeRecord.value?.job ?? null)
+const isLost = computed(() => jobs.lost.includes('themegen'))
+const failedJob = computed(() => {
+  const job = jobs.finished['themegen']
+  return job?.state === 'failed' ? job : null
+})
+const generating = computed(() => store.isLoading || activeRecord.value !== null)
 const description = ref('')
 const style = ref('')
 const templateOverrides = ref(false)
@@ -51,7 +63,9 @@ async function handleGenerate() {
   } catch {
     const reason = firstProblemFromError(store.error)
     displayToast(
-      reason ? `Generation failed: ${reason}` : store.error?.message || 'Generation failed. Please try again.',
+      reason
+        ? `Generation failed: ${reason}`
+        : store.error?.message || 'Generation failed. Please try again.',
       'error',
     )
   }
@@ -103,7 +117,10 @@ async function handleStopPreview() {
     <header class="page-header page-header--stacked">
       <div>
         <h1 class="page-title">Theme Generator</h1>
-        <p class="page-subtitle">Describe a theme in plain language. The generator returns a validated theme; page templates are opt-in.</p>
+        <p class="page-subtitle">
+          Describe a theme in plain language. The generator returns a validated theme; page
+          templates are opt-in.
+        </p>
       </div>
     </header>
 
@@ -138,14 +155,38 @@ async function handleStopPreview() {
           <input id="themegen-template-overrides" v-model="templateOverrides" type="checkbox" />
           <span>
             Generate page templates
-            <small>Off ships a stylesheet-only theme. On also generates templates, parse-tested and smoke-rendered before install.</small>
+            <small
+              >Off ships a stylesheet-only theme. On also generates templates, parse-tested and
+              smoke-rendered before install.</small
+            >
           </span>
         </label>
         <div class="themegen-actions">
-          <Button type="button" variant="primary" :is-loading="store.isLoading" @click="handleGenerate">
-            {{ store.isLoading ? 'Generating…' : 'Generate' }}
+          <Button
+            type="button"
+            variant="primary"
+            :is-loading="store.isLoading"
+            :disabled="generating"
+            @click="handleGenerate"
+          >
+            {{
+              generating ? (activeJob?.state === 'queued' ? 'Queued…' : 'Generating…') : 'Generate'
+            }}
           </Button>
         </div>
+        <GenerationProgress
+          v-if="activeRecord || isLost"
+          :job="activeJob"
+          :queue="activeRecord?.queue ?? null"
+          :queued="activeJob?.state === 'queued' || (!activeJob && !!activeRecord)"
+          :reconnecting="jobs.reconnecting"
+          :lost="isLost"
+        />
+        <GenerationFailure
+          v-if="failedJob?.error"
+          :error="failedJob.error"
+          @retry="handleGenerate"
+        />
       </div>
 
       <div v-if="store.theme" class="themegen-card">
@@ -156,7 +197,13 @@ async function handleStopPreview() {
           <Button type="button" variant="neutral" @click="handleDownload">Download</Button>
           <Button type="button" variant="neutral" @click="handlePreview">Preview</Button>
           <Button type="button" variant="primary" @click="handleActivate">Activate</Button>
-          <Button v-if="store.previewTheme" type="button" variant="subtle" @click="handleStopPreview">Stop preview ({{ store.previewTheme }})</Button>
+          <Button
+            v-if="store.previewTheme"
+            type="button"
+            variant="subtle"
+            @click="handleStopPreview"
+            >Stop preview ({{ store.previewTheme }})</Button
+          >
         </div>
       </div>
     </div>

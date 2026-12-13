@@ -1,5 +1,4 @@
 <script setup lang="ts">
-
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuth, clearAuth, homePathFor } from '@/composables/useAuth'
@@ -11,6 +10,7 @@ import IconKey from '@/components/icons/IconKey.vue'
 import ThemeToggle from '@/components/atoms/ThemeToggle.vue'
 import IconButton from '@/components/atoms/IconButton.vue'
 import Button from '@/components/atoms/Button.vue'
+import GenerationIndicator from '@/components/organisms/GenerationIndicator.vue'
 import api from '@/utils/request'
 
 const router = useRouter()
@@ -34,7 +34,9 @@ onMounted(() => {
 
 async function fetchProfilePicture() {
   try {
-    const response = await api.get<{ data: { profile: { profilePicture?: string } } }>('/api/profile')
+    const response = await api.get<{ data: { profile: { profilePicture?: string } } }>(
+      '/api/profile',
+    )
     profilePicture.value = response.data.data.profile.profilePicture || null
   } catch {
     // Ignore - fall back to icon
@@ -101,6 +103,7 @@ function handleMobileMenuToggle() {
         >
           <IconMenu class="header__menu-icon" />
         </IconButton>
+        <GenerationIndicator />
         <ThemeToggle class="header__theme-toggle" />
         <div v-if="isAuthenticated" class="header__user" ref="profileDropdownRef">
           <button
@@ -109,26 +112,15 @@ function handleMobileMenuToggle() {
             aria-label="User profile"
             :aria-expanded="profileDropdownOpen"
           >
-            <img
-              v-if="profilePicture"
-              :src="profilePicture"
-              alt=""
-              class="header__user-avatar"
-            />
+            <img v-if="profilePicture" :src="profilePicture" alt="" class="header__user-avatar" />
             <IconUser v-else class="header__user-icon" />
           </button>
           <div v-if="profileDropdownOpen" class="header__dropdown">
-            <button
-              class="header__dropdown-item"
-              @click="handleProfileClick"
-            >
+            <button class="header__dropdown-item" @click="handleProfileClick">
               <IconUser class="header__dropdown-icon" />
               <span>Profile</span>
             </button>
-            <button
-              class="header__dropdown-item"
-              @click="handleApiKeysClick"
-            >
+            <button class="header__dropdown-item" @click="handleApiKeysClick">
               <IconKey class="header__dropdown-icon" />
               <span>API Keys</span>
             </button>
@@ -142,11 +134,7 @@ function handleMobileMenuToggle() {
             </button>
           </div>
         </div>
-        <Button
-          v-else
-          class="header__login-btn"
-          @click="() => router.push('/login')"
-        >
+        <Button v-else class="header__login-btn" @click="() => router.push('/login')">
           Login
         </Button>
       </div>
@@ -263,7 +251,9 @@ function handleMobileMenuToggle() {
   background-color: var(--brand-light-1);
   border: 1px solid var(--brand-light-2);
   border-radius: 0.375rem;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+  box-shadow:
+    0 4px 6px -1px rgba(0, 0, 0, 0.1),
+    0 2px 4px -1px rgba(0, 0, 0, 0.06);
   z-index: 100;
   padding: 0.5rem 0;
 }

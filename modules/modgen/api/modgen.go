@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/aristorinjuang/lesstruct/kernel"
+	"github.com/aristorinjuang/lesstruct/kernel/jobs"
 	modgendomain "github.com/aristorinjuang/lesstruct/modules/modgen/domain"
 	"github.com/go-chi/chi/v5"
 )
@@ -36,6 +37,17 @@ const (
 	// compiler saturates a core, and applies are rare admin operations that
 	// all edit the same shared tree.
 	maxConcurrentApplies = 1
+	// maxQueuedGenerations bounds jobs waiting for a free generation slot.
+	maxQueuedGenerations = 8
+	// maxStoredGenerations bounds finished generation jobs kept in memory.
+	// Module results are large (up to 4 MiB of text), so the cap is low.
+	maxStoredGenerations = 8
+	// jobKindGenerate is the jobs kind for module generations.
+	jobKindGenerate = "module_generate"
+	// asyncByDefault selects the 202 answer without a Prefer header. It is
+	// false in v1.12 so existing clients keep today's behaviour; Prefer:
+	// respond-async opts in, Prefer: wait always waits.
+	asyncByDefault = false
 )
 
 var (
@@ -71,6 +83,12 @@ type findingResponse struct {
 type validationResponse struct {
 	Valid    bool              `json:"valid"`
 	Findings []findingResponse `json:"findings"`
+}
+
+// queueResponse is the JSON projection of the generation queue snapshot.
+type queueResponse struct {
+	Running int `json:"running"`
+	Waiting int `json:"waiting"`
 }
 
 // installedProjectResponse is the JSON projection of an installed project.
@@ -276,6 +294,24 @@ func WithRoleService(rs RoleCapabilities) ModuleGenHandlerOption {
 	}
 }
 
+// WithJobStore supplies the store generation jobs are recorded in. A host
+// running several instances can share one store across them; without one
+// the handler keeps an in-memory store.
+func WithJobStore(store jobs.Store) ModuleGenHandlerOption {
+	return func(h *ModuleGenHandler) {
+		h.jobStore = store
+	}
+}
+
+// WithJobObserver installs a callback invoked exactly once when a
+// generation job ends, with the finished job (metering hosts use it
+// instead of measuring responses).
+func WithJobObserver(observe func(jobs.Job)) ModuleGenHandlerOption {
+	return func(h *ModuleGenHandler) {
+		h.observer = observe
+	}
+}
+
 // ModuleGenHandler serves the AI module generator surface: generate,
 // apply, unapply, list, download, and delete.
 type ModuleGenHandler struct {
@@ -283,6 +319,9 @@ type ModuleGenHandler struct {
 	logger       kernel.Logger
 	applyTimeout time.Duration
 	roleService  RoleCapabilities
+	jobStore     jobs.Store
+	observer     func(jobs.Job)
+	runner       *jobs.Runner
 }
 
 // publishAllowed reports whether the caller's role may generate. Without a
@@ -323,8 +362,87 @@ func (h *ModuleGenHandler) requirePrincipal(w http.ResponseWriter, r *http.Reque
 	return true
 }
 
+// queueSnapshot returns the current generation queue depths.
+func (h *ModuleGenHandler) queueSnapshot() queueResponse {
+	running, waiting := h.runner.Stats()
+	return queueResponse{Running: running, Waiting: waiting}
+}
+
+// generationData is today's 200 data object for a generated module.
+func (h *ModuleGenHandler) generationData(project modgendomain.Project, report modgendomain.ValidationReport) map[string]any {
+	return map[string]any{
+		"project":    toProjectResponse(project),
+		"validation": toValidationResponse(report),
+	}
+}
+
+// runGeneration executes one generation job and maps its outcome to the
+// job result or job error. It logs a failure once, as the wait path does.
+func (h *ModuleGenHandler) runGeneration(ctx context.Context, brief modgendomain.Brief) (json.RawMessage, *jobs.JobError) {
+	project, report, err := h.service.Generate(ctx, brief)
+	if err != nil {
+		status, code, message := mapModuleError(err)
+		h.logger.Error("Failed to generate module: %v", err)
+		details, _ := json.Marshal(toValidationResponse(report))
+		return nil, &jobs.JobError{Status: status, Code: code, Message: message, Details: details}
+	}
+	data, err := json.Marshal(h.generationData(project, report))
+	if err != nil {
+		h.logger.Error("Failed to encode generated module: %v", err)
+		return nil, &jobs.JobError{Status: http.StatusInternalServerError, Code: "generation_failed", Message: "Failed to generate module"}
+	}
+	return data, nil
+}
+
+// generateAsync starts a generation job and answers 202 at once.
+func (h *ModuleGenHandler) generateAsync(w http.ResponseWriter, r *http.Request, brief modgendomain.Brief) {
+	job, err := h.runner.Enqueue(r.Context(), jobs.Job{
+		Kind:          jobKindGenerate,
+		BudgetSeconds: int(generateTimeout.Seconds()),
+	}, func(ctx context.Context) (json.RawMessage, *jobs.JobError) {
+		return h.runGeneration(ctx, brief)
+	})
+	if errors.Is(err, jobs.ErrQueueFull) {
+		sendErrorResponse(w, http.StatusTooManyRequests, "generation_queue_full", "Module generation queue is full", nil)
+		return
+	}
+	if err != nil {
+		h.logger.Error("Failed to enqueue module generation: %v", err)
+		sendErrorResponse(w, http.StatusInternalServerError, "generation_failed", "Failed to generate module", nil)
+		return
+	}
+	sendSuccessResponse(w, http.StatusAccepted, map[string]any{
+		"jobId": job.ID,
+		"state": string(job.State),
+		"queue": h.queueSnapshot(),
+	})
+}
+
+// generateAndWait runs one generation in the request, as before jobs.
+func (h *ModuleGenHandler) generateAndWait(w http.ResponseWriter, r *http.Request, brief modgendomain.Brief) {
+	select {
+	case generateSemaphore <- struct{}{}:
+		defer func() { <-generateSemaphore }()
+	default:
+		sendErrorResponse(w, http.StatusTooManyRequests, "generation_busy", "Module generation is busy", nil)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), generateTimeout)
+	defer cancel()
+	project, report, err := h.service.Generate(ctx, brief)
+	if err != nil {
+		status, code, message := mapModuleError(err)
+		h.logger.Error("Failed to generate module: %v", err)
+		sendErrorResponse(w, status, code, message, toValidationResponse(report))
+		return
+	}
+	sendSuccessResponse(w, http.StatusOK, h.generationData(project, report))
+}
+
 // Generate creates a module project from a natural-language brief, validates
-// it, and installs it as an inert source project.
+// it, and installs it as an inert source project. With Prefer:
+// respond-async (or asyncByDefault) it starts a job and answers 202;
+// otherwise it waits and answers with the result, as before.
 func (h *ModuleGenHandler) Generate(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
 		return
@@ -353,25 +471,54 @@ func (h *ModuleGenHandler) Generate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	brief := modgendomain.NewBrief(description, req.Surfaces)
-	select {
-	case generateSemaphore <- struct{}{}:
-		defer func() { <-generateSemaphore }()
-	default:
-		sendErrorResponse(w, http.StatusTooManyRequests, "generation_busy", "Module generation is busy", nil)
+	if jobs.PrefersAsync(r) || (asyncByDefault && !jobs.PrefersWait(r)) {
+		h.generateAsync(w, r, brief)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), generateTimeout)
-	defer cancel()
-	project, report, err := h.service.Generate(ctx, brief)
+	h.generateAndWait(w, r, brief)
+}
+
+// GenerateStatus reports one generation job by id, or the newest module
+// generation job when no id is given.
+func (h *ModuleGenHandler) GenerateStatus(w http.ResponseWriter, r *http.Request) {
+	if !h.requirePrincipal(w, r) {
+		return
+	}
+	if !h.publishAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
+	if h.service == nil {
+		sendErrorResponse(w, http.StatusServiceUnavailable, "generation_unavailable", "Module generation is not configured", nil)
+		return
+	}
+	jobID := strings.TrimSpace(chi.URLParam(r, "jobId"))
+	var (
+		job jobs.Job
+		err error
+	)
+	if jobID == "" {
+		job, err = h.jobStore.Latest(r.Context(), jobKindGenerate)
+	} else {
+		job, err = h.jobStore.Get(r.Context(), jobID)
+		if err == nil && job.Kind != jobKindGenerate {
+			err = jobs.ErrNotFound
+		}
+	}
+	if errors.Is(err, jobs.ErrNotFound) {
+		sendErrorResponse(w, http.StatusNotFound, "not_found", "Generation job not found", nil)
+		return
+	}
 	if err != nil {
-		status, code, message := mapModuleError(err)
-		h.logger.Error("Failed to generate module: %v", err)
-		sendErrorResponse(w, status, code, message, toValidationResponse(report))
+		h.logger.Error("Failed to read module generation job: %v", err)
+		sendErrorResponse(w, http.StatusInternalServerError, "generation_failed", "Failed to generate module", nil)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	sendSuccessResponse(w, http.StatusOK, map[string]any{
-		"project":    toProjectResponse(project),
-		"validation": toValidationResponse(report),
+		"jobId": job.ID,
+		"job":   job,
+		"queue": h.queueSnapshot(),
 	})
 }
 
@@ -550,6 +697,7 @@ func (h *ModuleGenHandler) applyTimeoutOrDefault() time.Duration {
 // NewModuleGenHandler builds the module generator handler. A non-positive
 // applyTimeout selects the default server-side apply budget.
 func NewModuleGenHandler(service ModuleService, logger kernel.Logger, applyTimeout time.Duration, opts ...ModuleGenHandlerOption) *ModuleGenHandler {
+	runnerLogger := logger
 	if logger == nil {
 		logger = discardLogger{}
 	}
@@ -561,5 +709,19 @@ func NewModuleGenHandler(service ModuleService, logger kernel.Logger, applyTimeo
 	for _, opt := range opts {
 		opt(h)
 	}
+	if h.jobStore == nil {
+		h.jobStore = jobs.NewMemoryStore(jobs.WithMaxFinished(maxStoredGenerations))
+	}
+	runnerOpts := []jobs.RunnerOption{
+		jobs.WithSlots(generateSemaphore),
+		jobs.WithQueueCap(maxQueuedGenerations),
+	}
+	if runnerLogger != nil {
+		runnerOpts = append(runnerOpts, jobs.WithLogger(runnerLogger))
+	}
+	if h.observer != nil {
+		runnerOpts = append(runnerOpts, jobs.WithObserver(h.observer))
+	}
+	h.runner = jobs.NewRunner(h.jobStore, runnerOpts...)
 	return h
 }

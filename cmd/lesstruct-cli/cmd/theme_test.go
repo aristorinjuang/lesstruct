@@ -86,6 +86,16 @@ func TestThemeCommands(t *testing.T) {
 			wantPayload: map[string]any{"description": "A dark theme", "style": "dark"},
 		},
 		{
+			name: "success - generate polls an async job",
+			args: []string{"generate", "--description", "A dark theme", "--style", "dark"},
+			routes: map[string]themeStub{
+				"POST /api/v1/themegen/generate":              {status: http.StatusAccepted, body: `{"data":{"jobId":"abc123","state":"queued"},"error":null}`},
+				"GET /api/v1/themegen/generate/status/abc123": {status: http.StatusOK, body: `{"data":{"jobId":"abc123","job":{"kind":"theme_generate","state":"succeeded","attempt":0,"createdAt":"2026-12-13T10:00:00Z","budgetSeconds":120,"result":{"theme":{"name":"midnight-serif","edition":"blog","rationale":"A dark editorial theme.","files":{"static/base.css":":root{}"}},"validation":{"valid":true,"findings":[]}}}},"error":null,"meta":{}}`},
+			},
+			wantCode: 0,
+			wantOut:  []string{"Generated theme: midnight-serif"},
+		},
+		{
 			name: "success - generate with template overrides and json output",
 			args: []string{"generate", "--description", "A dark theme", "--template-overrides", "--output", "json"},
 			routes: map[string]themeStub{

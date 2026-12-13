@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import ModuleGeneratorView from './ModuleGeneratorView.vue'
 import { useModgenStore, type GeneratedModule } from '@/stores/domain/modgen'
+import { useGenerationJobsStore } from '@/stores/ui/generationJobs'
 import api from '@/utils/request'
 
 vi.mock('@/utils/request', () => ({
@@ -204,6 +205,81 @@ describe('ModuleGeneratorView', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('Applied with failing checks: tests')
+  })
+
+  it('shows progress with the stepper while a job is running', async () => {
+    const { wrapper } = await createWrapper()
+    const jobs = useGenerationJobsStore()
+    jobs.active = {
+      modgen: {
+        key: 'modgen',
+        jobId: 'abc123',
+        startPath: '/api/v1/modgen/generate',
+        statusPath: '/api/v1/modgen/generate/status/abc123',
+        job: {
+          kind: 'module_generate',
+          state: 'running',
+          stage: 'repairing',
+          attempt: 1,
+          createdAt: new Date().toISOString(),
+          budgetSeconds: 300,
+        },
+        queue: { running: 2, waiting: 1 },
+        failures: 0,
+      },
+    }
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.text()).toContain('Repairing, attempt 1 of 2')
+    expect(wrapper.text()).toContain('attempt 1 of 2')
+    expect(wrapper.text()).toContain('You can leave this page')
+  })
+
+  it('shows failure findings with a retry', async () => {
+    const { wrapper, generate } = await createWrapper()
+    const jobs = useGenerationJobsStore()
+    jobs.finished = {
+      modgen: {
+        kind: 'module_generate',
+        state: 'failed',
+        attempt: 2,
+        createdAt: new Date().toISOString(),
+        budgetSeconds: 300,
+        error: {
+          status: 500,
+          code: 'generation_failed',
+          message: 'Failed to generate module',
+          details: {
+            valid: false,
+            findings: [
+              { rule: 'module-go-parse', severity: 'error', message: 'module.go does not parse' },
+            ],
+          },
+        },
+      },
+    }
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.text()).toContain('Generation failed')
+    expect(wrapper.text()).toContain('module.go does not parse')
+
+    await wrapper.find('#modgen-description').setValue('A forum')
+    const retry = wrapper.findAll('button').find((b) => b.text() === 'Try again')
+    if (!retry) throw new Error('retry button not found')
+    await retry.trigger('click')
+    await flushPromises()
+    expect(generate).toHaveBeenCalled()
+  })
+
+  it('shows the lost message after a server restart', async () => {
+    const { wrapper } = await createWrapper()
+    const jobs = useGenerationJobsStore()
+    jobs.lost = ['modgen']
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.text()).toContain(
+      "The server restarted, so this generation's result is gone. Generate again.",
+    )
   })
 
   it('toasts apply failures', async () => {

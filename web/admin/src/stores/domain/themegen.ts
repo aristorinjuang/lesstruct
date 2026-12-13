@@ -1,9 +1,7 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import api from '@/utils/request'
-
-const generateTimeout = 130_000
-const generateTemplateTimeout = 190_000
+import { useGenerationJobsStore } from '@/stores/ui/generationJobs'
 
 export interface ThemeFileMap {
   [path: string]: string
@@ -52,7 +50,11 @@ export function firstProblemFromError(err: unknown): string {
       continue
     }
     const candidate = finding as { severity?: unknown; message?: unknown }
-    if (candidate.severity !== 'error' || typeof candidate.message !== 'string' || candidate.message === '') {
+    if (
+      candidate.severity !== 'error' ||
+      typeof candidate.message !== 'string' ||
+      candidate.message === ''
+    ) {
       continue
     }
     return candidate.message
@@ -66,6 +68,18 @@ export const useThemegenStore = defineStore('themegen', () => {
   const previewTheme = ref<string | null>(null)
   const isLoading = ref(false)
   const error = ref<Error | null>(null)
+  const jobs = useGenerationJobsStore()
+
+  // A job that finished after a reload (or on another page) lands here.
+  watch(
+    () => jobs.finished['themegen'],
+    (job) => {
+      if (job?.state === 'succeeded') {
+        const result = job.result as { theme?: GeneratedTheme } | undefined
+        if (result?.theme) theme.value = result.theme
+      }
+    },
+  )
 
   async function generate(
     description: string,
@@ -77,12 +91,12 @@ export const useThemegenStore = defineStore('themegen', () => {
     error.value = null
     theme.value = null
     try {
-      const response = await api.postWithTimeout<{ data: { theme: GeneratedTheme; validation: ValidationReport } }>(
+      const data = await jobs.run<{ theme: GeneratedTheme; validation: ValidationReport }>(
+        'themegen',
         '/api/v1/themegen/generate',
         { description, style, edition, templateOverrides },
-        templateOverrides ? generateTemplateTimeout : generateTimeout,
       )
-      theme.value = response.data.data.theme
+      theme.value = data.theme
       if (!theme.value) {
         throw new Error('Failed to generate theme: No data returned')
       }
@@ -99,7 +113,9 @@ export const useThemegenStore = defineStore('themegen', () => {
     isLoading.value = true
     error.value = null
     try {
-      const response = await api.get<{ data: { themes: InstalledTheme[] } }>('/api/v1/themegen/themes')
+      const response = await api.get<{ data: { themes: InstalledTheme[] } }>(
+        '/api/v1/themegen/themes',
+      )
       themes.value = response.data.data.themes ?? []
       return themes.value
     } catch (err) {

@@ -92,7 +92,8 @@ test/lint gates cover them alongside the root module.
 
 Published-language libraries (no adapters needed, import directly):
 `httpx` (the one response envelope — byte-identical to the legacy writers
-by contract), `content`, `customfield`, `database` (Driver/Dialect),
+by contract), `jobs` (background job records, store, and detached runner
+for async work), `content`, `customfield`, `database` (Driver/Dialect),
 `storage`, `seo`, `sanitize`, `tiptap`, `i18n`, `posttype`, `capability`,
 `conformance`.
 

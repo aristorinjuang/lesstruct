@@ -585,6 +585,11 @@ func (s *testThemGenSurface) Generate(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+func (s *testThemGenSurface) GenerateStatus(w http.ResponseWriter, _ *http.Request) {
+	s.last = "generate-status"
+	w.WriteHeader(http.StatusOK)
+}
+
 func (s *testThemGenSurface) List(w http.ResponseWriter, _ *http.Request) {
 	s.last = "list"
 	w.WriteHeader(http.StatusOK)
@@ -657,6 +662,30 @@ func TestThemGenRoutesMounted(t *testing.T) {
 			withAuth:   true,
 			wantStatus: http.StatusOK,
 			wantLast:   "generate",
+		},
+		{
+			name:       "success - generate status by id mounted",
+			method:     http.MethodGet,
+			target:     "/api/v1/themegen/generate/status/abc123",
+			withAuth:   true,
+			wantStatus: http.StatusOK,
+			wantLast:   "generate-status",
+		},
+		{
+			name:       "success - generate status latest mounted",
+			method:     http.MethodGet,
+			target:     "/api/v1/themegen/generate/status",
+			withAuth:   true,
+			wantStatus: http.StatusOK,
+			wantLast:   "generate-status",
+		},
+		{
+			name:       "error - anonymous generate status is unauthorized",
+			method:     http.MethodGet,
+			target:     "/api/v1/themegen/generate/status/abc123",
+			withAuth:   false,
+			wantStatus: http.StatusUnauthorized,
+			wantErr:    true,
 		},
 		{
 			name:       "success - list mounted",
@@ -901,6 +930,16 @@ func (s *testPlugGenSurface) Generate(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+func (s *testPlugGenSurface) GenerateStatus(w http.ResponseWriter, _ *http.Request) {
+	s.last = "generate-status"
+	w.WriteHeader(http.StatusOK)
+}
+
+func (s *testPlugGenSurface) BuildStatus(w http.ResponseWriter, _ *http.Request) {
+	s.last = "build-status"
+	w.WriteHeader(http.StatusOK)
+}
+
 func (s *testPlugGenSurface) Build(w http.ResponseWriter, _ *http.Request) {
 	s.last = "build"
 	w.WriteHeader(http.StatusOK)
@@ -959,6 +998,30 @@ func TestPlugGenRoutesMounted(t *testing.T) {
 			withAuth:   true,
 			wantStatus: http.StatusOK,
 			wantLast:   "build",
+		},
+		{
+			name:       "success - generate status mounted",
+			method:     http.MethodGet,
+			target:     "/api/v1/plugingen/generate/status/abc123",
+			withAuth:   true,
+			wantStatus: http.StatusOK,
+			wantLast:   "generate-status",
+		},
+		{
+			name:       "success - build status mounted",
+			method:     http.MethodGet,
+			target:     "/api/v1/plugingen/projects/my-plugin/build/status/abc123",
+			withAuth:   true,
+			wantStatus: http.StatusOK,
+			wantLast:   "build-status",
+		},
+		{
+			name:       "error - anonymous build status is unauthorized",
+			method:     http.MethodGet,
+			target:     "/api/v1/plugingen/projects/my-plugin/build/status/abc123",
+			withAuth:   false,
+			wantStatus: http.StatusUnauthorized,
+			wantErr:    true,
 		},
 		{
 			name:       "success - list mounted",
@@ -1131,6 +1194,11 @@ func (s *testModGenSurface) Generate(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+func (s *testModGenSurface) GenerateStatus(w http.ResponseWriter, _ *http.Request) {
+	s.last = "generate-status"
+	w.WriteHeader(http.StatusOK)
+}
+
 func (s *testModGenSurface) Apply(w http.ResponseWriter, _ *http.Request) {
 	s.last = "apply"
 	w.WriteHeader(http.StatusOK)
@@ -1181,6 +1249,30 @@ func TestModGenRoutesMounted(t *testing.T) {
 			withAuth:   true,
 			wantStatus: http.StatusOK,
 			wantLast:   "generate",
+		},
+		{
+			name:       "success - generate status by id mounted",
+			method:     http.MethodGet,
+			target:     "/api/v1/modgen/generate/status/abc123",
+			withAuth:   true,
+			wantStatus: http.StatusOK,
+			wantLast:   "generate-status",
+		},
+		{
+			name:       "success - generate status latest mounted",
+			method:     http.MethodGet,
+			target:     "/api/v1/modgen/generate/status",
+			withAuth:   true,
+			wantStatus: http.StatusOK,
+			wantLast:   "generate-status",
+		},
+		{
+			name:       "error - anonymous generate status is unauthorized",
+			method:     http.MethodGet,
+			target:     "/api/v1/modgen/generate/status/abc123",
+			withAuth:   false,
+			wantStatus: http.StatusUnauthorized,
+			wantErr:    true,
 		},
 		{
 			name:       "success - list mounted",

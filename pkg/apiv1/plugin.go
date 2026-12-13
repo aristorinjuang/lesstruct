@@ -1,7 +1,6 @@
 package client
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -28,20 +27,15 @@ type GeneratePluginRequest struct {
 
 // GeneratePlugin sends POST /api/v1/plugingen/generate and returns the decoded
 // data ({project, validation}) and meta payloads, or an *APIError on failure.
+// It asks for the asynchronous answer and polls until the job ends; an
+// older server that answers 200 directly is returned as the final result.
 func (c *Client) GeneratePlugin(
 	ctx context.Context,
 	req GeneratePluginRequest,
 ) (json.RawMessage, json.RawMessage, error) {
-	generateClient := &http.Client{
-		Transport:     c.http.Transport,
-		CheckRedirect: redirectPolicy,
-		Timeout:       PluginGenerateTimeout,
-	}
-	encoded, err := json.Marshal(req)
-	if err != nil {
-		return nil, nil, fmt.Errorf("marshal request body: %w", err)
-	}
-	return c.doRequestWithClient(generateClient, ctx, http.MethodPost, "/api/v1/plugingen/generate", nil, "application/json", bytes.NewReader(encoded))
+	return c.runJob(ctx, "/api/v1/plugingen/generate", req, "plugin_generate", func(jobID string) string {
+		return "/api/v1/plugingen/generate/status/" + jobID
+	}, PluginGenerateTimeout)
 }
 
 // PluginProjectsList sends GET /api/v1/plugingen/projects and returns the
@@ -65,19 +59,16 @@ func (c *Client) PluginDownload(
 
 // PluginBuild sends POST /api/v1/plugingen/projects/{name}/build and returns
 // the decoded data ({installed, requiresRestart}) and meta payloads, or an
-// *APIError on failure. The call uses a dedicated client with
-// PluginGenerateTimeout instead of the shared 30s client: server-side TinyGo
-// compiles can run past a minute.
+// *APIError on failure. It asks for the asynchronous answer and polls until
+// the build ends; an older server that answers 200 directly is returned as
+// the final result.
 func (c *Client) PluginBuild(
 	ctx context.Context,
 	name string,
 ) (json.RawMessage, json.RawMessage, error) {
-	buildClient := &http.Client{
-		Transport:     c.http.Transport,
-		CheckRedirect: redirectPolicy,
-		Timeout:       PluginGenerateTimeout,
-	}
-	return c.doRequestWithClient(buildClient, ctx, http.MethodPost, fmt.Sprintf("/api/v1/plugingen/projects/%s/build", name), nil, "", nil)
+	return c.runJob(ctx, fmt.Sprintf("/api/v1/plugingen/projects/%s/build", name), nil, "plugin_build", func(jobID string) string {
+		return fmt.Sprintf("/api/v1/plugingen/projects/%s/build/status/%s", name, jobID)
+	}, PluginGenerateTimeout)
 }
 
 // PluginDelete sends DELETE /api/v1/plugingen/projects/{name} and returns the

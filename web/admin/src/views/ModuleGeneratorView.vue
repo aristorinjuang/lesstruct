@@ -1,11 +1,23 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import api from '@/utils/request'
 import Button from '@/components/atoms/Button.vue'
 import Toast from '@/components/molecules/Toast.vue'
+import GenerationProgress from '@/components/molecules/GenerationProgress.vue'
+import GenerationFailure from '@/components/molecules/GenerationFailure.vue'
 import { useModgenStore, firstProblemFromError } from '@/stores/domain/modgen'
+import { useGenerationJobsStore } from '@/stores/ui/generationJobs'
 
 const store = useModgenStore()
+const jobs = useGenerationJobsStore()
+const activeRecord = computed(() => jobs.active['modgen'] ?? null)
+const activeJob = computed(() => activeRecord.value?.job ?? null)
+const isLost = computed(() => jobs.lost.includes('modgen'))
+const failedJob = computed(() => {
+  const job = jobs.finished['modgen']
+  return job?.state === 'failed' ? job : null
+})
+const generating = computed(() => store.isLoading || activeRecord.value !== null)
 const description = ref('')
 const surfacesInput = ref('routes')
 const moduleAvailable = ref(false)
@@ -170,11 +182,27 @@ async function handleApply() {
             type="button"
             variant="primary"
             :is-loading="store.isLoading"
+            :disabled="generating"
             @click="handleGenerate"
           >
-            {{ store.isLoading ? 'Generating…' : 'Generate' }}
+            {{
+              generating ? (activeJob?.state === 'queued' ? 'Queued…' : 'Generating…') : 'Generate'
+            }}
           </Button>
         </div>
+        <GenerationProgress
+          v-if="activeRecord || isLost"
+          :job="activeJob"
+          :queue="activeRecord?.queue ?? null"
+          :queued="activeJob?.state === 'queued' || (!activeJob && !!activeRecord)"
+          :reconnecting="jobs.reconnecting"
+          :lost="isLost"
+        />
+        <GenerationFailure
+          v-if="failedJob?.error"
+          :error="failedJob.error"
+          @retry="handleGenerate"
+        />
       </div>
 
       <div v-if="store.project" class="modgen-card">
@@ -198,8 +226,9 @@ async function handleApply() {
           <Button type="button" variant="danger" @click="handleDelete">Delete</Button>
         </div>
         <p class="modgen-hint">
-          Tier 1 modules link at compile time: unzip into <code>modules/{{ store.project.name }}/</code>,
-          wire a custom edition, and rebuild — see INSTALL.md in the archive.
+          Tier 1 modules link at compile time: unzip into
+          <code>modules/{{ store.project.name }}/</code>, wire a custom edition, and rebuild — see
+          INSTALL.md in the archive.
         </p>
       </div>
     </div>

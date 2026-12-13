@@ -1,8 +1,7 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import api from '@/utils/request'
-
-const generateTimeout = 320_000
+import { useGenerationJobsStore } from '@/stores/ui/generationJobs'
 
 // applyTimeout bounds one checkout apply or unapply from the browser: the
 // server budget is 15 minutes (module tests plus the custom-binary build),
@@ -100,16 +99,30 @@ export const useModgenStore = defineStore('modgen', () => {
   const projects = ref<InstalledModule[]>([])
   const isLoading = ref(false)
   const error = ref<Error | null>(null)
+  const jobs = useGenerationJobsStore()
+
+  // A job that finished after a reload (or on another page) lands here.
+  watch(
+    () => jobs.finished['modgen'],
+    (job) => {
+      if (job?.state === 'succeeded') {
+        const result = job.result as { project?: GeneratedModule } | undefined
+        if (result?.project) project.value = result.project
+      }
+    },
+  )
 
   async function generate(description: string, surfaces: string[] = []): Promise<GeneratedModule> {
     isLoading.value = true
     error.value = null
     project.value = null
     try {
-      const response = await api.postWithTimeout<{
-        data: { project: GeneratedModule; validation: ValidationReport }
-      }>('/api/v1/modgen/generate', { description, surfaces }, generateTimeout)
-      project.value = response.data.data.project
+      const data = await jobs.run<{ project: GeneratedModule; validation: ValidationReport }>(
+        'modgen',
+        '/api/v1/modgen/generate',
+        { description, surfaces },
+      )
+      project.value = data.project
       if (!project.value) {
         throw new Error('Failed to generate module: No data returned')
       }
@@ -197,9 +210,7 @@ export const useModgenStore = defineStore('modgen', () => {
         applyTimeout,
       )
       const result = response.data.data.unapply
-      projects.value = projects.value.map((p) =>
-        p.name === name ? { ...p, applied: false } : p,
-      )
+      projects.value = projects.value.map((p) => (p.name === name ? { ...p, applied: false } : p))
       return result
     } catch (err) {
       error.value = err as Error

@@ -97,7 +97,7 @@ func TestCORSMiddleware_PreflightOPTIONS(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rr.Code, "Expected status 200")
 	assert.Equal(t, "http://localhost:8080", rr.Header().Get("Access-Control-Allow-Origin"), "Expected correct CORS origin header")
 	assert.Equal(t, "GET, POST, PUT, DELETE, OPTIONS, PATCH", rr.Header().Get("Access-Control-Allow-Methods"), "Expected correct methods header")
-	assert.Equal(t, "Content-Type, Authorization, X-Requested-With", rr.Header().Get("Access-Control-Allow-Headers"), "Expected correct headers header")
+	assert.Equal(t, "Content-Type, Authorization, X-Requested-With, Prefer", rr.Header().Get("Access-Control-Allow-Headers"), "Expected correct headers header")
 	assert.Equal(t, "86400", rr.Header().Get("Access-Control-Max-Age"), "Expected max-age header")
 }
 

@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import ThemeGeneratorView from './ThemeGeneratorView.vue'
 import { useThemegenStore, type GeneratedTheme } from '@/stores/domain/themegen'
+import { useGenerationJobsStore } from '@/stores/ui/generationJobs'
 import api from '@/utils/request'
 
 vi.mock('@/utils/request', () => ({
@@ -53,7 +54,8 @@ describe('ThemeGeneratorView', () => {
         stubs: {
           Button: {
             emits: ['click'],
-            template: '<button class="btn-stub" v-bind="$attrs" @click="$emit(\'click\')"><slot /></button>',
+            template:
+              '<button class="btn-stub" v-bind="$attrs" @click="$emit(\'click\')"><slot /></button>',
           },
         },
       },
@@ -112,7 +114,13 @@ describe('ThemeGeneratorView', () => {
       store.error = Object.assign(new Error('Failed to generate theme'), {
         details: {
           valid: false,
-          findings: [{ rule: 'css-parse', severity: 'error', message: 'static/style.css has unbalanced braces' }],
+          findings: [
+            {
+              rule: 'css-parse',
+              severity: 'error',
+              message: 'static/style.css has unbalanced braces',
+            },
+          ],
         },
       })
       throw store.error
@@ -229,5 +237,84 @@ describe('ThemeGeneratorView', () => {
 
     expect(store.stopPreview).toHaveBeenCalledTimes(1)
     expect(wrapper.findAll('button').some((b) => b.text().startsWith('Stop preview'))).toBe(false)
+  })
+
+  it('shows progress while a job is running', async () => {
+    const { wrapper } = await createWrapper()
+    const jobs = useGenerationJobsStore()
+    jobs.active = {
+      themegen: {
+        key: 'themegen',
+        jobId: 'cf00cf00cf00cf00cf00cf00cf00cf00',
+        startPath: '/api/v1/themegen/generate',
+        statusPath: '/api/v1/themegen/generate/status/cf00cf00cf00cf00cf00cf00cf00cf00',
+        job: {
+          kind: 'theme_generate',
+          state: 'running',
+          stage: 'validating',
+          attempt: 0,
+          createdAt: new Date().toISOString(),
+          budgetSeconds: 120,
+        },
+        queue: { running: 1, waiting: 0 },
+        failures: 0,
+      },
+    }
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.text()).toContain('Validating…')
+    expect(wrapper.text()).toContain('Drafting')
+    expect(wrapper.text()).toContain('You can leave this page')
+  })
+
+  it('shows failure findings with a retry', async () => {
+    const { wrapper, generate } = await createWrapper()
+    const jobs = useGenerationJobsStore()
+    jobs.finished = {
+      themegen: {
+        kind: 'theme_generate',
+        state: 'failed',
+        attempt: 2,
+        createdAt: new Date().toISOString(),
+        budgetSeconds: 120,
+        error: {
+          status: 500,
+          code: 'generation_failed',
+          message: 'Failed to generate theme',
+          details: {
+            valid: false,
+            findings: [
+              {
+                rule: 'css-parse',
+                severity: 'error',
+                message: 'static/style.css has unbalanced braces',
+              },
+            ],
+          },
+        },
+      },
+    }
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.text()).toContain('Generation failed')
+    expect(wrapper.text()).toContain('unbalanced braces')
+
+    await wrapper.find('#themegen-description').setValue('A dark theme')
+    const retry = wrapper.findAll('button').find((b) => b.text() === 'Try again')
+    if (!retry) throw new Error('retry button not found')
+    await retry.trigger('click')
+    await flushPromises()
+    expect(generate).toHaveBeenCalled()
+  })
+
+  it('shows the lost message after a server restart', async () => {
+    const { wrapper } = await createWrapper()
+    const jobs = useGenerationJobsStore()
+    jobs.lost = ['themegen']
+    await wrapper.vm.$nextTick()
+
+    expect(wrapper.text()).toContain(
+      "The server restarted, so this generation's result is gone. Generate again.",
+    )
   })
 })

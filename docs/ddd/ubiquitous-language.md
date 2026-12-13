@@ -33,6 +33,7 @@
 | Plain text | The extracted, whitespace-collapsed body text used for SEO descriptions. | `seo.ExtractPlainText` |
 | SEO metadata | Derived title/description/OG/canonical data produced at publish time or on demand. | `seo.GeneratedMetadata` |
 | Import job | An asynchronous WordPress/Hugo migration with warnings and a terminal status. | importer job store |
+| Generation job | An asynchronous AI generation (theme, plugin, module, or plugin build) with a stage and a terminal status, started with `Prefer: respond-async` and polled through its status endpoint. | `kernel/jobs` job store |
 
 ## Identity & Access
 

@@ -44,7 +44,7 @@ The two co-owned media paths (`GET /api/v1/media`, `GET /api/v1/media/{id}`, `DE
 
 ## Published language (import directly, no adapters)
 
-`httpx` (the one response envelope — byte-identical to the legacy writers by pinned compat test; `Success`/`SuccessList` — the list `data` field has no `omitempty` so `[]` serializes), `content`, `customfield`, `database` (`Driver`/`Dialect`: `Placeholder(i)`, `SupportsReturning`, `Upsert`, `IsDuplicateError`; `MigrationDir` selects the migration subdir), `storage` (`Save`/`Delete`/`GetURL`), `seo`, `sanitize`, `tiptap`, `i18n`, `posttype`, `capability`, `conformance`, `legal`, `pii`. Contract class = strict semver; published-language class = semver with deprecation notices. None of them imports `lesstruct/internal` or `modules/*` — the one-way rule.
+`jobs` (background job records, store, and detached runner for async work), `httpx` (the one response envelope — byte-identical to the legacy writers by pinned compat test; `Success`/`SuccessList` — the list `data` field has no `omitempty` so `[]` serializes), `content`, `customfield`, `database` (`Driver`/`Dialect`: `Placeholder(i)`, `SupportsReturning`, `Upsert`, `IsDuplicateError`; `MigrationDir` selects the migration subdir), `storage` (`Save`/`Delete`/`GetURL`), `seo`, `sanitize`, `tiptap`, `i18n`, `posttype`, `capability`, `conformance`, `legal`, `pii`. Contract class = strict semver; published-language class = semver with deprecation notices. None of them imports `lesstruct/internal` or `modules/*` — the one-way rule.
 
 > `legal`/`pii` stay importable published language (commerce precedent);
 > the sibling `module-development.md` snapshot list omits them but this

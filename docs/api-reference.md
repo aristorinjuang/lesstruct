@@ -888,6 +888,25 @@ Generate a theme from a natural-language brief. Validates and auto-installs as i
 
 Warnings (for example an external `url()` host) keep `valid: true` and surface in `validation.findings`. The admin panel no longer renders the report — it toasts the first error finding instead — but `validation.findings` stays in the contract for machine consumers (MCP/CLI). When the validation gate still fails after the repair loop, the API answers `500 generation_failed` and repeats the final findings in `error.details` (`{ "valid": false, "findings": [...] }`).
 
+#### Asynchronous generation
+
+Send `Prefer: respond-async` to start the work as a background job instead of holding the request open:
+
+```
+POST /api/v1/themegen/generate
+Prefer: respond-async
+```
+
+A valid brief answers `202` at once with `{ "data": { "jobId": "...", "state": "queued", "queue": { "running": 0, "waiting": 1 } } }`. Validation and auth errors keep their immediate codes and create no job. Without the header — or with `Prefer: wait` — the request waits and answers exactly as above, including the busy refusal when every slot is taken.
+
+Poll the status endpoint (the newest job when no id is given):
+
+```
+GET /api/v1/themegen/generate/status/{jobId}
+```
+
+It answers `200` with `Cache-Control: no-store` and `{ "data": { "jobId": "...", "job": {...}, "queue": { "running": N, "waiting": N } } }`. The job object carries `kind` (`theme_generate`), `state` (`queued`, `running`, `succeeded`, `failed`), `createdAt`, `startedAt`, `finishedAt`, `budgetSeconds` (120 or 180 with templates), and — while running — `stage` (`drafting`, `validating`, `repairing`, `installing`) plus `attempt` (repairs completed before the current step; `0` on the first draft). On success `job.result` is exactly the `data` object of the `200` answer above. On failure `job.error` carries the `status`, `code`, `message` and `details` the waiting request would have answered with. An unknown, expired, or other-kind id answers `404 not_found` ("Generation job not found") — also after a server restart, which empties the in-memory store. Two jobs run at once and up to 8 may wait (`429 generation_queue_full` beyond that); a job that waits a full budget for a slot fails with `503 generation_timeout`. Waiting requests keep `429 generation_busy`. Finished jobs are kept for 24 hours (at most 32).
+
 ### List / Download / Activate / Deactivate / Delete
 
 ```
@@ -959,6 +978,26 @@ Compile an installed project on the server with TinyGo and install the `.wasm` p
 
 **Response:** `200 OK` with `{ "data": { "installed": true, "requiresRestart": false } }`. In `DEV_MODE` the watcher hot-reloads the plugin (`requiresRestart: false`); otherwise restart the server to apply it.
 
+#### Asynchronous generation
+
+Send `Prefer: respond-async` to start the work as a background job instead of holding the request open:
+
+```
+POST /api/v1/plugingen/generate
+Prefer: respond-async
+```
+
+A valid brief answers `202` at once with `{ "data": { "jobId": "...", "state": "queued", "queue": { "running": 0, "waiting": 1 } } }`. Validation and auth errors keep their immediate codes and create no job. Without the header — or with `Prefer: wait` — the request waits and answers exactly as above, including the busy refusal when every slot is taken.
+
+Poll the status endpoint (the newest job when no id is given):
+
+```
+GET /api/v1/plugingen/generate/status/{jobId}
+```
+
+It answers `200` with `Cache-Control: no-store` and `{ "data": { "jobId": "...", "job": {...}, "queue": { "running": N, "waiting": N } } }`. The job object carries `kind` (`plugin_generate`), `state` (`queued`, `running`, `succeeded`, `failed`), `createdAt`, `startedAt`, `finishedAt`, `budgetSeconds` (120 for generation, the build budget for builds), and — while running — `stage` (`drafting`, `validating`, `repairing`, `installing`; builds report `compiling`, `installing`) plus `attempt` (repairs completed before the current step; `0` on the first draft). On success `job.result` is exactly the `data` object of the `200` answer above. On failure `job.error` carries the `status`, `code`, `message` and `details` the waiting request would have answered with. An unknown, expired, or other-kind id answers `404 not_found` ("Generation job not found") — also after a server restart, which empties the in-memory store. Generation: two run at once, up to 8 waiting (`429 generation_queue_full`, `503 generation_timeout` after a full-budget wait; waiting requests keep `429 generation_busy`). Build: one runs at a time, up to 4 waiting (`429 build_queue_full`, `503 build_timeout`; waiting requests keep `429 build_busy`). Build status is by id only: `GET /api/v1/plugingen/projects/{name}/build/status/{jobId}` (the name is ignored). Finished jobs are kept for 24 hours (at most 32 across generation and build).
+
+
 ### List / Download / Delete / Status
 
 ```
@@ -996,6 +1035,25 @@ Generate a Tier 1 Go module project from a natural-language brief. Validates and
 > `go.mod` must require the host kernel version with no `replace` directives; `domain/` must import no transport, SQL, or `lesstruct/internal`; every `api/` handler must write through `kernel/httpx`; migrations must be idempotent with no cross-module foreign keys.
 
 Warnings keep `valid: true` and surface in `validation.findings` — including unrequested surfaces the model added beyond the brief and the tier-guidance nudge when a hook-shaped brief fits a Tier 2 plugin better. When the validation gate still fails after the repair loop, the API answers `500 generation_failed` and repeats the final findings in `error.details` (`{ "valid": false, "findings": [...] }`). Tier 1 modules link at compile time: download the project, copy the tree into `modules/<name>/` in a source checkout, wire a custom edition, and rebuild — there is no runtime install.
+
+#### Asynchronous generation
+
+Send `Prefer: respond-async` to start the work as a background job instead of holding the request open:
+
+```
+POST /api/v1/modgen/generate
+Prefer: respond-async
+```
+
+A valid brief answers `202` at once with `{ "data": { "jobId": "...", "state": "queued", "queue": { "running": 0, "waiting": 1 } } }`. Validation and auth errors keep their immediate codes and create no job. Without the header — or with `Prefer: wait` — the request waits and answers exactly as above, including the busy refusal when every slot is taken.
+
+Poll the status endpoint (the newest job when no id is given):
+
+```
+GET /api/v1/modgen/generate/status/{jobId}
+```
+
+It answers `200` with `Cache-Control: no-store` and `{ "data": { "jobId": "...", "job": {...}, "queue": { "running": N, "waiting": N } } }`. The job object carries `kind` (`module_generate`), `state` (`queued`, `running`, `succeeded`, `failed`), `createdAt`, `startedAt`, `finishedAt`, `budgetSeconds` (300), and — while running — `stage` (`drafting`, `validating`, `repairing`, `installing`) plus `attempt` (repairs completed before the current step; `0` on the first draft). On success `job.result` is exactly the `data` object of the `200` answer above. On failure `job.error` carries the `status`, `code`, `message` and `details` the waiting request would have answered with. An unknown, expired, or other-kind id answers `404 not_found` ("Generation job not found") — also after a server restart, which empties the in-memory store. Two jobs run at once and up to 8 may wait (`429 generation_queue_full` beyond that); a job that waits a full budget for a slot fails with `503 generation_timeout`. Waiting requests keep `429 generation_busy`. Finished jobs are kept for 24 hours (at most 8, because results are large).
 
 ### List / Download / Delete
 

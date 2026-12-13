@@ -1,0 +1,15 @@
+info:
+  name: Generate Theme Status (Latest)
+  type: http
+  seq: 9
+
+http:
+  method: GET
+  url: "{{BASE_URL}}/api/v1/themegen/generate/status"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

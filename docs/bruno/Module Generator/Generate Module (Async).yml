@@ -1,0 +1,26 @@
+info:
+  name: Generate Module (Async)
+  type: http
+  seq: 7
+
+http:
+  method: POST
+  url: "{{BASE_URL}}/api/v1/modgen/generate"
+  headers:
+    - name: Prefer
+      value: respond-async
+      disabled: false
+  body:
+    type: json
+    data: |-
+      {
+        "description": "Forum threads with moderation",
+        "surfaces": ["routes", "migrations"]
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

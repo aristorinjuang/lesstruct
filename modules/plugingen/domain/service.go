@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/aristorinjuang/lesstruct/kernel/jobs"
 )
 
 const (
@@ -127,6 +129,7 @@ func (s *Service) Generate(
 		return Project{}, ValidationReport{}, ErrGenerationUnavailable
 	}
 	sources := s.pluginSources(ctx)
+	jobs.Report(ctx, jobs.StageDrafting, 0)
 	project, err := s.generation.GenerateProject(ctx, brief, sources)
 	if err != nil {
 		return Project{}, ValidationReport{}, err
@@ -140,8 +143,11 @@ func (s *Service) Generate(
 	if len(project.Hooks) == 0 {
 		project.Hooks = brief.Hooks
 	}
+	jobs.Report(ctx, jobs.StageValidating, 0)
 	report := s.validateGenerated(ctx, brief, project)
-	for attempts := 0; !report.Valid && attempts < maxRepairAttempts; attempts++ {
+	attempts := 0
+	for !report.Valid && attempts < maxRepairAttempts {
+		jobs.Report(ctx, jobs.StageRepairing, attempts+1)
 		repaired, err := s.generation.RepairProject(ctx, brief, sources, project, errorProblems(report))
 		if err != nil {
 			return Project{}, report, err
@@ -153,12 +159,15 @@ func (s *Service) Generate(
 			repaired.Language = project.Language
 		}
 		project = repaired
+		attempts++
+		jobs.Report(ctx, jobs.StageValidating, attempts)
 		report = s.validateGenerated(ctx, brief, project)
 	}
 	if !report.Valid {
 		return Project{}, report, fmt.Errorf("%w: project failed validation after %d repair attempts", ErrGenerationFailed, maxRepairAttempts)
 	}
 	if s.store != nil {
+		jobs.Report(ctx, jobs.StageInstalling, attempts)
 		if err := s.store.Install(ctx, project); err != nil {
 			return Project{}, report, err
 		}

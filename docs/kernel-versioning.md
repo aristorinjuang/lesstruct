@@ -16,7 +16,7 @@ widening existing ones.
 ## Stability classes
 
 - **Contracts** (`Module`, `Kernel`, capability/provider interfaces, `Principal`, registry semantics, `Prune`): strict semver. Errors are values — new sentinel errors are minor; changing an existing error's meaning is major.
-- **Published-language libraries** (`httpx`, `content`, `customfield`, `database` Driver/Dialect, `storage`, `seo`, `sanitize`, `tiptap`, `i18n`, `posttype`, `capability`, `conformance`): semver with deprecation notices. Behavior-preserving additions are minor.
+- **Published-language libraries** (`httpx`, `jobs`, `content`, `customfield`, `database` Driver/Dialect, `storage`, `seo`, `sanitize`, `tiptap`, `i18n`, `posttype`, `capability`, `conformance`): semver with deprecation notices. Behavior-preserving additions are minor.
 - **Minimalism rule**: nothing enters the kernel without a module needing it. Dead contracts are removed before a major tag (as in v1.0.0: the event bus and four unused provider interfaces), never deprecated in place.
 
 ## Deprecation flow

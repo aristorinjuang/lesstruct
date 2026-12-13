@@ -34,20 +34,17 @@ type ModuleApplyRequest struct {
 
 // GenerateModule sends POST /api/v1/modgen/generate and returns the decoded
 // data ({project, validation}) and meta payloads, or an *APIError on failure.
+// It asks for the asynchronous answer and polls the status endpoint until
+// the job ends; an older server that answers 200 directly is returned as
+// the final result. If ctx (or ModuleGenerateTimeout) expires first, the
+// error is a *PendingJobError naming the still-running job.
 func (c *Client) GenerateModule(
 	ctx context.Context,
 	req GenerateModuleRequest,
 ) (json.RawMessage, json.RawMessage, error) {
-	generateClient := &http.Client{
-		Transport:     c.http.Transport,
-		CheckRedirect: redirectPolicy,
-		Timeout:       ModuleGenerateTimeout,
-	}
-	encoded, err := json.Marshal(req)
-	if err != nil {
-		return nil, nil, fmt.Errorf("marshal request body: %w", err)
-	}
-	return c.doRequestWithClient(generateClient, ctx, http.MethodPost, "/api/v1/modgen/generate", nil, "application/json", bytes.NewReader(encoded))
+	return c.runJob(ctx, "/api/v1/modgen/generate", req, "module_generate", func(jobID string) string {
+		return "/api/v1/modgen/generate/status/" + jobID
+	}, ModuleGenerateTimeout)
 }
 
 // ModuleProjectsList sends GET /api/v1/modgen/projects and returns the

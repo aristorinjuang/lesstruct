@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/aristorinjuang/lesstruct/kernel/jobs"
 )
 
 const (
@@ -115,6 +117,7 @@ func (s *Service) Generate(
 		return Theme{}, ValidationReport{}, ErrGenerationUnavailable
 	}
 	sources := s.themeSources(ctx, edition)
+	jobs.Report(ctx, jobs.StageDrafting, 0)
 	theme, err := s.generation.GenerateTheme(ctx, brief, edition, sources)
 	if err != nil {
 		return Theme{}, ValidationReport{}, err
@@ -125,8 +128,11 @@ func (s *Service) Generate(
 	if err := ValidateThemeName(theme.Name); err != nil {
 		theme.Name = slugifyBrief(brief.Description)
 	}
+	jobs.Report(ctx, jobs.StageValidating, 0)
 	report := s.validateGenerated(ctx, theme)
-	for attempts := 0; !report.Valid && attempts < maxRepairAttempts; attempts++ {
+	attempts := 0
+	for !report.Valid && attempts < maxRepairAttempts {
+		jobs.Report(ctx, jobs.StageRepairing, attempts+1)
 		repaired, err := s.generation.RepairTheme(ctx, brief, sources, theme, errorProblems(report))
 		if err != nil {
 			return Theme{}, report, err
@@ -138,12 +144,15 @@ func (s *Service) Generate(
 			repaired.Name = theme.Name
 		}
 		theme = repaired
+		attempts++
+		jobs.Report(ctx, jobs.StageValidating, attempts)
 		report = s.validateGenerated(ctx, theme)
 	}
 	if !report.Valid {
 		return Theme{}, report, fmt.Errorf("%w: theme failed validation after %d repair attempts", ErrGenerationFailed, maxRepairAttempts)
 	}
 	if s.store != nil {
+		jobs.Report(ctx, jobs.StageInstalling, attempts)
 		if err := s.store.Install(ctx, theme); err != nil {
 			return Theme{}, report, err
 		}

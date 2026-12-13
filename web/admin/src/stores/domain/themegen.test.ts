@@ -1,6 +1,11 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { useThemegenStore, firstProblemFromError, type GeneratedTheme, type ValidationReport } from './themegen'
+import {
+  useThemegenStore,
+  firstProblemFromError,
+  type GeneratedTheme,
+  type ValidationReport,
+} from './themegen'
 import api from '@/utils/request'
 
 vi.mock('@/utils/request', () => ({
@@ -33,40 +38,40 @@ describe('Themegen Store', () => {
   })
 
   describe('generate', () => {
-    it('posts a stylesheet-only brief with the short timeout', async () => {
-      vi.mocked(api.postWithTimeout).mockResolvedValue({
+    it('posts a stylesheet-only brief asking for the async answer', async () => {
+      vi.mocked(api.post).mockResolvedValue({
         data: { data: { theme, validation: report } },
       })
 
       const store = useThemegenStore()
       const result = await store.generate('A dark theme', 'dark')
 
-      expect(api.postWithTimeout).toHaveBeenCalledWith(
+      expect(api.post).toHaveBeenCalledWith(
         '/api/v1/themegen/generate',
         { description: 'A dark theme', style: 'dark', edition: '', templateOverrides: false },
-        130_000,
+        { headers: { Prefer: 'respond-async' } },
       )
       expect(result).toEqual(theme)
       expect(store.theme).toEqual(theme)
     })
 
-    it('requests template overrides with the long timeout', async () => {
-      vi.mocked(api.postWithTimeout).mockResolvedValue({
+    it('requests template overrides in the brief', async () => {
+      vi.mocked(api.post).mockResolvedValue({
         data: { data: { theme, validation: report } },
       })
 
       const store = useThemegenStore()
       await store.generate('A dark theme', '', true)
 
-      expect(api.postWithTimeout).toHaveBeenCalledWith(
+      expect(api.post).toHaveBeenCalledWith(
         '/api/v1/themegen/generate',
         { description: 'A dark theme', style: '', edition: '', templateOverrides: true },
-        190_000,
+        { headers: { Prefer: 'respond-async' } },
       )
     })
 
     it('clears the previous result before generating again', async () => {
-      vi.mocked(api.postWithTimeout).mockRejectedValue(new Error('boom'))
+      vi.mocked(api.post).mockRejectedValue(new Error('boom'))
 
       const store = useThemegenStore()
       store.theme = theme
@@ -79,10 +84,12 @@ describe('Themegen Store', () => {
       const failure = Object.assign(new Error('Theme failed validation after 2 repair attempts'), {
         details: {
           valid: false,
-          findings: [{ rule: 'template-render', severity: 'error', message: 'index.html: unknown field' }],
+          findings: [
+            { rule: 'template-render', severity: 'error', message: 'index.html: unknown field' },
+          ],
         },
       })
-      vi.mocked(api.postWithTimeout).mockRejectedValue(failure)
+      vi.mocked(api.post).mockRejectedValue(failure)
 
       const store = useThemegenStore()
 
@@ -99,7 +106,13 @@ describe('Themegen Store', () => {
       const failure = Object.assign(new Error('Theme failed validation after 2 repair attempts'), {
         details: {
           valid: false,
-          findings: [{ rule: 'css-parse', severity: 'error', message: 'static/style.css has unbalanced braces' }],
+          findings: [
+            {
+              rule: 'css-parse',
+              severity: 'error',
+              message: 'static/style.css has unbalanced braces',
+            },
+          ],
         },
       })
 
@@ -133,7 +146,9 @@ describe('Themegen Store', () => {
 
     it('returns empty for unrelated error shapes', async () => {
       expect(firstProblemFromError(new Error('boom'))).toBe('')
-      expect(firstProblemFromError(Object.assign(new Error('busy'), { details: { retryAfter: 5 } }))).toBe('')
+      expect(
+        firstProblemFromError(Object.assign(new Error('busy'), { details: { retryAfter: 5 } })),
+      ).toBe('')
       expect(firstProblemFromError(Object.assign(new Error('bad'), { details: 'nope' }))).toBe('')
     })
   })
@@ -188,7 +203,13 @@ describe('Themegen Store', () => {
 
       const store = useThemegenStore()
       store.themes = [
-        { name: 'paper-light', edition: 'blog', createdAt: '2026-11-14T00:00:00Z', active: false, source: 'generated' },
+        {
+          name: 'paper-light',
+          edition: 'blog',
+          createdAt: '2026-11-14T00:00:00Z',
+          active: false,
+          source: 'generated',
+        },
       ]
       store.previewTheme = 'paper-light'
       await store.remove('paper-light')
@@ -202,8 +223,20 @@ describe('Themegen Store', () => {
 
       const store = useThemegenStore()
       store.themes = [
-        { name: 'paper-light', edition: 'blog', createdAt: '2026-11-14T00:00:00Z', active: false, source: 'generated' },
-        { name: 'midnight-serif', edition: 'blog', createdAt: '2026-11-14T00:00:00Z', active: false, source: 'generated' },
+        {
+          name: 'paper-light',
+          edition: 'blog',
+          createdAt: '2026-11-14T00:00:00Z',
+          active: false,
+          source: 'generated',
+        },
+        {
+          name: 'midnight-serif',
+          edition: 'blog',
+          createdAt: '2026-11-14T00:00:00Z',
+          active: false,
+          source: 'generated',
+        },
       ]
       store.previewTheme = 'paper-light'
       await store.remove('midnight-serif')

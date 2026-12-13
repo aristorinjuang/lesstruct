@@ -1,8 +1,7 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import api from '@/utils/request'
-
-const generateTimeout = 130_000
+import { useGenerationJobsStore } from '@/stores/ui/generationJobs'
 
 export interface PluginFileMap {
   [path: string]: string
@@ -77,6 +76,18 @@ export const usePlugingenStore = defineStore('plugingen', () => {
   const plugins = ref<LoadedPlugin[]>([])
   const isLoading = ref(false)
   const error = ref<Error | null>(null)
+  const jobs = useGenerationJobsStore()
+
+  // A job that finished after a reload (or on another page) lands here.
+  watch(
+    () => jobs.finished['plugingen'],
+    (job) => {
+      if (job?.state === 'succeeded') {
+        const result = job.result as { project?: GeneratedPlugin } | undefined
+        if (result?.project) project.value = result.project
+      }
+    },
+  )
 
   async function generate(
     description: string,
@@ -88,14 +99,12 @@ export const usePlugingenStore = defineStore('plugingen', () => {
     error.value = null
     project.value = null
     try {
-      const response = await api.postWithTimeout<{
-        data: { project: GeneratedPlugin; validation: ValidationReport }
-      }>(
+      const data = await jobs.run<{ project: GeneratedPlugin; validation: ValidationReport }>(
+        'plugingen',
         '/api/v1/plugingen/generate',
         { description, language, hooks, capabilities },
-        generateTimeout,
       )
-      project.value = response.data.data.project
+      project.value = data.project
       if (!project.value) {
         throw new Error('Failed to generate plugin: No data returned')
       }
@@ -148,12 +157,12 @@ export const usePlugingenStore = defineStore('plugingen', () => {
     isLoading.value = true
     error.value = null
     try {
-      // Builds run past a minute: use the extended-timeout call like
-      // generate does instead of the default 10s request timeout.
-      const response = await api.postWithTimeout<{
-        data: { installed: boolean; requiresRestart: boolean }
-      }>(`/api/v1/plugingen/projects/${name}/build`, {}, 330_000)
-      return response.data.data.requiresRestart
+      const data = await jobs.run<{ installed: boolean; requiresRestart: boolean }>(
+        'plugin-build',
+        `/api/v1/plugingen/projects/${name}/build`,
+        {},
+      )
+      return data.requiresRestart
     } catch (err) {
       error.value = err as Error
       throw err

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aristorinjuang/lesstruct/kernel/jobs"
 	plugingendomain "github.com/aristorinjuang/lesstruct/modules/plugingen/domain"
 )
 
@@ -155,6 +156,7 @@ func (b *TinyGoBuilder) Build(ctx context.Context, project plugingendomain.Proje
 	if err := writeProjectFiles(buildDir, project.Files); err != nil {
 		return plugingendomain.BuildResult{}, fmt.Errorf("%w: %v", plugingendomain.ErrBuildFailed, err)
 	}
+	jobs.Report(ctx, jobs.StageCompiling, 0)
 	buildCtx, cancel := context.WithTimeout(ctx, b.buildTimeoutOrDefault())
 	defer cancel()
 	output, err := b.runOrDefault()(buildCtx, buildDir, buildEnv(), b.tinygoPath, "build", "-o", wasmFilename, "-target", "wasi", ".")
@@ -178,6 +180,7 @@ func (b *TinyGoBuilder) Build(ctx context.Context, project plugingendomain.Proje
 	if _, err := os.Stat(filepath.Join(b.pluginsDir, project.Name+".wasm")); err == nil {
 		return plugingendomain.BuildResult{}, fmt.Errorf("%w: %q appeared during the build", plugingendomain.ErrPluginInstalled, project.Name)
 	}
+	jobs.Report(ctx, jobs.StageInstalling, 0)
 	if err := b.installFile(project.Name+".manifest", []byte(manifest)); err != nil {
 		return plugingendomain.BuildResult{}, fmt.Errorf("%w: %v", plugingendomain.ErrBuildFailed, err)
 	}

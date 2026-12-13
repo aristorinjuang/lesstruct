@@ -36,6 +36,26 @@ func TestModuleCommands(t *testing.T) {
 			wantOut:  []string{"Generated module: forum"},
 		},
 		{
+			name: "success - generate polls an async job",
+			args: []string{"generate", "--description", "A forum", "--surfaces", "routes"},
+			routes: map[string]themeStub{
+				"POST /api/v1/modgen/generate":              {status: http.StatusAccepted, body: `{"data":{"jobId":"abc123","state":"queued"},"error":null}`},
+				"GET /api/v1/modgen/generate/status/abc123": {status: http.StatusOK, body: `{"data":{"jobId":"abc123","job":{"kind":"module_generate","state":"succeeded","attempt":0,"createdAt":"2026-12-13T10:00:00Z","budgetSeconds":300,"result":{"project":{"name":"forum","surfaces":["routes"],"rationale":"Forum.","files":{"module.go":"package forum"}},"validation":{"valid":true,"findings":[]}}}},"error":null,"meta":{}}`},
+			},
+			wantCode: 0,
+			wantOut:  []string{"Generated module: forum"},
+		},
+		{
+			name: "error - generate deadline passes while the job runs",
+			args: []string{"generate", "--description", "A forum", "--surfaces", "routes", "--timeout", "200ms"},
+			routes: map[string]themeStub{
+				"POST /api/v1/modgen/generate":              {status: http.StatusAccepted, body: `{"data":{"jobId":"abc123","state":"queued"},"error":null}`},
+				"GET /api/v1/modgen/generate/status/abc123": {status: http.StatusOK, body: `{"data":{"jobId":"abc123","job":{"kind":"module_generate","state":"running","attempt":0,"createdAt":"2026-12-13T10:00:00Z","budgetSeconds":300}},"error":null}`},
+			},
+			wantCode:   1,
+			wantErrOut: []string{"abc123", "still running", "/api/v1/modgen/generate/status/abc123"},
+		},
+		{
 			name: "success - list prints project",
 			args: []string{"list"},
 			routes: map[string]themeStub{

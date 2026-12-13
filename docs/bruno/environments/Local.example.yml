@@ -51,7 +51,7 @@ variables:
   # Public author content listing
   - name: AUTHOR_USERNAME
     value: johndoe
-  # WordPress async import job ID (returned by POST /api/admin/wordpress/import)
+  # Async job ID (import jobs and generation jobs, e.g. POST /api/v1/modgen/generate with Prefer: respond-async)
   - name: JOB_ID
     value: "1"
   # Password reset flow (token is emailed to the user)

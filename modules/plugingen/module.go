@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/aristorinjuang/lesstruct/kernel"
+	"github.com/aristorinjuang/lesstruct/kernel/jobs"
 	"github.com/aristorinjuang/lesstruct/modules/plugingen/admin"
 	"github.com/aristorinjuang/lesstruct/modules/plugingen/api"
 	plugingendomain "github.com/aristorinjuang/lesstruct/modules/plugingen/domain"
@@ -56,6 +57,22 @@ func WithLogger(logger kernel.Logger) Option {
 	}
 }
 
+// WithJobStore supplies the store generation and build jobs are recorded
+// in. Without one the handler keeps an in-memory store.
+func WithJobStore(store jobs.Store) Option {
+	return func(m *Module) {
+		m.jobStore = store
+	}
+}
+
+// WithJobObserver installs a callback invoked exactly once when a
+// generation or build job ends, with the finished job.
+func WithJobObserver(observe func(jobs.Job)) Option {
+	return func(m *Module) {
+		m.jobObserver = observe
+	}
+}
+
 // WithRoles attaches the role registry for the publish and admin gates.
 // Without one every authenticated caller may call every endpoint (the legacy
 // behavior).
@@ -72,6 +89,8 @@ type Module struct {
 	logger       kernel.Logger
 	buildTimeout time.Duration
 	roles        api.RoleCapabilities
+	jobStore     jobs.Store
+	jobObserver  func(jobs.Job)
 	handler      *api.PluginGenHandler
 }
 
@@ -137,6 +156,14 @@ func New(opts ...Option) *Module {
 	if m.service != nil {
 		svc = m.service
 	}
-	m.handler = api.NewPluginGenHandler(svc, m.status, m.logger, m.buildTimeout, api.WithRoleService(m.roles))
+	m.handler = api.NewPluginGenHandler(
+		svc,
+		m.status,
+		m.logger,
+		m.buildTimeout,
+		api.WithRoleService(m.roles),
+		api.WithJobStore(m.jobStore),
+		api.WithJobObserver(m.jobObserver),
+	)
 	return m
 }

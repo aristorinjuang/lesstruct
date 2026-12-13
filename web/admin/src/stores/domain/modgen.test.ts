@@ -29,27 +29,27 @@ describe('Modgen Store', () => {
 
   describe('generate', () => {
     it('posts a brief with surfaces', async () => {
-      vi.mocked(api.postWithTimeout).mockResolvedValue({
+      vi.mocked(api.post).mockResolvedValue({
         data: { data: { project, validation: { valid: true, findings: [] } } },
       })
 
       const store = useModgenStore()
       const result = await store.generate('A forum', ['routes'])
 
-      expect(api.postWithTimeout).toHaveBeenCalledWith(
+      expect(api.post).toHaveBeenCalledWith(
         '/api/v1/modgen/generate',
         {
           description: 'A forum',
           surfaces: ['routes'],
         },
-        320_000,
+        { headers: { Prefer: 'respond-async' } },
       )
       expect(result).toEqual(project)
       expect(store.project).toEqual(project)
     })
 
     it('clears the previous result before generating again', async () => {
-      vi.mocked(api.postWithTimeout).mockRejectedValue(new Error('boom'))
+      vi.mocked(api.post).mockRejectedValue(new Error('boom'))
 
       const store = useModgenStore()
       store.project = project
@@ -71,7 +71,7 @@ describe('Modgen Store', () => {
           ],
         },
       })
-      vi.mocked(api.postWithTimeout).mockRejectedValue(failure)
+      vi.mocked(api.post).mockRejectedValue(failure)
 
       const store = useModgenStore()
 
@@ -136,7 +136,9 @@ describe('Modgen Store', () => {
       vi.mocked(api.get).mockResolvedValue({
         data: {
           data: {
-            projects: [{ name: 'forum', surfaces: [], fileCount: 3, createdAt: '', source: 'generated' }],
+            projects: [
+              { name: 'forum', surfaces: [], fileCount: 3, createdAt: '', source: 'generated' },
+            ],
           },
         },
       })

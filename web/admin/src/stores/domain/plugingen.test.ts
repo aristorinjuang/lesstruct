@@ -31,14 +31,14 @@ describe('Plugingen Store', () => {
 
   describe('generate', () => {
     it('posts a brief with hooks and capabilities', async () => {
-      vi.mocked(api.postWithTimeout).mockResolvedValue({
+      vi.mocked(api.post).mockResolvedValue({
         data: { data: { project, validation: { valid: true, findings: [] } } },
       })
 
       const store = usePlugingenStore()
       const result = await store.generate('Uppercase titles', ['before_save'], ['log_info'])
 
-      expect(api.postWithTimeout).toHaveBeenCalledWith(
+      expect(api.post).toHaveBeenCalledWith(
         '/api/v1/plugingen/generate',
         {
           description: 'Uppercase titles',
@@ -46,14 +46,14 @@ describe('Plugingen Store', () => {
           hooks: ['before_save'],
           capabilities: ['log_info'],
         },
-        130_000,
+        { headers: { Prefer: 'respond-async' } },
       )
       expect(result).toEqual(project)
       expect(store.project).toEqual(project)
     })
 
     it('clears the previous result before generating again', async () => {
-      vi.mocked(api.postWithTimeout).mockRejectedValue(new Error('boom'))
+      vi.mocked(api.post).mockRejectedValue(new Error('boom'))
 
       const store = usePlugingenStore()
       store.project = project
@@ -75,7 +75,7 @@ describe('Plugingen Store', () => {
           ],
         },
       })
-      vi.mocked(api.postWithTimeout).mockRejectedValue(failure)
+      vi.mocked(api.post).mockRejectedValue(failure)
 
       const store = usePlugingenStore()
 
@@ -197,25 +197,25 @@ describe('Plugingen Store', () => {
   })
 
   describe('build', () => {
-    it('posts with the extended timeout', async () => {
-      vi.mocked(api.postWithTimeout).mockResolvedValue({
+    it('posts asking for the async answer', async () => {
+      vi.mocked(api.post).mockResolvedValue({
         data: { data: { installed: true, requiresRestart: true } },
       })
 
       const store = usePlugingenStore()
       const result = await store.build('my-plugin')
 
-      expect(api.postWithTimeout).toHaveBeenCalledWith(
+      expect(api.post).toHaveBeenCalledWith(
         '/api/v1/plugingen/projects/my-plugin/build',
         {},
-        330_000,
+        { headers: { Prefer: 'respond-async' } },
       )
       expect(result).toBe(true)
     })
 
     it('records the error on failure', async () => {
       const failure = new Error('build unavailable')
-      vi.mocked(api.postWithTimeout).mockRejectedValue(failure)
+      vi.mocked(api.post).mockRejectedValue(failure)
 
       const store = usePlugingenStore()
 

@@ -4,6 +4,7 @@ package themegen
 
 import (
 	"github.com/aristorinjuang/lesstruct/kernel"
+	"github.com/aristorinjuang/lesstruct/kernel/jobs"
 	"github.com/aristorinjuang/lesstruct/modules/themegen/admin"
 	"github.com/aristorinjuang/lesstruct/modules/themegen/api"
 	themegendomain "github.com/aristorinjuang/lesstruct/modules/themegen/domain"
@@ -82,6 +83,22 @@ func WithLogger(logger kernel.Logger) Option {
 	}
 }
 
+// WithJobStore supplies the store generation jobs are recorded in. Without
+// one the handler keeps an in-memory store.
+func WithJobStore(store jobs.Store) Option {
+	return func(m *Module) {
+		m.jobStore = store
+	}
+}
+
+// WithJobObserver installs a callback invoked exactly once when a
+// generation job ends, with the finished job.
+func WithJobObserver(observe func(jobs.Job)) Option {
+	return func(m *Module) {
+		m.jobObserver = observe
+	}
+}
+
 // WithRoles attaches the role registry for the publish and admin gates.
 // Without one every authenticated caller may call every endpoint (the legacy
 // behavior).
@@ -102,6 +119,8 @@ type Module struct {
 	edition       themegendomain.Edition
 	logger        kernel.Logger
 	roles         api.RoleCapabilities
+	jobStore      jobs.Store
+	jobObserver   func(jobs.Job)
 	handler       *api.ThemGenHandler
 }
 
@@ -171,7 +190,16 @@ func New(opts ...Option) *Module {
 	if m.service != nil {
 		svc = m.service
 	}
-	m.handler = api.NewThemGenHandler(svc, m.activations, m.logger, m.edition, m.reloader, api.WithRoleService(m.roles))
+	m.handler = api.NewThemGenHandler(
+		svc,
+		m.activations,
+		m.logger,
+		m.edition,
+		m.reloader,
+		api.WithRoleService(m.roles),
+		api.WithJobStore(m.jobStore),
+		api.WithJobObserver(m.jobObserver),
+	)
 	if m.previewKey != nil {
 		m.handler.SetPreviewKey(m.previewKey, m.previewSecure)
 	}

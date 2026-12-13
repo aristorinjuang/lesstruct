@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/aristorinjuang/lesstruct/kernel"
+	"github.com/aristorinjuang/lesstruct/kernel/jobs"
 	themegendomain "github.com/aristorinjuang/lesstruct/modules/themegen/domain"
 	"github.com/go-chi/chi/v5"
 )
@@ -28,6 +29,14 @@ const (
 	generateTemplateTimeout = 180 * time.Second
 	// maxConcurrentGenerations bounds server-wide parallel generations.
 	maxConcurrentGenerations = 2
+	// maxQueuedGenerations bounds jobs waiting for a free generation slot.
+	maxQueuedGenerations = 8
+	// jobKindGenerate is the jobs kind for theme generations.
+	jobKindGenerate = "theme_generate"
+	// asyncByDefault selects the 202 answer without a Prefer header. It is
+	// false in v1.12 so existing clients keep today's behaviour; Prefer:
+	// respond-async opts in, Prefer: wait always waits.
+	asyncByDefault = false
 
 	// snapshotCacheControl bounds snapshot freshness: installed theme files
 	// carry no content hash, so a short private TTL keeps a re-installed
@@ -93,6 +102,12 @@ type findingResponse struct {
 type validationResponse struct {
 	Valid    bool              `json:"valid"`
 	Findings []findingResponse `json:"findings"`
+}
+
+// queueResponse is the JSON projection of the generation queue snapshot.
+type queueResponse struct {
+	Running int `json:"running"`
+	Waiting int `json:"waiting"`
 }
 
 // installedThemeResponse is the JSON projection of an installed theme.
@@ -228,6 +243,22 @@ func WithRoleService(rs RoleCapabilities) ThemGenHandlerOption {
 	}
 }
 
+// WithJobStore supplies the store generation jobs are recorded in. Without
+// one the handler keeps an in-memory store.
+func WithJobStore(store jobs.Store) ThemGenHandlerOption {
+	return func(h *ThemGenHandler) {
+		h.jobStore = store
+	}
+}
+
+// WithJobObserver installs a callback invoked exactly once when a
+// generation job ends, with the finished job.
+func WithJobObserver(observe func(jobs.Job)) ThemGenHandlerOption {
+	return func(h *ThemGenHandler) {
+		h.observer = observe
+	}
+}
+
 // ThemGenHandler serves the AI theme generator surface: generate, list,
 // download, activate, deactivate, delete, preview, preview status, and
 // snapshot.
@@ -241,6 +272,9 @@ type ThemGenHandler struct {
 	logger         kernel.Logger
 	defaultEdition themegendomain.Edition
 	roleService    RoleCapabilities
+	jobStore       jobs.Store
+	observer       func(jobs.Job)
+	runner         *jobs.Runner
 }
 
 // publishAllowed reports whether the caller's role may generate. Without a
@@ -279,6 +313,83 @@ func (h *ThemGenHandler) requirePrincipal(w http.ResponseWriter, r *http.Request
 		return false
 	}
 	return true
+}
+
+// queueSnapshot returns the current generation queue depths.
+func (h *ThemGenHandler) queueSnapshot() queueResponse {
+	running, waiting := h.runner.Stats()
+	return queueResponse{Running: running, Waiting: waiting}
+}
+
+// generationData is today's 200 data object for a generated theme.
+func (h *ThemGenHandler) generationData(theme themegendomain.Theme, report themegendomain.ValidationReport) map[string]any {
+	return map[string]any{
+		"theme":      toThemeResponse(theme),
+		"validation": toValidationResponse(report),
+	}
+}
+
+// runGeneration executes one generation job and maps its outcome to the
+// job result or job error. It logs a failure once, as the wait path does.
+func (h *ThemGenHandler) runGeneration(ctx context.Context, brief themegendomain.Brief, edition themegendomain.Edition) (json.RawMessage, *jobs.JobError) {
+	theme, report, err := h.service.Generate(ctx, brief, edition)
+	if err != nil {
+		status, code, message := mapThemeError(err)
+		h.logger.Error("Failed to generate theme: %v", err)
+		details, _ := json.Marshal(toValidationResponse(report))
+		return nil, &jobs.JobError{Status: status, Code: code, Message: message, Details: details}
+	}
+	data, err := json.Marshal(h.generationData(theme, report))
+	if err != nil {
+		h.logger.Error("Failed to encode generated theme: %v", err)
+		return nil, &jobs.JobError{Status: http.StatusInternalServerError, Code: "generation_failed", Message: "Failed to generate theme"}
+	}
+	return data, nil
+}
+
+// generateAsync starts a generation job and answers 202 at once.
+func (h *ThemGenHandler) generateAsync(w http.ResponseWriter, r *http.Request, brief themegendomain.Brief, edition themegendomain.Edition, timeout time.Duration) {
+	job, err := h.runner.Enqueue(r.Context(), jobs.Job{
+		Kind:          jobKindGenerate,
+		BudgetSeconds: int(timeout.Seconds()),
+	}, func(ctx context.Context) (json.RawMessage, *jobs.JobError) {
+		return h.runGeneration(ctx, brief, edition)
+	})
+	if errors.Is(err, jobs.ErrQueueFull) {
+		sendErrorResponse(w, http.StatusTooManyRequests, "generation_queue_full", "Theme generation queue is full", nil)
+		return
+	}
+	if err != nil {
+		h.logger.Error("Failed to enqueue theme generation: %v", err)
+		sendErrorResponse(w, http.StatusInternalServerError, "generation_failed", "Failed to generate theme", nil)
+		return
+	}
+	sendSuccessResponse(w, http.StatusAccepted, map[string]any{
+		"jobId": job.ID,
+		"state": string(job.State),
+		"queue": h.queueSnapshot(),
+	})
+}
+
+// generateAndWait runs one generation in the request, as before jobs.
+func (h *ThemGenHandler) generateAndWait(w http.ResponseWriter, r *http.Request, brief themegendomain.Brief, edition themegendomain.Edition, timeout time.Duration) {
+	select {
+	case generateSemaphore <- struct{}{}:
+		defer func() { <-generateSemaphore }()
+	default:
+		sendErrorResponse(w, http.StatusTooManyRequests, "generation_busy", "Theme generation is busy", nil)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), timeout)
+	defer cancel()
+	theme, report, err := h.service.Generate(ctx, brief, edition)
+	if err != nil {
+		status, code, message := mapThemeError(err)
+		h.logger.Error("Failed to generate theme: %v", err)
+		sendErrorResponse(w, status, code, message, toValidationResponse(report))
+		return
+	}
+	sendSuccessResponse(w, http.StatusOK, h.generationData(theme, report))
 }
 
 // restoreActive writes name back as the active theme, clearing to the
@@ -342,25 +453,54 @@ func (h *ThemGenHandler) Generate(w http.ResponseWriter, r *http.Request) {
 	if brief.TemplateOverrides {
 		timeout = generateTemplateTimeout
 	}
-	select {
-	case generateSemaphore <- struct{}{}:
-		defer func() { <-generateSemaphore }()
-	default:
-		sendErrorResponse(w, http.StatusTooManyRequests, "generation_busy", "Theme generation is busy", nil)
+	if jobs.PrefersAsync(r) || (asyncByDefault && !jobs.PrefersWait(r)) {
+		h.generateAsync(w, r, brief, edition, timeout)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), timeout)
-	defer cancel()
-	theme, report, err := h.service.Generate(ctx, brief, edition)
+	h.generateAndWait(w, r, brief, edition, timeout)
+}
+
+// GenerateStatus reports one generation job by id, or the newest theme
+// generation job when no id is given.
+func (h *ThemGenHandler) GenerateStatus(w http.ResponseWriter, r *http.Request) {
+	if !h.requirePrincipal(w, r) {
+		return
+	}
+	if !h.publishAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
+	if h.service == nil {
+		sendErrorResponse(w, http.StatusServiceUnavailable, "generation_unavailable", "Theme generation is not configured", nil)
+		return
+	}
+	jobID := strings.TrimSpace(chi.URLParam(r, "jobId"))
+	var (
+		job jobs.Job
+		err error
+	)
+	if jobID == "" {
+		job, err = h.jobStore.Latest(r.Context(), jobKindGenerate)
+	} else {
+		job, err = h.jobStore.Get(r.Context(), jobID)
+		if err == nil && job.Kind != jobKindGenerate {
+			err = jobs.ErrNotFound
+		}
+	}
+	if errors.Is(err, jobs.ErrNotFound) {
+		sendErrorResponse(w, http.StatusNotFound, "not_found", "Generation job not found", nil)
+		return
+	}
 	if err != nil {
-		status, code, message := mapThemeError(err)
-		h.logger.Error("Failed to generate theme: %v", err)
-		sendErrorResponse(w, status, code, message, toValidationResponse(report))
+		h.logger.Error("Failed to read theme generation job: %v", err)
+		sendErrorResponse(w, http.StatusInternalServerError, "generation_failed", "Failed to generate theme", nil)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	sendSuccessResponse(w, http.StatusOK, map[string]any{
-		"theme":      toThemeResponse(theme),
-		"validation": toValidationResponse(report),
+		"jobId": job.ID,
+		"job":   job,
+		"queue": h.queueSnapshot(),
 	})
 }
 
@@ -696,6 +836,7 @@ func NewThemGenHandler(
 	reloader ThemeReloader,
 	opts ...ThemGenHandlerOption,
 ) *ThemGenHandler {
+	runnerLogger := logger
 	if logger == nil {
 		logger = discardLogger{}
 	}
@@ -712,5 +853,19 @@ func NewThemGenHandler(
 	for _, opt := range opts {
 		opt(h)
 	}
+	if h.jobStore == nil {
+		h.jobStore = jobs.NewMemoryStore()
+	}
+	runnerOpts := []jobs.RunnerOption{
+		jobs.WithSlots(generateSemaphore),
+		jobs.WithQueueCap(maxQueuedGenerations),
+	}
+	if runnerLogger != nil {
+		runnerOpts = append(runnerOpts, jobs.WithLogger(runnerLogger))
+	}
+	if h.observer != nil {
+		runnerOpts = append(runnerOpts, jobs.WithObserver(h.observer))
+	}
+	h.runner = jobs.NewRunner(h.jobStore, runnerOpts...)
 	return h
 }
