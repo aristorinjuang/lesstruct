@@ -15,10 +15,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// defaultGenerateTimeout caps one theme generation run end to end client-side.
-// The server allows 180s for template-override generations (plus the repair
-// loop), so the default carries headroom; 0 disables the deadline.
-const defaultGenerateTimeout = "5m"
+// defaultGenerateTimeout caps theme and plugin generation runs end to end
+// client-side. Thirty-five minutes covers one full first attempt plus its
+// doubled-budget retry at the servers' slowest sizing (655s + 1310s at the
+// default token windows) with headroom; longer repair chains name the
+// still-running job. 0 disables the deadline.
+const defaultGenerateTimeout = "35m"
 
 // themeGenerateData is the cmd-layer projection of the generate response —
 // it mirrors the server's {theme, validation} payload, so decoding drops
@@ -144,7 +146,7 @@ templates, parse-tested and smoke-rendered before install. The generated
 theme auto-installs as inactive; activate it with theme activate.
 
 The run can take minutes (the repair loop retries up to twice): --timeout
-(default 5m) caps the whole call, 0 disables. On a failed gate the first
+(default 35m) caps the whole call, 0 disables. On a failed gate the first
 error finding prints as the failure reason; warnings print as guidance.`,
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
@@ -161,7 +163,7 @@ error finding prints as the failure reason; warnings print as guidance.`,
 	generateCmd.Flags().StringVar(&opts.style, "style", "", "Style preset: auto (default), dark, light, minimal, playful, editorial, brutalist")
 	generateCmd.Flags().BoolVar(&opts.templateOverrides, "template-overrides", false, "Generate page templates too (parse-tested and smoke-rendered)")
 	generateCmd.Flags().StringVar(&opts.edition, "edition", "", "Edition sources to ground on: blog or storefront (default: server edition)")
-	generateCmd.Flags().StringVar(&opts.timeout, "timeout", defaultGenerateTimeout, "Overall generation deadline (Go duration, e.g. 5m; 0 disables)")
+	generateCmd.Flags().StringVar(&opts.timeout, "timeout", defaultGenerateTimeout, "Overall generation deadline (Go duration, e.g. 35m; 0 disables)")
 
 	return generateCmd
 }
@@ -279,7 +281,7 @@ func parseGenerateTimeout(raw string) (time.Duration, error) {
 	if err != nil || dur < 0 {
 		return 0, &exitError{
 			code: client.ExitUsage,
-			msg:  fmt.Sprintf("lesstruct-cli: invalid --timeout %q (want a Go duration like 5m, or 0 to disable)", raw),
+			msg:  fmt.Sprintf("lesstruct-cli: invalid --timeout %q (want a Go duration like 35m, or 0 to disable)", raw),
 		}
 	}
 	return dur, nil

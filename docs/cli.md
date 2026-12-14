@@ -309,7 +309,7 @@ endpoint the admin panel's Theme Generator drives, over an admin API key
 `--template-overrides` also generates page templates, and `--edition`
 (`blog` or `storefront`) picks the sources to ground on (default: server
 edition). Generation can take minutes (the repair loop retries up to
-twice): `--timeout` (default `5m`, `0` disables) caps the whole call: the CLI asks the server for an asynchronous job and polls it, so the budget covers the queue wait, the run, and the polling. If it expires first, the error names the job — it keeps running server-side and its result is installed when it finishes.
+twice): `--timeout` (default `35m`, `0` disables) caps the whole call: the CLI asks the server for an asynchronous job and polls it, so the budget covers the queue wait, the run, and the polling. If it expires first, the error names the job — it keeps running server-side and its result is installed when it finishes.
 A failed gate prints the first error finding
 (`Generation failed: static/style.css has unbalanced braces`); warnings
 print as guidance lines. `activate`/`deactivate` report whether a restart
@@ -332,7 +332,7 @@ API key (non-admin keys get `403`). `--hooks` (comma-separated, required)
 selects the hook suffixes to implement; `--capabilities` (comma-separated)
 declares the host functions needed; `--language` is `go` in v1.
 Generation can take minutes (the repair loop retries up to twice):
-`--timeout` (default `5m`, `0` disables) caps the whole call: the CLI asks the server for an asynchronous job and polls it, so the budget covers the queue wait, the run, and the polling. If it expires first, the error names the job — it keeps running server-side and its result is installed when it finishes.
+`--timeout` (default `35m`, `0` disables) caps the whole call: the CLI asks the server for an asynchronous job and polls it, so the budget covers the queue wait, the run, and the polling. If it expires first, the error names the job — it keeps running server-side and its result is installed when it finishes.
 A failed gate prints the first error finding; warnings print as guidance
 lines. `status` lists the loaded `.wasm` plugins with their hook
 registrations. Install a generated project by compiling with TinyGo
@@ -357,7 +357,7 @@ optional) declares the kernel surfaces to implement (`routes`,
 `public_routes`, `migrations`, `posttypes`, `roles`, `themes`, `admin`);
 empty lets the model infer them from the brief.
 Generation can take minutes (the repair loop retries up to twice):
-`--timeout` (default `6m`, `0` disables) caps the whole call: the CLI asks the server for an asynchronous job and polls it, so the budget covers the queue wait, the run, and the polling. If it expires first, the error names the job — it keeps running server-side and its result is installed when it finishes.
+`--timeout` (default `35m`, `0` disables) caps the whole call: the CLI asks the server for an asynchronous job and polls it, so the budget covers the queue wait, the run, and the polling. If it expires first, the error names the job — it keeps running server-side and its result is installed when it finishes.
 A failed gate prints the first error finding; warnings print as guidance
 lines. Tier 1 modules link at compile time: the download ships an
 `INSTALL.md` with the custom-edition wiring and rebuild steps — there is no

@@ -136,7 +136,7 @@ modules link at compile time: the download ships an INSTALL.md with the
 custom-edition wiring and rebuild steps — there is no runtime install.
 
 The run can take minutes (the repair loop retries up to twice): --timeout
-(default 5m) caps the whole call, 0 disables.`,
+(default 35m) caps the whole call, 0 disables.`,
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -150,7 +150,7 @@ The run can take minutes (the repair loop retries up to twice): --timeout
 
 	generateCmd.Flags().StringVar(&opts.description, "description", "", "Natural-language module brief (required, max 5,000 chars)")
 	generateCmd.Flags().StringVar(&opts.surfaces, "surfaces", "", "Comma-separated kernel surfaces (e.g. routes,migrations; empty lets the model infer them)")
-	generateCmd.Flags().StringVar(&opts.timeout, "timeout", defaultModuleGenerateTimeout, "Overall generation deadline (Go duration, e.g. 6m; 0 disables)")
+	generateCmd.Flags().StringVar(&opts.timeout, "timeout", defaultModuleGenerateTimeout, "Overall generation deadline (Go duration, e.g. 35m; 0 disables)")
 
 	return generateCmd
 }
@@ -352,10 +352,13 @@ func printModuleGenerated(w io.Writer, mode string, data, meta json.RawMessage) 
 	return nil
 }
 
-// defaultModuleGenerateTimeout caps one module generation run from the CLI
-// with headroom over the server's 5-minute budget, so the server's error
-// response arrives before the client cuts the call.
-const defaultModuleGenerateTimeout = "6m"
+// defaultModuleGenerateTimeout caps one module generation run from the CLI.
+// Thirty-five minutes covers one full first attempt plus its doubled-budget
+// retry at the server's slowest sizing (655s + 1310s at the default token
+// windows) with headroom, so the retry the per-call windows exist for can
+// finish before the client cuts the call; longer repair chains name the
+// still-running job.
+const defaultModuleGenerateTimeout = "35m"
 
 // defaultApplyTimeout caps one module apply end to end: module tests in
 // both workspaces plus the custom-binary build share it, with headroom
@@ -400,7 +403,7 @@ func parseModuleGenerateTimeout(raw string) (time.Duration, error) {
 	if err != nil || dur < 0 {
 		return 0, &exitError{
 			code: client.ExitUsage,
-			msg:  fmt.Sprintf("lesstruct-cli: invalid --timeout %q (want a Go duration like 6m, or 0 to disable)", raw),
+			msg:  fmt.Sprintf("lesstruct-cli: invalid --timeout %q (want a Go duration like 35m, or 0 to disable)", raw),
 		}
 	}
 	return dur, nil

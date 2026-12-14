@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/aristorinjuang/lesstruct/internal/config"
 	modgendomain "github.com/aristorinjuang/lesstruct/modules/modgen/domain"
@@ -180,6 +181,89 @@ func TestGenerationWiring(t *testing.T) {
 			} else {
 				assert.Nil(t, captured[0].ReasoningEffort)
 			}
+		})
+	}
+}
+
+// TestGenerationBudgetWiring pins the token-budget -> job-budget chain:
+// the config token budget reaches the OpenAI adapter, whose derived
+// GenerationBudget the domain service delegates (the handler side is
+// covered in each generator's api timeout tests).
+func TestGenerationBudgetWiring(t *testing.T) {
+	tests := []struct {
+		name     string
+		kind     string
+		tokens   int
+		expected time.Duration
+		wantErr  bool
+	}{
+		{
+			name:     "success - theme default tokens budget three rounds",
+			kind:     "theme",
+			tokens:   0,
+			expected: 5895 * time.Second,
+			wantErr:  false,
+		},
+		{
+			name:     "success - theme configured tokens budget three rounds at the floor",
+			kind:     "theme",
+			tokens:   1024,
+			expected: 360 * time.Second,
+			wantErr:  false,
+		},
+		{
+			name:     "success - plugin default tokens budget four rounds",
+			kind:     "plugin",
+			tokens:   0,
+			expected: 7860 * time.Second,
+			wantErr:  false,
+		},
+		{
+			name:     "success - plugin configured tokens budget four rounds at the floor",
+			kind:     "plugin",
+			tokens:   1024,
+			expected: 480 * time.Second,
+			wantErr:  false,
+		},
+		{
+			name:     "success - module default tokens budget seven rounds",
+			kind:     "module",
+			tokens:   0,
+			expected: 13755 * time.Second,
+			wantErr:  false,
+		},
+		{
+			name:     "success - module configured tokens budget seven rounds at the floor",
+			kind:     "module",
+			tokens:   1024,
+			expected: 840 * time.Second,
+			wantErr:  false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := &config.Config{AITextGenerationAPIKey: "key"}
+			var budget time.Duration
+			switch tt.kind {
+			case "theme":
+				cfg.AIThemGenMaxCompletionTokens = tt.tokens
+				gen := newThemeGeneration(cfg)
+				require.NotNil(t, gen)
+				budget = themegendomain.NewService(gen, nil, nil, nil, themegendomain.EditionBlog).GenerationBudget()
+			case "plugin":
+				cfg.AIPlugGenMaxCompletionTokens = tt.tokens
+				gen := newPluginGeneration(cfg)
+				require.NotNil(t, gen)
+				budget = plugingendomain.NewService(gen, nil, nil, nil).GenerationBudget()
+			default:
+				cfg.AIModGenMaxCompletionTokens = tt.tokens
+				gen := newModuleGeneration(cfg)
+				require.NotNil(t, gen)
+				budget = modgendomain.NewService(gen, nil, nil, nil).GenerationBudget()
+			}
+			require.Equal(t, tt.wantErr, false)
+			assert.Equal(t, tt.expected, budget)
 		})
 	}
 }

@@ -49,6 +49,15 @@ func WithApplyTimeout(timeout time.Duration) Option {
 	}
 }
 
+// WithGenerateTimeout sets the total time budget for one generation,
+// replacing the budget derived from the per-call windows on both the job
+// and wait paths. Non-positive selects the derived budget.
+func WithGenerateTimeout(timeout time.Duration) Option {
+	return func(m *Module) {
+		m.generateTimeout = timeout
+	}
+}
+
 // WithJobStore supplies the store generation jobs are recorded in. Without
 // one the handler keeps an in-memory store.
 func WithJobStore(store jobs.Store) Option {
@@ -76,13 +85,14 @@ func WithRoles(roles api.RoleCapabilities) Option {
 
 // Module is the modgen kernel module.
 type Module struct {
-	service      *modgendomain.Service
-	logger       kernel.Logger
-	applyTimeout time.Duration
-	roles        api.RoleCapabilities
-	jobStore     jobs.Store
-	jobObserver  func(jobs.Job)
-	handler      *api.ModuleGenHandler
+	service         *modgendomain.Service
+	logger          kernel.Logger
+	generateTimeout time.Duration
+	applyTimeout    time.Duration
+	roles           api.RoleCapabilities
+	jobStore        jobs.Store
+	jobObserver     func(jobs.Job)
+	handler         *api.ModuleGenHandler
 }
 
 // Name returns the registry key.
@@ -154,6 +164,7 @@ func New(opts ...Option) *Module {
 		api.WithRoleService(m.roles),
 		api.WithJobStore(m.jobStore),
 		api.WithJobObserver(m.jobObserver),
+		api.WithGenerateTimeout(m.generateTimeout),
 	)
 	return m
 }

@@ -141,7 +141,7 @@ TinyGo (tinygo build -o <name>.wasm -target=wasi main.go) and drop the .wasm
 into plugins/.
 
 The run can take minutes (the repair loop retries up to twice): --timeout
-(default 5m) caps the whole call, 0 disables.`,
+(default 35m) caps the whole call, 0 disables.`,
 		Args:          cobra.NoArgs,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -157,7 +157,7 @@ The run can take minutes (the repair loop retries up to twice): --timeout
 	generateCmd.Flags().StringVar(&opts.language, "language", "go", "Plugin language (go only in v1)")
 	generateCmd.Flags().StringVar(&opts.hooks, "hooks", "", "Comma-separated hook suffixes (required, e.g. before_save,after_create)")
 	generateCmd.Flags().StringVar(&opts.capabilities, "capabilities", "", "Comma-separated host functions (e.g. http_get,log_info)")
-	generateCmd.Flags().StringVar(&opts.timeout, "timeout", defaultGenerateTimeout, "Overall generation deadline (Go duration, e.g. 5m; 0 disables)")
+	generateCmd.Flags().StringVar(&opts.timeout, "timeout", defaultGenerateTimeout, "Overall generation deadline (Go duration, e.g. 35m; 0 disables)")
 
 	return generateCmd
 }

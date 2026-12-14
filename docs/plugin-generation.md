@@ -33,13 +33,19 @@ Open **Plugin Generator** (`/admin/plugin-generator`) and write a brief —
 "uppercase post titles on save" is plenty. Pick the hooks to implement
 (`before_save`, `after_create`, …) and the host functions the plugin needs
 (`http_get`, `log_info`, …). Generation runs in the background (server
-budget 120 seconds; builds have their own 5-minute budget): the panel
-shows the current step and elapsed time, the page can be left, and a
-header chip tracks the job until the result lands. Every completed run
-returns its token usage (`data.usage`: prompt, completion, and reasoning
+budget derived from its token budget; builds have their own 5-minute
+budget): the panel shows the current step and elapsed time, the page can
+be left, and a header chip tracks the job until the result lands. Every
+completed run returns its token usage (`data.usage`: prompt, completion,
+and reasoning
 tokens summed over every model call) for metering; see
 [configuration.md](configuration.md) for the reasoning-effort and
-output-budget settings.
+output-budget settings. Each model call gets its own time window derived
+from its token budget (budget ÷ 100 tokens/second by default, minimum 60
+seconds), so a doubled-budget retry is never starved by the time the first
+attempt took; the job budget is the sum of those windows (7860 seconds by
+default). Hosts embedding the generator can replace the total with
+`WithGenerateTimeout`; builds keep their own budget.
 
 Every result passes the same gate the host trusts: file contract and Go
 parse always, plus hook-export and host-function policy, plus a
@@ -137,6 +143,12 @@ out — downloads are binary. See [mcp.md](mcp.md) for the tool catalog.
   provider instead answers 400 naming `reasoning_effort` or
   `max_completion_tokens`, set `AI_PLUGGEN_REASONING_EFFORT=off` (or lower
   the token budget) — some providers reject fields they do not support.
+- `504 generation_timeout` — a model call exceeded its time window
+  (derived from its token budget) and was abandoned without a retry; the
+  run's token usage rides in `error.details.usage`. Lower
+  `AI_PLUGGEN_MAX_COMPLETION_TOKENS` when the provider allows less, or
+  switch to a faster model. (A job that waits a full budget for a free
+  slot also answers `generation_timeout`, with `503`.)
 - `500 build_failed: module[lesstruct] not instantiated` at startup-load —
   a manually copied `.wasm` whose `.manifest` sidecar was left behind (or
   predates the sidecar shipping in downloads): copy the

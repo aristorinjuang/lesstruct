@@ -36,13 +36,19 @@ Open **Module Generator** (`/admin/module-generator`) and write a brief —
 module should implement (`routes`, `public_routes`, `migrations`,
 `posttypes`, `roles`, `themes`, `admin`) — or leave them empty and let the
 model infer them from the brief. Generation runs in the background (server
-budget 5 minutes): the panel shows the current step — drafting,
+budget derived from its token budget): the panel shows the current step — drafting,
 validating, repairing, installing — and elapsed time, the page can be
 left, and a header chip tracks the job until the result lands. Every
 completed run returns its token usage (`data.usage`: prompt, completion,
 and reasoning tokens summed over every model call) for metering; see
 [configuration.md](configuration.md) for the reasoning-effort and
-output-budget settings.
+output-budget settings. Each model call gets its own time window derived
+from its token budget (budget ÷ 100 tokens/second by default, minimum 60
+seconds), so a doubled-budget retry is never starved by the time the first
+attempt took; the job budget is the sum of those windows (13755 seconds by
+default — seven rounds, because a malformed generation re-asks through
+the repair path and each repair can re-ask once). Hosts embedding the
+generator can replace the total with `WithGenerateTimeout`.
 
 Every result passes the same gate the host trusts: the file contract
 (`go.mod` + `module.go` + `README.md` plus the domain/api/store/admin
@@ -178,8 +184,7 @@ See [mcp.md](mcp.md) for the tool catalog.
 - `429 generation_busy` — two generations already running server-wide
   (waiting requests only); wait and retry. Asynchronous requests queue
   instead: `429 generation_queue_full` when 8 jobs already wait, and a
-  job that waits the full 5-minute budget fails with
-  `503 generation_timeout`.
+  job that waits the full budget fails with `503 generation_timeout`.
 - `409 module_exists` — a project with the same name is already staged;
   delete it (or pick another brief) to regenerate.
 - `500 generation_failed` — the gate still failed after two repairs (a
@@ -195,6 +200,12 @@ See [mcp.md](mcp.md) for the tool catalog.
   provider instead answers 400 naming `reasoning_effort` or
   `max_completion_tokens`, set `AI_MODGEN_REASONING_EFFORT=off` (or lower
   the token budget) — some providers reject fields they do not support.
+- `504 generation_timeout` — a model call exceeded its time window
+  (derived from its token budget) and was abandoned without a retry; the
+  run's token usage rides in `error.details.usage`. Lower
+  `AI_MODGEN_MAX_COMPLETION_TOKENS` when the provider allows less, or
+  switch to a faster model. (A job that waits a full budget for a free
+  slot also answers `generation_timeout`, with `503`.)
 - `400 invalid_surfaces` — a surface is outside the known vocabulary
   (`routes`, `public_routes`, `migrations`, `posttypes`, `roles`,
   `themes`, `admin`).

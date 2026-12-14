@@ -28,7 +28,7 @@ Open **Theme Generator** (`/admin/theme-generator`) and write a brief —
 "a dark editorial theme with serif headings" is plenty. Pick a style preset
 or leave `auto`; tick **Generate page templates** to also generate
 `templates/*.html` overrides (stylesheet-only is the default). Generation
-runs in the background (server budget 120 seconds, 180 with templates):
+runs in the background (server budget derived from its token budget):
 the panel shows the current step — drafting, validating, repairing,
 installing — and the elapsed time, and the page can be left; a chip in
 the header tracks the job, the tab title counts it, and the result is
@@ -36,7 +36,12 @@ waiting when you return (it survives a reload too). Every completed run
 returns its token usage (`data.usage`: prompt, completion, and reasoning
 tokens summed over every model call) for metering; see
 [configuration.md](configuration.md) for the reasoning-effort and
-output-budget settings.
+output-budget settings. Each model call gets its own time window derived
+from its token budget (budget ÷ 100 tokens/second by default, minimum 60
+seconds), so a doubled-budget retry is never starved by the time the first
+attempt took; the job budget is the sum of those windows (5895 seconds by
+default — three rounds: the generation and two repairs). Hosts embedding
+the generator can replace the total with `WithGenerateTimeout`.
 
 Every result passes the same gate the engine itself uses: file contract and
 CSS parse always (including `css-style-close`, which rejects `</style` in
@@ -134,6 +139,12 @@ tool catalog.
   provider instead answers 400 naming `reasoning_effort` or
   `max_completion_tokens`, set `AI_THEMGEN_REASONING_EFFORT=off` (or lower
   the token budget) — some providers reject fields they do not support.
+- `504 generation_timeout` — a model call exceeded its time window
+  (derived from its token budget) and was abandoned without a retry; the
+  run's token usage rides in `error.details.usage`. Lower
+  `AI_THEMGEN_MAX_COMPLETION_TOKENS` when the provider allows less, or
+  switch to a faster model. (A job that waits a full budget for a free
+  slot also answers `generation_timeout`, with `503`.)
 - `403` — non-admin account or key; theme endpoints require admin.
 - Snapshot frames show the login page — you are on the dev admin server
   (different origin); open the site on the Go server instead.

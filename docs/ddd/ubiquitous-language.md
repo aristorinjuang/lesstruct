@@ -36,6 +36,7 @@
 | Generation job | An asynchronous AI generation (theme, plugin, module, or plugin build) with a stage and a terminal status, started with `Prefer: respond-async` and polled through its status endpoint. | `kernel/jobs` job store |
 | Token usage | Prompt, completion (including reasoning), reasoning, and total tokens summed over one generation run's model calls; hosts meter runs from it. | `kernel/jobs.TokenUsage` |
 | Output budget exhausted | A reasoning model spent its whole `max_completion_tokens` budget on reasoning and returned no content, even after one retry at double the budget. | `ErrOutputBudgetExhausted` (each generator domain) |
+| Generation timeout | A model call exceeded its time window (derived from its token budget) and was abandoned without a retry; also a job that waited a full budget for a free slot. | `ErrGenerationTimeout` (each generator domain); `504 generation_timeout` (model call) / `503 generation_timeout` (queue wait) |
 
 ## Identity & Access
 

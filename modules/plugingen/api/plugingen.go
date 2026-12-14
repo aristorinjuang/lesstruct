@@ -21,8 +21,13 @@ const (
 	maxBriefChars = 5000
 	// maxGenerateBodyBytes caps the generate request body at 32 KiB.
 	maxGenerateBodyBytes = 32 << 10
-	// generateTimeout bounds a plugin AI call at 120 seconds.
-	generateTimeout = 120 * time.Second
+	// defaultGenerationBudget bounds one plugin generation end to end when
+	// neither a host override nor the generation service reports a budget:
+	// four rounds (the generation, one re-ask of a malformed response, and
+	// two repairs), each a first attempt plus a doubled-budget retry, each
+	// call windowed by its token budget at the default 100 tokens/second
+	// (65536 tokens → 655s, 131072 → 1310s; 4 × (655 + 1310) = 7860s).
+	defaultGenerationBudget = 7860 * time.Second
 	// maxConcurrentGenerations bounds server-wide parallel generations.
 	maxConcurrentGenerations = 2
 	// buildTimeout bounds one server-side plugin build end to end: TinyGo
@@ -187,6 +192,10 @@ func mapPluginError(err error) (int, string, string) {
 		return http.StatusInternalServerError, "build_failed", "Failed to build plugin"
 	case errors.Is(err, plugingendomain.ErrGenerationUnavailable):
 		return http.StatusServiceUnavailable, "generation_unavailable", "Plugin generation is not configured"
+	case errors.Is(err, plugingendomain.ErrGenerationTimeout):
+		return http.StatusGatewayTimeout, "generation_timeout", "The model took too long"
+	case errors.Is(err, context.DeadlineExceeded):
+		return http.StatusGatewayTimeout, "generation_timeout", "The model took too long"
 	case errors.Is(err, plugingendomain.ErrOutputBudgetExhausted):
 		return http.StatusInternalServerError, "output_budget_exhausted", "The model used its output budget on reasoning"
 	case errors.Is(err, plugingendomain.ErrGenerationFailed):
@@ -258,18 +267,29 @@ func WithJobObserver(observe func(jobs.Job)) PluginGenHandlerOption {
 	}
 }
 
+// WithGenerateTimeout sets the total time budget for one generation,
+// replacing the budget derived from the per-call windows on both the job
+// and wait paths. Builds keep their own budget. Non-positive values
+// select the derived budget.
+func WithGenerateTimeout(timeout time.Duration) PluginGenHandlerOption {
+	return func(h *PluginGenHandler) {
+		h.generateTimeout = timeout
+	}
+}
+
 // PluginGenHandler serves the AI plugin generator surface: generate, list,
 // download, delete, and status.
 type PluginGenHandler struct {
-	service      PluginService
-	status       PluginStatusReader
-	logger       kernel.Logger
-	buildTimeout time.Duration
-	roleService  RoleCapabilities
-	jobStore     jobs.Store
-	observer     func(jobs.Job)
-	genRunner    *jobs.Runner
-	buildRunner  *jobs.Runner
+	service         PluginService
+	status          PluginStatusReader
+	logger          kernel.Logger
+	generateTimeout time.Duration
+	buildTimeout    time.Duration
+	roleService     RoleCapabilities
+	jobStore        jobs.Store
+	observer        func(jobs.Job)
+	genRunner       *jobs.Runner
+	buildRunner     *jobs.Runner
 }
 
 // publishAllowed reports whether the caller's role may generate or build.
@@ -311,6 +331,32 @@ func (h *PluginGenHandler) requirePrincipal(w http.ResponseWriter, r *http.Reque
 	return true
 }
 
+// generateTimeoutOrDefault resolves the total generation budget: the host
+// override when set, else the budget the generation service reports (the
+// sum of its per-call windows), else the derived default.
+func (h *PluginGenHandler) generateTimeoutOrDefault() time.Duration {
+	if h.generateTimeout > 0 {
+		return h.generateTimeout
+	}
+	if provider, ok := h.service.(interface{ GenerationBudget() time.Duration }); ok {
+		if budget := provider.GenerationBudget(); budget > 0 {
+			return budget
+		}
+	}
+	return defaultGenerationBudget
+}
+
+// generationBudgetSeconds converts the resolved budget to whole job
+// budget seconds, rounding up so a positive sub-second budget never
+// truncates to 0 (which the job runner reads as "no deadline").
+func (h *PluginGenHandler) generationBudgetSeconds() int {
+	budget := h.generateTimeoutOrDefault()
+	if budget <= 0 {
+		return 0
+	}
+	return int((budget + time.Second - 1) / time.Second)
+}
+
 // queueSnapshot returns the queue depths of runner.
 func (h *PluginGenHandler) queueSnapshot(runner *jobs.Runner) queueResponse {
 	running, waiting := runner.Stats()
@@ -347,6 +393,11 @@ func (h *PluginGenHandler) runGeneration(ctx context.Context, brief plugingendom
 	if err != nil {
 		status, code, message := mapPluginError(err)
 		h.logger.Error("Failed to generate plugin: %v", err)
+		if errors.Is(err, plugingendomain.ErrGenerationTimeout) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, plugingendomain.ErrOutputBudgetExhausted) {
+			// A timed-out or budget-exhausted repair must not surface the
+			// previous draft's stale validation findings as the failure.
+			report = plugingendomain.ValidationReport{}
+		}
 		details, _ := json.Marshal(toGenerationErrorDetails(report, usage))
 		return nil, &jobs.JobError{Status: status, Code: code, Message: message, Details: details}
 	}
@@ -383,7 +434,7 @@ func (h *PluginGenHandler) prefersAsyncFor(r *http.Request) bool {
 func (h *PluginGenHandler) generateAsync(w http.ResponseWriter, r *http.Request, brief plugingendomain.Brief) {
 	job, err := h.genRunner.Enqueue(r.Context(), jobs.Job{
 		Kind:          jobKindGenerate,
-		BudgetSeconds: int(generateTimeout.Seconds()),
+		BudgetSeconds: h.generationBudgetSeconds(),
 	}, func(ctx context.Context) (json.RawMessage, *jobs.JobError) {
 		return h.runGeneration(ctx, brief)
 	})
@@ -412,7 +463,7 @@ func (h *PluginGenHandler) generateAndWait(w http.ResponseWriter, r *http.Reques
 		sendErrorResponse(w, http.StatusTooManyRequests, "generation_busy", "Plugin generation is busy", nil)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), generateTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), h.generateTimeoutOrDefault())
 	defer cancel()
 	recorder := jobs.NewUsageRecorder()
 	ctx = jobs.WithUsageRecorder(ctx, recorder)
@@ -421,6 +472,9 @@ func (h *PluginGenHandler) generateAndWait(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		status, code, message := mapPluginError(err)
 		h.logger.Error("Failed to generate plugin: %v", err)
+		if errors.Is(err, plugingendomain.ErrGenerationTimeout) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, plugingendomain.ErrOutputBudgetExhausted) {
+			report = plugingendomain.ValidationReport{}
+		}
 		sendErrorResponse(w, status, code, message, toGenerationErrorDetails(report, usage))
 		return
 	}

@@ -47,6 +47,16 @@ func WithBuildTimeout(timeout time.Duration) Option {
 	}
 }
 
+// WithGenerateTimeout sets the total time budget for one generation,
+// replacing the budget derived from the per-call windows on both the job
+// and wait paths. Builds keep their own budget. Non-positive selects the
+// derived budget.
+func WithGenerateTimeout(timeout time.Duration) Option {
+	return func(m *Module) {
+		m.generateTimeout = timeout
+	}
+}
+
 // WithLogger attaches the module logger. Without one handler failures are
 // dropped (discard sink).
 func WithLogger(logger kernel.Logger) Option {
@@ -84,14 +94,15 @@ func WithRoles(roles api.RoleCapabilities) Option {
 
 // Module is the plugingen kernel module.
 type Module struct {
-	service      *plugingendomain.Service
-	status       api.PluginStatusReader
-	logger       kernel.Logger
-	buildTimeout time.Duration
-	roles        api.RoleCapabilities
-	jobStore     jobs.Store
-	jobObserver  func(jobs.Job)
-	handler      *api.PluginGenHandler
+	service         *plugingendomain.Service
+	status          api.PluginStatusReader
+	logger          kernel.Logger
+	generateTimeout time.Duration
+	buildTimeout    time.Duration
+	roles           api.RoleCapabilities
+	jobStore        jobs.Store
+	jobObserver     func(jobs.Job)
+	handler         *api.PluginGenHandler
 }
 
 // Name returns the registry key.
@@ -164,6 +175,7 @@ func New(opts ...Option) *Module {
 		api.WithRoleService(m.roles),
 		api.WithJobStore(m.jobStore),
 		api.WithJobObserver(m.jobObserver),
+		api.WithGenerateTimeout(m.generateTimeout),
 	)
 	return m
 }

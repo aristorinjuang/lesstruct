@@ -42,6 +42,13 @@ keep:
 "published language" means semver with deprecation notices — see
 [kernel-versioning.md](kernel-versioning.md).
 
+Logging is printf-style (`Info(format, args...)`, `Error(format, args...)`).
+A `*slog.Logger` satisfies `Logger` structurally but must not be passed
+directly: slog interprets the trailing arguments as key-value pairs, so a
+call like `Error("failed: %v", err)` would print the format unchanged and
+append `!BADKEY`. Wrap a slog logger with `NewSlogLogger`, which expands
+the format with `fmt.Sprintf` before delegating.
+
 ## Lifecycle
 
 1. The composition root (`internal/app`) constructs modules from options and

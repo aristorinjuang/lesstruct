@@ -10,9 +10,13 @@ import (
 )
 
 // PluginGenerateTimeout bounds one plugin generation run end to end. The run
-// includes the repair loop (up to two model retries on validation failure),
-// so it cannot share the default 30s client timeout.
-const PluginGenerateTimeout = 5 * time.Minute
+// includes the repair loop, so it cannot share the default 30s client
+// timeout. Thirty-five minutes covers one full first attempt plus its
+// doubled-budget retry at the server's slowest sizing (655s + 1310s =
+// 1965s at the default 100 tokens/second windows) with headroom; longer
+// repair chains surface as a PendingJobError naming the still-running job.
+// A caller-supplied context deadline still wins.
+const PluginGenerateTimeout = 35 * time.Minute
 
 // GeneratePluginRequest is the agent plugin-generate payload. It mirrors the
 // {description, language, hooks, capabilities} contract documented in

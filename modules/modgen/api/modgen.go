@@ -21,12 +21,15 @@ const (
 	maxBriefChars = 5000
 	// maxGenerateBodyBytes caps the generate request body at 32 KiB.
 	maxGenerateBodyBytes = 32 << 10
-	// generateTimeout bounds one module generation end to end: the envelope
-	// carries an entire module (domain/api/store/admin overlays), and the
-	// budget covers up to four model calls — the generation, one re-ask of
-	// a malformed response, and two repair attempts. Five minutes matches
-	// the CLI and MCP client budgets.
-	generateTimeout = 5 * time.Minute
+	// defaultGenerationBudget bounds one module generation end to end when
+	// neither a host override nor the generation service reports a budget:
+	// seven rounds in the worst case (a malformed generation re-asks
+	// through RepairProject, which itself re-asks malformed output once,
+	// and each of the two repairs can do the same), each a first attempt
+	// plus a doubled-budget retry, each call windowed by its token budget
+	// at the default 100 tokens/second (65536 tokens → 655s, 131072 →
+	// 1310s; 7 × (655 + 1310) = 13755s).
+	defaultGenerationBudget = 13755 * time.Second
 	// applyTimeout bounds one module apply end to end: module tests in both
 	// workspaces plus the custom-binary build share it, so the budget
 	// carries headroom over the applier's own verification deadline.
@@ -240,6 +243,10 @@ func mapModuleError(err error) (int, string, string) {
 		return http.StatusNotFound, "module_not_found", "Module project not found"
 	case errors.Is(err, modgendomain.ErrGenerationUnavailable):
 		return http.StatusServiceUnavailable, "generation_unavailable", "Module generation is not configured"
+	case errors.Is(err, modgendomain.ErrGenerationTimeout):
+		return http.StatusGatewayTimeout, "generation_timeout", "The model took too long"
+	case errors.Is(err, context.DeadlineExceeded):
+		return http.StatusGatewayTimeout, "generation_timeout", "The model took too long"
 	case errors.Is(err, modgendomain.ErrOutputBudgetExhausted):
 		return http.StatusInternalServerError, "output_budget_exhausted", "The model used its output budget on reasoning"
 	case errors.Is(err, modgendomain.ErrGenerationFailed):
@@ -328,16 +335,26 @@ func WithJobObserver(observe func(jobs.Job)) ModuleGenHandlerOption {
 	}
 }
 
+// WithGenerateTimeout sets the total time budget for one generation,
+// replacing the budget derived from the per-call windows on both the job
+// and wait paths. Non-positive values select the derived budget.
+func WithGenerateTimeout(timeout time.Duration) ModuleGenHandlerOption {
+	return func(h *ModuleGenHandler) {
+		h.generateTimeout = timeout
+	}
+}
+
 // ModuleGenHandler serves the AI module generator surface: generate,
 // apply, unapply, list, download, and delete.
 type ModuleGenHandler struct {
-	service      ModuleService
-	logger       kernel.Logger
-	applyTimeout time.Duration
-	roleService  RoleCapabilities
-	jobStore     jobs.Store
-	observer     func(jobs.Job)
-	runner       *jobs.Runner
+	service         ModuleService
+	logger          kernel.Logger
+	generateTimeout time.Duration
+	applyTimeout    time.Duration
+	roleService     RoleCapabilities
+	jobStore        jobs.Store
+	observer        func(jobs.Job)
+	runner          *jobs.Runner
 }
 
 // publishAllowed reports whether the caller's role may generate. Without a
@@ -378,6 +395,32 @@ func (h *ModuleGenHandler) requirePrincipal(w http.ResponseWriter, r *http.Reque
 	return true
 }
 
+// generateTimeoutOrDefault resolves the total generation budget: the host
+// override when set, else the budget the generation service reports (the
+// sum of its per-call windows), else the derived default.
+func (h *ModuleGenHandler) generateTimeoutOrDefault() time.Duration {
+	if h.generateTimeout > 0 {
+		return h.generateTimeout
+	}
+	if provider, ok := h.service.(interface{ GenerationBudget() time.Duration }); ok {
+		if budget := provider.GenerationBudget(); budget > 0 {
+			return budget
+		}
+	}
+	return defaultGenerationBudget
+}
+
+// generationBudgetSeconds converts the resolved budget to whole job
+// budget seconds, rounding up so a positive sub-second budget never
+// truncates to 0 (which the job runner reads as "no deadline").
+func (h *ModuleGenHandler) generationBudgetSeconds() int {
+	budget := h.generateTimeoutOrDefault()
+	if budget <= 0 {
+		return 0
+	}
+	return int((budget + time.Second - 1) / time.Second)
+}
+
 // queueSnapshot returns the current generation queue depths.
 func (h *ModuleGenHandler) queueSnapshot() queueResponse {
 	running, waiting := h.runner.Stats()
@@ -407,6 +450,11 @@ func (h *ModuleGenHandler) runGeneration(ctx context.Context, brief modgendomain
 	if err != nil {
 		status, code, message := mapModuleError(err)
 		h.logger.Error("Failed to generate module: %v", err)
+		if errors.Is(err, modgendomain.ErrGenerationTimeout) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, modgendomain.ErrOutputBudgetExhausted) {
+			// A timed-out or budget-exhausted repair must not surface the
+			// previous draft's stale validation findings as the failure.
+			report = modgendomain.ValidationReport{}
+		}
 		details, _ := json.Marshal(toGenerationErrorDetails(report, usage))
 		return nil, &jobs.JobError{Status: status, Code: code, Message: message, Details: details}
 	}
@@ -422,7 +470,7 @@ func (h *ModuleGenHandler) runGeneration(ctx context.Context, brief modgendomain
 func (h *ModuleGenHandler) generateAsync(w http.ResponseWriter, r *http.Request, brief modgendomain.Brief) {
 	job, err := h.runner.Enqueue(r.Context(), jobs.Job{
 		Kind:          jobKindGenerate,
-		BudgetSeconds: int(generateTimeout.Seconds()),
+		BudgetSeconds: h.generationBudgetSeconds(),
 	}, func(ctx context.Context) (json.RawMessage, *jobs.JobError) {
 		return h.runGeneration(ctx, brief)
 	})
@@ -451,7 +499,7 @@ func (h *ModuleGenHandler) generateAndWait(w http.ResponseWriter, r *http.Reques
 		sendErrorResponse(w, http.StatusTooManyRequests, "generation_busy", "Module generation is busy", nil)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), generateTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), h.generateTimeoutOrDefault())
 	defer cancel()
 	recorder := jobs.NewUsageRecorder()
 	ctx = jobs.WithUsageRecorder(ctx, recorder)
@@ -460,6 +508,9 @@ func (h *ModuleGenHandler) generateAndWait(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		status, code, message := mapModuleError(err)
 		h.logger.Error("Failed to generate module: %v", err)
+		if errors.Is(err, modgendomain.ErrGenerationTimeout) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, modgendomain.ErrOutputBudgetExhausted) {
+			report = modgendomain.ValidationReport{}
+		}
 		sendErrorResponse(w, status, code, message, toGenerationErrorDetails(report, usage))
 		return
 	}

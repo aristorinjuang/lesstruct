@@ -22,11 +22,14 @@ const (
 	maxBriefChars = 5000
 	// maxGenerateBodyBytes caps the generate request body at 32 KiB.
 	maxGenerateBodyBytes = 32 << 10
-	// generateTimeout bounds a stylesheet-only AI call at 120 seconds.
-	generateTimeout = 120 * time.Second
-	// generateTemplateTimeout bounds a template-override AI call at 180
-	// seconds: templates are larger, and the repair loop may run twice.
-	generateTemplateTimeout = 180 * time.Second
+	// defaultGenerationBudget bounds one theme generation end to end when
+	// neither a host override nor the generation service reports a budget:
+	// three rounds (the generation and two repairs; theme generation has
+	// no malformed-response re-ask), each a first attempt plus a
+	// doubled-budget retry, each call windowed by its token budget at the
+	// default 100 tokens/second (65536 tokens → 655s, 131072 → 1310s;
+	// 3 × (655 + 1310) = 5895s).
+	defaultGenerationBudget = 5895 * time.Second
 	// maxConcurrentGenerations bounds server-wide parallel generations.
 	maxConcurrentGenerations = 2
 	// maxQueuedGenerations bounds jobs waiting for a free generation slot.
@@ -195,6 +198,10 @@ func mapThemeError(err error) (int, string, string) {
 		return http.StatusInternalServerError, "activation_failed", "Failed to activate theme"
 	case errors.Is(err, themegendomain.ErrGenerationUnavailable):
 		return http.StatusServiceUnavailable, "generation_unavailable", "Theme generation is not configured"
+	case errors.Is(err, themegendomain.ErrGenerationTimeout):
+		return http.StatusGatewayTimeout, "generation_timeout", "The model took too long"
+	case errors.Is(err, context.DeadlineExceeded):
+		return http.StatusGatewayTimeout, "generation_timeout", "The model took too long"
 	case errors.Is(err, themegendomain.ErrOutputBudgetExhausted):
 		return http.StatusInternalServerError, "output_budget_exhausted", "The model used its output budget on reasoning"
 	case errors.Is(err, themegendomain.ErrGenerationFailed):
@@ -275,22 +282,32 @@ func WithJobObserver(observe func(jobs.Job)) ThemGenHandlerOption {
 	}
 }
 
+// WithGenerateTimeout sets the total time budget for one generation,
+// replacing the budget derived from the per-call windows on both the job
+// and wait paths. Non-positive values select the derived budget.
+func WithGenerateTimeout(timeout time.Duration) ThemGenHandlerOption {
+	return func(h *ThemGenHandler) {
+		h.generateTimeout = timeout
+	}
+}
+
 // ThemGenHandler serves the AI theme generator surface: generate, list,
 // download, activate, deactivate, delete, preview, preview status, and
 // snapshot.
 type ThemGenHandler struct {
-	service        ThemeService
-	activations    ThemeActivationStore
-	reloader       ThemeReloader
-	previewKey     []byte
-	previewSecure  bool
-	snapshotter    ThemeSnapshotter
-	logger         kernel.Logger
-	defaultEdition themegendomain.Edition
-	roleService    RoleCapabilities
-	jobStore       jobs.Store
-	observer       func(jobs.Job)
-	runner         *jobs.Runner
+	service         ThemeService
+	activations     ThemeActivationStore
+	reloader        ThemeReloader
+	previewKey      []byte
+	previewSecure   bool
+	snapshotter     ThemeSnapshotter
+	logger          kernel.Logger
+	generateTimeout time.Duration
+	defaultEdition  themegendomain.Edition
+	roleService     RoleCapabilities
+	jobStore        jobs.Store
+	observer        func(jobs.Job)
+	runner          *jobs.Runner
 }
 
 // publishAllowed reports whether the caller's role may generate. Without a
@@ -331,6 +348,32 @@ func (h *ThemGenHandler) requirePrincipal(w http.ResponseWriter, r *http.Request
 	return true
 }
 
+// generateTimeoutOrDefault resolves the total generation budget: the host
+// override when set, else the budget the generation service reports (the
+// sum of its per-call windows), else the derived default.
+func (h *ThemGenHandler) generateTimeoutOrDefault() time.Duration {
+	if h.generateTimeout > 0 {
+		return h.generateTimeout
+	}
+	if provider, ok := h.service.(interface{ GenerationBudget() time.Duration }); ok {
+		if budget := provider.GenerationBudget(); budget > 0 {
+			return budget
+		}
+	}
+	return defaultGenerationBudget
+}
+
+// generationBudgetSeconds converts the resolved budget to whole job
+// budget seconds, rounding up so a positive sub-second budget never
+// truncates to 0 (which the job runner reads as "no deadline").
+func (h *ThemGenHandler) generationBudgetSeconds() int {
+	budget := h.generateTimeoutOrDefault()
+	if budget <= 0 {
+		return 0
+	}
+	return int((budget + time.Second - 1) / time.Second)
+}
+
 // queueSnapshot returns the current generation queue depths.
 func (h *ThemGenHandler) queueSnapshot() queueResponse {
 	running, waiting := h.runner.Stats()
@@ -360,6 +403,11 @@ func (h *ThemGenHandler) runGeneration(ctx context.Context, brief themegendomain
 	if err != nil {
 		status, code, message := mapThemeError(err)
 		h.logger.Error("Failed to generate theme: %v", err)
+		if errors.Is(err, themegendomain.ErrGenerationTimeout) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, themegendomain.ErrOutputBudgetExhausted) {
+			// A timed-out or budget-exhausted repair must not surface the
+			// previous draft's stale validation findings as the failure.
+			report = themegendomain.ValidationReport{}
+		}
 		details, _ := json.Marshal(toGenerationErrorDetails(report, usage))
 		return nil, &jobs.JobError{Status: status, Code: code, Message: message, Details: details}
 	}
@@ -372,10 +420,10 @@ func (h *ThemGenHandler) runGeneration(ctx context.Context, brief themegendomain
 }
 
 // generateAsync starts a generation job and answers 202 at once.
-func (h *ThemGenHandler) generateAsync(w http.ResponseWriter, r *http.Request, brief themegendomain.Brief, edition themegendomain.Edition, timeout time.Duration) {
+func (h *ThemGenHandler) generateAsync(w http.ResponseWriter, r *http.Request, brief themegendomain.Brief, edition themegendomain.Edition) {
 	job, err := h.runner.Enqueue(r.Context(), jobs.Job{
 		Kind:          jobKindGenerate,
-		BudgetSeconds: int(timeout.Seconds()),
+		BudgetSeconds: h.generationBudgetSeconds(),
 	}, func(ctx context.Context) (json.RawMessage, *jobs.JobError) {
 		return h.runGeneration(ctx, brief, edition)
 	})
@@ -396,7 +444,7 @@ func (h *ThemGenHandler) generateAsync(w http.ResponseWriter, r *http.Request, b
 }
 
 // generateAndWait runs one generation in the request, as before jobs.
-func (h *ThemGenHandler) generateAndWait(w http.ResponseWriter, r *http.Request, brief themegendomain.Brief, edition themegendomain.Edition, timeout time.Duration) {
+func (h *ThemGenHandler) generateAndWait(w http.ResponseWriter, r *http.Request, brief themegendomain.Brief, edition themegendomain.Edition) {
 	select {
 	case generateSemaphore <- struct{}{}:
 		defer func() { <-generateSemaphore }()
@@ -404,7 +452,10 @@ func (h *ThemGenHandler) generateAndWait(w http.ResponseWriter, r *http.Request,
 		sendErrorResponse(w, http.StatusTooManyRequests, "generation_busy", "Theme generation is busy", nil)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), timeout)
+	// The request context (not WithoutCancel) bounds the wait: a client
+	// that disconnects releases its generation slot instead of pinning it
+	// for the whole budget, matching the module and plugin handlers.
+	ctx, cancel := context.WithTimeout(r.Context(), h.generateTimeoutOrDefault())
 	defer cancel()
 	recorder := jobs.NewUsageRecorder()
 	ctx = jobs.WithUsageRecorder(ctx, recorder)
@@ -413,6 +464,9 @@ func (h *ThemGenHandler) generateAndWait(w http.ResponseWriter, r *http.Request,
 	if err != nil {
 		status, code, message := mapThemeError(err)
 		h.logger.Error("Failed to generate theme: %v", err)
+		if errors.Is(err, themegendomain.ErrGenerationTimeout) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, themegendomain.ErrOutputBudgetExhausted) {
+			report = themegendomain.ValidationReport{}
+		}
 		sendErrorResponse(w, status, code, message, toGenerationErrorDetails(report, usage))
 		return
 	}
@@ -476,15 +530,11 @@ func (h *ThemGenHandler) Generate(w http.ResponseWriter, r *http.Request) {
 		edition = trimmed
 	}
 	brief := themegendomain.NewBrief(description, strings.TrimSpace(req.Style), req.TemplateOverrides)
-	timeout := generateTimeout
-	if brief.TemplateOverrides {
-		timeout = generateTemplateTimeout
-	}
 	if jobs.PrefersAsync(r) || (asyncByDefault && !jobs.PrefersWait(r)) {
-		h.generateAsync(w, r, brief, edition, timeout)
+		h.generateAsync(w, r, brief, edition)
 		return
 	}
-	h.generateAndWait(w, r, brief, edition, timeout)
+	h.generateAndWait(w, r, brief, edition)
 }
 
 // GenerateStatus reports one generation job by id, or the newest theme

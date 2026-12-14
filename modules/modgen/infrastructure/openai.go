@@ -2,9 +2,12 @@ package infrastructure
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
@@ -18,6 +21,25 @@ const (
 	// host configures none. Reasoning models spend part of the budget on
 	// reasoning tokens, so the budget must leave room for both.
 	defaultMaxCompletionTokens = 65536
+	// defaultMinTokensPerSecond is the slowest model throughput a call
+	// window is sized for, when the host configures none. A budget of B
+	// tokens gets B/100 seconds (65536 tokens therefore get 655 seconds).
+	defaultMinTokensPerSecond = 100
+	// defaultWindowFloor is the minimum time window for one model call,
+	// when the host configures none.
+	defaultWindowFloor = 60 * time.Second
+	// generationRounds is how many model-call rounds one generation may
+	// make in the worst case: GenerateProject on malformed JSON routes
+	// through RepairProject, which itself re-asks malformed output once
+	// (3 rounds), and each of the two service-level repairs can do the
+	// same (2 × 2 rounds) — 7 rounds total. Each round can be two calls
+	// (first attempt plus the doubled-budget retry), and each call gets
+	// its own window.
+	generationRounds = 7
+	// maxCallWindow caps one call window (and the configured floor) so
+	// extreme token budgets or floors cannot overflow time.Duration
+	// arithmetic in callWindow or GenerationBudget.
+	maxCallWindow = 24 * time.Hour
 	// defaultReasoningEffort is the reasoning effort sent when the host
 	// configures none.
 	defaultReasoningEffort = "low"
@@ -90,6 +112,23 @@ func WithMaxCompletionTokens(tokens int) Option {
 	}
 }
 
+// WithMinTokensPerSecond sets the slowest model throughput a call window
+// is sized for: a call with a token budget B gets B/rate seconds of wall
+// time. Non-positive values select the default.
+func WithMinTokensPerSecond(rate int) Option {
+	return func(s *OpenAIModuleService) {
+		s.minTokensPerSecond = rate
+	}
+}
+
+// WithWindowFloor sets the minimum time window for one model call.
+// Non-positive values select the default.
+func WithWindowFloor(window time.Duration) Option {
+	return func(s *OpenAIModuleService) {
+		s.windowFloor = window
+	}
+}
+
 // OpenAIModuleService implements modgendomain.ModuleGenerationService over
 // any OpenAI-compatible chat-completion API.
 type OpenAIModuleService struct {
@@ -100,12 +139,21 @@ type OpenAIModuleService struct {
 	model               string
 	reasoningEffort     string
 	maxCompletionTokens int
+	minTokensPerSecond  int
+	windowFloor         time.Duration
 }
 
 func (s *OpenAIModuleService) ensureClient() {
 	s.clientOnce.Do(func() {
+		// SDK retries stay off: completeChat owns the single doubled-budget
+		// retry, and a timed-out call must never be silently re-sent (each
+		// SDK retry would be another paid upstream request). A dedicated
+		// client keeps a host-mutated http.DefaultClient.Timeout from
+		// truncating calls underneath their context windows.
 		opts := []option.RequestOption{
 			option.WithAPIKey(s.apiKey),
+			option.WithMaxRetries(0),
+			option.WithHTTPClient(&http.Client{}),
 		}
 		if s.baseURL != "" {
 			opts = append(opts, option.WithBaseURL(s.baseURL))
@@ -127,6 +175,49 @@ func (s *OpenAIModuleService) effectiveMaxCompletionTokens() int {
 		return defaultMaxCompletionTokens
 	}
 	return s.maxCompletionTokens
+}
+
+// effectiveMinTokensPerSecond returns the configured slowest throughput a
+// call window is sized for, or the default when none was configured.
+func (s *OpenAIModuleService) effectiveMinTokensPerSecond() int {
+	if s.minTokensPerSecond <= 0 {
+		return defaultMinTokensPerSecond
+	}
+	return s.minTokensPerSecond
+}
+
+// effectiveWindowFloor returns the configured minimum call window, or the
+// default when none was configured.
+func (s *OpenAIModuleService) effectiveWindowFloor() time.Duration {
+	if s.windowFloor <= 0 {
+		return defaultWindowFloor
+	}
+	return s.windowFloor
+}
+
+// callWindow returns the time window for one model call with the given
+// token budget: the budget at the slowest configured throughput, floored
+// at the configured minimum window. Both terms clamp at maxCallWindow so
+// extreme configured values cannot overflow duration arithmetic.
+func (s *OpenAIModuleService) callWindow(tokens int) time.Duration {
+	secs := int64(0)
+	if tokens > 0 {
+		secs = int64(tokens) / int64(s.effectiveMinTokensPerSecond())
+	}
+	if secs > int64(maxCallWindow/time.Second) {
+		secs = int64(maxCallWindow / time.Second)
+	}
+	window := time.Duration(secs) * time.Second
+	return max(window, min(s.effectiveWindowFloor(), maxCallWindow))
+}
+
+// GenerationBudget returns the total time budget for one generation: the
+// sum of the windows of every call it may make (generationRounds rounds,
+// each a first attempt plus a doubled-budget retry). The handler adopts
+// it as the job budget so the panel shows what will really be allowed.
+func (s *OpenAIModuleService) GenerationBudget() time.Duration {
+	budget := s.effectiveMaxCompletionTokens()
+	return generationRounds * (s.callWindow(budget) + s.callWindow(retryMaxCompletionTokens(budget)))
 }
 
 // requestChat runs one chat completion at the given output budget and returns
@@ -151,8 +242,14 @@ func (s *OpenAIModuleService) requestChat(
 	if effort := s.effectiveReasoningEffort(); effort != reasoningEffortOff && effort != reasoningEffortNone {
 		params.ReasoningEffort = openai.ReasoningEffort(effort)
 	}
-	completion, err := s.client.Chat.Completions.New(ctx, params)
+	callCtx, cancel := context.WithTimeout(ctx, s.callWindow(maxCompletionTokens))
+	defer cancel()
+	started := time.Now()
+	completion, err := s.client.Chat.Completions.New(callCtx, params)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(callCtx.Err(), context.DeadlineExceeded) {
+			return "", "", jobs.TokenUsage{}, fmt.Errorf("%w: model call timed out after %s: %w", modgendomain.ErrGenerationTimeout, time.Since(started).Round(time.Millisecond), err)
+		}
 		return "", "", jobs.TokenUsage{}, fmt.Errorf("failed to generate module: %w", err)
 	}
 	usage := jobs.TokenUsage{
@@ -179,7 +276,9 @@ func (s *OpenAIModuleService) requestChat(
 // budget on reasoning and return an empty completion with a budget finish
 // reason ("length" or "max_tokens"); a budget-truncated completion — empty
 // or not — retries once with a doubled budget. A retry that errors or still
-// returns no content fails with ErrOutputBudgetExhausted.
+// returns no content fails with ErrOutputBudgetExhausted. Every call runs
+// under its own time window derived from its token budget; a call that
+// times out fails with ErrGenerationTimeout and is not retried.
 func (s *OpenAIModuleService) completeChat(ctx context.Context, systemPrompt, userPrompt string) (string, error) {
 	budget := s.effectiveMaxCompletionTokens()
 	content, finishReason, usage, err := s.requestChat(ctx, systemPrompt, userPrompt, budget)
@@ -194,6 +293,12 @@ func (s *OpenAIModuleService) completeChat(ctx context.Context, systemPrompt, us
 	content, _, usage, err = s.requestChat(ctx, systemPrompt, userPrompt, retryBudget)
 	jobs.ReportUsage(ctx, usage)
 	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return "", err
+		}
+		if errors.Is(err, modgendomain.ErrGenerationTimeout) {
+			return "", fmt.Errorf("retry with %d tokens timed out: %w", retryBudget, err)
+		}
 		return "", fmt.Errorf("%w: the model used its output budget on reasoning (retry with %d tokens failed: %w)", modgendomain.ErrOutputBudgetExhausted, retryBudget, err)
 	}
 	if strings.TrimSpace(content) == "" {
@@ -225,6 +330,9 @@ func (s *OpenAIModuleService) GenerateProject(
 	}
 	repaired, repairErr := s.RepairProject(ctx, brief, sources, modgendomain.Project{}, []string{"previous response was not valid module JSON: " + firstLine(err.Error())})
 	if repairErr != nil {
+		if errors.Is(repairErr, context.Canceled) || errors.Is(repairErr, modgendomain.ErrGenerationTimeout) || errors.Is(repairErr, modgendomain.ErrOutputBudgetExhausted) {
+			return modgendomain.Project{}, repairErr
+		}
 		return modgendomain.Project{}, err
 	}
 	return repaired, nil
@@ -256,6 +364,9 @@ func (s *OpenAIModuleService) RepairProject(
 	retryPrompt := BuildRepairPrompt(brief, project.Files, append([]string{"previous response was not valid module JSON: " + firstLine(err.Error())}, problems...))
 	repairedText, repairErr := s.completeChat(ctx, systemPrompt, retryPrompt)
 	if repairErr != nil {
+		if errors.Is(repairErr, context.Canceled) || errors.Is(repairErr, modgendomain.ErrGenerationTimeout) || errors.Is(repairErr, modgendomain.ErrOutputBudgetExhausted) {
+			return modgendomain.Project{}, repairErr
+		}
 		return modgendomain.Project{}, err
 	}
 	repaired, err = modgendomain.ParseModuleEnvelope(repairedText)
@@ -281,6 +392,8 @@ func NewOpenAIModuleService(
 		model:               model,
 		reasoningEffort:     defaultReasoningEffort,
 		maxCompletionTokens: defaultMaxCompletionTokens,
+		minTokensPerSecond:  defaultMinTokensPerSecond,
+		windowFloor:         defaultWindowFloor,
 	}
 	for _, opt := range opts {
 		opt(s)

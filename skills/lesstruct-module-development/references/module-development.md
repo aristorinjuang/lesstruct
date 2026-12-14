@@ -90,7 +90,7 @@ test/lint gates cover them alongside the root module.
 | `Principal` + `PrincipalFromContext` / `ContextWithPrincipal` | Reading the acting identity in handlers and services. Parse the decimal ID with the `principalID` pattern (fail closed on `kernel.ErrInvalidPrincipalID`); never invent a second identity shape. |
 | `RouteProvider` / `PublicRouteProvider` | Mounting routes inside the existing protected/public groups (the `reactions` pattern self-mounts both). If your surface spans realms, body-limit groups, or per-route flags a single call cannot express, use a structural surface interface in `internal/api/routes` instead (the documented media/comments/auth/users deviation). |
 | `ContentTypeProvider`, `RoleProvider`, `ThemeProvider`, `ThemePageProvider`, `AdminExtensionProvider`, `Migrator` | Contributing post types, capabilities, themes, theme-declared standalone pages, admin UI, or versioned migrations. |
-| `Logger` (nil degrades to discard) | All module logging. |
+| `Logger` (nil degrades to discard) | All module logging. Printf-style: never pass a `*slog.Logger` directly even though Go allows it (slog would treat the arguments as key-value pairs and print `!BADKEY`) — wrap one with `kernel.NewSlogLogger`. |
 | `Prune` | Never call directly — the composition root owns the disabled list. Know that it reads your `Requires()`. |
 
 Published-language libraries (no adapters needed, import directly):

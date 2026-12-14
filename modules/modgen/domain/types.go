@@ -43,6 +43,10 @@ var (
 	// budget on reasoning and returned no content, even after one retry
 	// with a larger budget.
 	ErrOutputBudgetExhausted = errors.New("output budget exhausted")
+	// ErrGenerationTimeout reports a model call that exceeded its time
+	// window (derived from its token budget) and was abandoned without a
+	// retry.
+	ErrGenerationTimeout = errors.New("generation timeout")
 	// ErrProjectExists reports an install colliding with an existing project.
 	ErrProjectExists = errors.New("project exists")
 	// ErrProjectNotFound reports a lookup for a missing project.

@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/aristorinjuang/lesstruct/kernel/jobs"
 )
@@ -195,6 +196,17 @@ func (s *Service) Build(ctx context.Context, name string) (BuildResult, error) {
 		return BuildResult{}, err
 	}
 	return s.builder.Build(ctx, project)
+}
+
+// GenerationBudget returns the total time budget for one generation as
+// reported by the generation backend (the sum of its per-call windows), or
+// 0 when the backend does not report one.
+func (s *Service) GenerationBudget() time.Duration {
+	provider, ok := s.generation.(interface{ GenerationBudget() time.Duration })
+	if !ok {
+		return 0
+	}
+	return provider.GenerationBudget()
 }
 
 // List returns the installed-project projections.

@@ -26,6 +26,10 @@ var (
 	// budget on reasoning and returned no content, even after one retry
 	// with a larger budget.
 	ErrOutputBudgetExhausted = errors.New("output budget exhausted")
+	// ErrGenerationTimeout reports a model call that exceeded its time
+	// window (derived from its token budget) and was abandoned without a
+	// retry.
+	ErrGenerationTimeout = errors.New("generation timeout")
 	// ErrThemeExists reports an install colliding with an existing theme dir.
 	ErrThemeExists = errors.New("theme exists")
 	// ErrThemeNotFound reports a lookup for a missing theme.

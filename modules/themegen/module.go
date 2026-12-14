@@ -3,6 +3,8 @@
 package themegen
 
 import (
+	"time"
+
 	"github.com/aristorinjuang/lesstruct/kernel"
 	"github.com/aristorinjuang/lesstruct/kernel/jobs"
 	"github.com/aristorinjuang/lesstruct/modules/themegen/admin"
@@ -99,6 +101,15 @@ func WithJobObserver(observe func(jobs.Job)) Option {
 	}
 }
 
+// WithGenerateTimeout sets the total time budget for one generation,
+// replacing the budget derived from the per-call windows on both the job
+// and wait paths. Non-positive selects the derived budget.
+func WithGenerateTimeout(timeout time.Duration) Option {
+	return func(m *Module) {
+		m.generateTimeout = timeout
+	}
+}
+
 // WithRoles attaches the role registry for the publish and admin gates.
 // Without one every authenticated caller may call every endpoint (the legacy
 // behavior).
@@ -110,18 +121,19 @@ func WithRoles(roles api.RoleCapabilities) Option {
 
 // Module is the themegen kernel module.
 type Module struct {
-	service       *themegendomain.Service
-	activations   api.ThemeActivationStore
-	reloader      api.ThemeReloader
-	previewKey    []byte
-	previewSecure bool
-	snapshotter   api.ThemeSnapshotter
-	edition       themegendomain.Edition
-	logger        kernel.Logger
-	roles         api.RoleCapabilities
-	jobStore      jobs.Store
-	jobObserver   func(jobs.Job)
-	handler       *api.ThemGenHandler
+	service         *themegendomain.Service
+	activations     api.ThemeActivationStore
+	reloader        api.ThemeReloader
+	previewKey      []byte
+	previewSecure   bool
+	snapshotter     api.ThemeSnapshotter
+	edition         themegendomain.Edition
+	logger          kernel.Logger
+	generateTimeout time.Duration
+	roles           api.RoleCapabilities
+	jobStore        jobs.Store
+	jobObserver     func(jobs.Job)
+	handler         *api.ThemGenHandler
 }
 
 // Name returns the registry key.
@@ -199,6 +211,7 @@ func New(opts ...Option) *Module {
 		api.WithRoleService(m.roles),
 		api.WithJobStore(m.jobStore),
 		api.WithJobObserver(m.jobObserver),
+		api.WithGenerateTimeout(m.generateTimeout),
 	)
 	if m.previewKey != nil {
 		m.handler.SetPreviewKey(m.previewKey, m.previewSecure)
