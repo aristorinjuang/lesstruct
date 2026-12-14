@@ -5,11 +5,11 @@ go 1.27
 toolchain go1.27.5
 
 require (
-	github.com/aristorinjuang/lesstruct/kernel v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/comments v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/media v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/posttypes-basic v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/theme-default v1.13.0
+	github.com/aristorinjuang/lesstruct/kernel v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/comments v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/media v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/posttypes-basic v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/theme-default v1.14.0
 	github.com/stretchr/testify v1.12.1
 )
 

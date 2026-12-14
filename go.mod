@@ -6,29 +6,29 @@ toolchain go1.27.5
 
 require (
 	github.com/BurntSushi/toml v1.6.0
-	github.com/aristorinjuang/lesstruct/kernel v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/adminpanel v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/auth v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/cart v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/catalog v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/comments v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/importers v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/media v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/modgen v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/orders v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/payments v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/plugingen v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/posttypes-basic v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/privacy v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/reactions v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/seo v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/site-ssr v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/speech v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/textgen v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/theme-default v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/theme-storefront v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/themegen v1.13.0
-	github.com/aristorinjuang/lesstruct/modules/users v1.13.0
+	github.com/aristorinjuang/lesstruct/kernel v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/adminpanel v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/auth v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/cart v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/catalog v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/comments v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/importers v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/media v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/modgen v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/orders v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/payments v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/plugingen v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/posttypes-basic v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/privacy v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/reactions v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/seo v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/site-ssr v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/speech v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/textgen v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/theme-default v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/theme-storefront v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/themegen v1.14.0
+	github.com/aristorinjuang/lesstruct/modules/users v1.14.0
 	github.com/aws/aws-sdk-go-v2 v1.43.4
 	github.com/aws/aws-sdk-go-v2/credentials v1.19.34
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.107.0
