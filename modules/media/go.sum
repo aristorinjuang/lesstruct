@@ -6,8 +6,8 @@ cloud.google.com/go/compute/metadata v0.9.0 h1:pDUj4QMoPejqq20dK0Pg2N4yG9zIkYGdB
 cloud.google.com/go/compute/metadata v0.9.0/go.mod h1:E0bWwX5wTnLPedCKqk3pJmVgCBSM6qQI1yTBdEb3C10=
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
-github.com/aristorinjuang/lesstruct/kernel v1.14.0 h1:sLB6Rd+W9LMrwPnYlYEQDElko2BDqonM1hzzp5TchTw=
-github.com/aristorinjuang/lesstruct/kernel v1.14.0/go.mod h1:2w6A0lxkC2sF7AaYyvTReLheSwardpm5Sy7QL8Ltvfo=
+github.com/aristorinjuang/lesstruct/kernel v1.14.1 h1:cogFrc+kT+hG+UmuV0/otzDY49q10RJCgPD7a+6DalQ=
+github.com/aristorinjuang/lesstruct/kernel v1.14.1/go.mod h1:2w6A0lxkC2sF7AaYyvTReLheSwardpm5Sy7QL8Ltvfo=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
 github.com/deepteams/webp v1.2.1 h1:7QqR9/Fyk70T/SO+yPsstzT7uYLVFot6GJM+YkzVHsA=
