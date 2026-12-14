@@ -27,8 +27,8 @@ type fakeService struct {
 	err           error
 	buildResult   plugingendomain.BuildResult
 	buildErr      error
-	blockGenerate chan struct{}
-	blockBuild    chan struct{}
+	blockGenerate <-chan struct{}
+	blockBuild    <-chan struct{}
 	generateCalls atomic.Int32
 	buildCalls    atomic.Int32
 }
@@ -286,11 +286,17 @@ func TestPluginGenHandlerConcurrencyGuards(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			release := make(chan struct{})
-			svc := &fakeService{project: testProject(), blockGenerate: release, blockBuild: release}
+			genCtx, release := context.WithCancel(context.Background())
+			buildCtx, releaseBuild := context.WithCancel(context.Background())
+			svc := &fakeService{project: testProject(), blockGenerate: genCtx.Done(), blockBuild: genCtx.Done()}
 			h := api.NewPluginGenHandler(svc, nil, nil, 0)
 
 			var wg sync.WaitGroup
+			t.Cleanup(func() {
+				release()
+				releaseBuild()
+				wg.Wait()
+			})
 			for range 2 {
 				wg.Go(func() {
 					req := withPrincipal(httptest.NewRequest(http.MethodPost, "/api/v1/plugingen/generate", strings.NewReader(`{"description":"x","hooks":["before_save"]}`)))
@@ -308,8 +314,7 @@ func TestPluginGenHandlerConcurrencyGuards(t *testing.T) {
 			assert.Equal(t, http.StatusTooManyRequests, fullW.Code)
 			assert.Contains(t, fullW.Body.String(), "generation_busy")
 
-			buildRelease := make(chan struct{})
-			buildSvc := &fakeService{project: testProject(), buildResult: plugingendomain.NewBuildResult(true, false), blockBuild: buildRelease}
+			buildSvc := &fakeService{project: testProject(), buildResult: plugingendomain.NewBuildResult(true, false), blockBuild: buildCtx.Done()}
 			buildH := api.NewPluginGenHandler(buildSvc, nil, nil, 0)
 			wg.Go(func() {
 				req := withPrincipal(httptest.NewRequest(http.MethodPost, "/api/v1/plugingen/projects/my-plugin/build", nil))
@@ -328,8 +333,8 @@ func TestPluginGenHandlerConcurrencyGuards(t *testing.T) {
 			assert.Equal(t, http.StatusTooManyRequests, busyW.Code)
 			assert.Contains(t, busyW.Body.String(), "build_busy")
 
-			close(release)
-			close(buildRelease)
+			release()
+			releaseBuild()
 			wg.Wait()
 			require.Equal(t, false, tt.wantErr)
 		})

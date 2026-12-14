@@ -107,7 +107,10 @@ func TestMemoryStore(t *testing.T) {
 		{
 			name: "cap evicts oldest finished, never queued",
 			run: func(t *testing.T, store *jobs.MemoryStore) {
-				capped := jobs.NewMemoryStore(jobs.WithMaxFinished(2))
+				capped := jobs.NewMemoryStore(
+					jobs.WithMaxFinished(2),
+					jobs.WithMemoryClock(func() time.Time { return base }),
+				)
 				fin := func(id string, at time.Time) jobs.Job {
 					job := testJob(id, "k", at)
 					job.State = jobs.StateSucceeded

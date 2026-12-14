@@ -33,7 +33,7 @@ type fakeService struct {
 	gotName       string
 	gotReplace    bool
 	gotConfirm    bool
-	blockApply    chan struct{}
+	blockApply    <-chan struct{}
 	applyStarted  chan struct{}
 }
 
@@ -624,16 +624,21 @@ func TestModuleGenHandlerApplyBusy(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			releaseCtx, release := context.WithCancel(context.Background())
 			svc := &fakeService{
 				project:      testModule(),
 				result:       modgendomain.NewApplyResult(false, false, nil, nil, false),
-				blockApply:   make(chan struct{}),
+				blockApply:   releaseCtx.Done(),
 				applyStarted: make(chan struct{}, 1),
 			}
 			h := api.NewModuleGenHandler(svc, nil, 0)
 			first := withChiParam(httptest.NewRequest(http.MethodPost, "/x", strings.NewReader(`{}`)), "name", "forum")
 			first = withPrincipal(first)
 			firstDone := make(chan struct{})
+			t.Cleanup(func() {
+				release()
+				<-firstDone
+			})
 			go func() {
 				defer close(firstDone)
 				h.Apply(httptest.NewRecorder(), first)
@@ -648,7 +653,7 @@ func TestModuleGenHandlerApplyBusy(t *testing.T) {
 			assert.Equal(t, tt.wantCode, rec.Code)
 			assert.Contains(t, rec.Body.String(), tt.wantText)
 
-			close(svc.blockApply)
+			release()
 			<-firstDone
 		})
 	}

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -25,7 +26,7 @@ type jobFakeService struct {
 	project modgendomain.Project
 	report  modgendomain.ValidationReport
 	err     error
-	block   chan struct{}
+	block   <-chan struct{}
 	stage   string
 	attempt int
 	calls   atomic.Int32
@@ -123,6 +124,36 @@ func waitModuleJob(t *testing.T, store jobs.Store, id string, state jobs.State) 
 	return job
 }
 
+// drainModuleJobs waits until every id reaches a terminal state, so a
+// cleanup can release the package-level generation slots even when the
+// test body failed before releasing them itself. It reports with Errorf
+// rather than FailNow so it is safe to run from t.Cleanup.
+func drainModuleJobs(t *testing.T, store jobs.Store, ids ...string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		done := true
+		for _, id := range ids {
+			if id == "" {
+				continue
+			}
+			got, err := store.Get(context.Background(), id)
+			if err != nil || (got.State != jobs.StateSucceeded && got.State != jobs.StateFailed) {
+				done = false
+				break
+			}
+		}
+		if done {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Errorf("jobs %v did not finish within 5s", ids)
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func TestModuleGenHandlerJobs(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -132,14 +163,19 @@ func TestModuleGenHandlerJobs(t *testing.T) {
 		{
 			name: "async success runs, reports stage, and matches the wait result",
 			run: func(t *testing.T) {
-				release := make(chan struct{})
+				releaseCtx, release := context.WithCancel(context.Background())
 				svc := &jobFakeService{
 					project: testModule(),
-					block:   release,
+					block:   releaseCtx.Done(),
 					stage:   jobs.StageRepairing,
 					attempt: 1,
 				}
 				store := jobs.NewMemoryStore()
+				var jobID string
+				t.Cleanup(func() {
+					release()
+					drainModuleJobs(t, store, jobID)
+				})
 				h := api.NewModuleGenHandler(svc, nil, 0, api.WithJobStore(store))
 
 				w := httptest.NewRecorder()
@@ -147,6 +183,7 @@ func TestModuleGenHandlerJobs(t *testing.T) {
 				require.Equal(t, http.StatusAccepted, w.Code)
 				var accepted jobEnvelope
 				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &accepted))
+				jobID = accepted.Data.JobID
 				require.Len(t, accepted.Data.JobID, 32)
 				assert.Equal(t, "queued", accepted.Data.State)
 
@@ -161,7 +198,7 @@ func TestModuleGenHandlerJobs(t *testing.T) {
 				}, 5*time.Second, 5*time.Millisecond)
 				assert.Equal(t, jobs.StateRunning, running.State)
 
-				close(release)
+				release()
 				done := waitModuleJob(t, store, accepted.Data.JobID, jobs.StateSucceeded)
 				assert.Contains(t, string(done.Result), `"name":"forum"`)
 
@@ -247,26 +284,42 @@ func TestModuleGenHandlerJobs(t *testing.T) {
 		{
 			name: "queue full refuses the ninth waiting job",
 			run: func(t *testing.T) {
-				release := make(chan struct{})
-				svc := &jobFakeService{project: testModule(), block: release}
+				releaseCtx, release := context.WithCancel(context.Background())
+				svc := &jobFakeService{project: testModule(), block: releaseCtx.Done()}
 				store := jobs.NewMemoryStore()
+				var ids []string
+				t.Cleanup(func() {
+					release()
+					drainModuleJobs(t, store, ids...)
+				})
 				h := api.NewModuleGenHandler(svc, nil, 0, api.WithJobStore(store))
 
-				var ids []string
-				for range 10 {
+				enqueue := func() string {
 					w := httptest.NewRecorder()
 					h.Generate(w, asyncModuleRequest("A forum"))
 					require.Equal(t, http.StatusAccepted, w.Code, "job %d accepted", len(ids)+1)
 					var accepted jobEnvelope
 					require.NoError(t, json.Unmarshal(w.Body.Bytes(), &accepted))
 					ids = append(ids, accepted.Data.JobID)
+					return accepted.Data.JobID
+				}
+				// Fill both generation slots first and wait until the jobs
+				// are running: a job counts as waiting until its goroutine
+				// takes a slot, so the queue cap only bites once the
+				// runners have actually started.
+				first := enqueue()
+				second := enqueue()
+				waitModuleJob(t, store, first, jobs.StateRunning)
+				waitModuleJob(t, store, second, jobs.StateRunning)
+				for range 8 {
+					enqueue()
 				}
 				w := httptest.NewRecorder()
 				h.Generate(w, asyncModuleRequest("one too many"))
 				assert.Equal(t, http.StatusTooManyRequests, w.Code)
 				assert.Contains(t, w.Body.String(), "generation_queue_full")
 
-				close(release)
+				release()
 				for _, id := range ids {
 					waitModuleJob(t, store, id, jobs.StateSucceeded)
 				}
@@ -275,9 +328,14 @@ func TestModuleGenHandlerJobs(t *testing.T) {
 		{
 			name: "cancelled request does not cancel the job",
 			run: func(t *testing.T) {
-				release := make(chan struct{})
-				svc := &jobFakeService{project: testModule(), block: release}
+				releaseCtx, release := context.WithCancel(context.Background())
+				svc := &jobFakeService{project: testModule(), block: releaseCtx.Done()}
 				store := jobs.NewMemoryStore()
+				var jobID string
+				t.Cleanup(func() {
+					release()
+					drainModuleJobs(t, store, jobID)
+				})
 				h := api.NewModuleGenHandler(svc, nil, 0, api.WithJobStore(store))
 
 				ctx, cancel := context.WithCancel(context.Background())
@@ -289,8 +347,9 @@ func TestModuleGenHandlerJobs(t *testing.T) {
 				require.Equal(t, http.StatusAccepted, w.Code)
 				var accepted jobEnvelope
 				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &accepted))
+				jobID = accepted.Data.JobID
 				cancel()
-				close(release)
+				release()
 				waitModuleJob(t, store, accepted.Data.JobID, jobs.StateSucceeded)
 			},
 		},
@@ -350,18 +409,21 @@ func TestModuleGenHandlerJobs(t *testing.T) {
 		{
 			name: "Prefer wait keeps the busy refusal",
 			run: func(t *testing.T) {
-				release := make(chan struct{})
-				svc := &jobFakeService{project: testModule(), block: release}
+				releaseCtx, release := context.WithCancel(context.Background())
+				svc := &jobFakeService{project: testModule(), block: releaseCtx.Done()}
 				h := api.NewModuleGenHandler(svc, nil, 0)
 
-				done := make(chan struct{}, 2)
+				var wg sync.WaitGroup
+				t.Cleanup(func() {
+					release()
+					wg.Wait()
+				})
 				for range 2 {
-					go func() {
+					wg.Go(func() {
 						w := httptest.NewRecorder()
 						h.Generate(w, withPrincipal(httptest.NewRequest(http.MethodPost, "/api/v1/modgen/generate",
 							strings.NewReader(`{"description":"A forum"}`))))
-						done <- struct{}{}
-					}()
+					})
 				}
 				require.Eventually(t, func() bool { return svc.calls.Load() == 2 }, 5*time.Second, 5*time.Millisecond)
 
@@ -373,9 +435,8 @@ func TestModuleGenHandlerJobs(t *testing.T) {
 				assert.Equal(t, http.StatusTooManyRequests, w.Code)
 				assert.Contains(t, w.Body.String(), "generation_busy")
 
-				close(release)
-				<-done
-				<-done
+				release()
+				wg.Wait()
 			},
 		},
 	}
