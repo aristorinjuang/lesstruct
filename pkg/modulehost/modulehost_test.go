@@ -64,6 +64,38 @@ func newStubMigrator(name, ddl string) *stubMigrator {
 	}
 }
 
+func newNestedStubMigrator(name, ddl string) *stubMigrator {
+	return &stubMigrator{
+		name: name,
+		fsys: fstest.MapFS{
+			"migrations/sqlite/000001_test.up.sql":   {Data: []byte(ddl)},
+			"migrations/sqlite/000001_test.down.sql": {Data: []byte("DROP TABLE IF EXISTS widget;")},
+		},
+	}
+}
+
+func newPostgresOnlyStubMigrator(name, ddl string) *stubMigrator {
+	return &stubMigrator{
+		name: name,
+		fsys: fstest.MapFS{
+			"postgresql/000001_test.up.sql":   {Data: []byte(ddl)},
+			"postgresql/000001_test.down.sql": {Data: []byte("DROP TABLE IF EXISTS widget;")},
+		},
+	}
+}
+
+func newBothLayoutsStubMigrator(name, rootDDL, nestedDDL string) *stubMigrator {
+	return &stubMigrator{
+		name: name,
+		fsys: fstest.MapFS{
+			"sqlite/000001_test.up.sql":              {Data: []byte(rootDDL)},
+			"sqlite/000001_test.down.sql":            {Data: []byte("DROP TABLE IF EXISTS widget;")},
+			"migrations/sqlite/000001_test.up.sql":   {Data: []byte(nestedDDL)},
+			"migrations/sqlite/000001_test.down.sql": {Data: []byte("DROP TABLE IF EXISTS nested_widget;")},
+		},
+	}
+}
+
 func openMemoryDB(t *testing.T) *sql.DB {
 	t.Helper()
 	db, err := sql.Open("sqlite", ":memory:")
@@ -114,24 +146,45 @@ func TestMigrationsTable(t *testing.T) {
 
 func TestMigrateModules(t *testing.T) {
 	tests := []struct {
-		name       string
-		modules    []kernel.Module
-		wantTables []string
-		wantErr    bool
+		name             string
+		modules          []kernel.Module
+		wantTables       []string
+		wantAbsentTables []string
+		wantErr          bool
 	}{
 		{
 			name: "success - migrates into per-module table",
 			modules: []kernel.Module{
 				newStubMigrator("widget", `CREATE TABLE IF NOT EXISTS widget (id INTEGER PRIMARY KEY);`),
 			},
-			wantTables: []string{"widget", "schema_migrations_widget"},
-			wantErr:    false,
+			wantTables:       []string{"widget", "schema_migrations_widget"},
+			wantAbsentTables: nil,
+			wantErr:          false,
 		},
 		{
-			name:       "success - no migrators is a no-op",
-			modules:    nil,
-			wantTables: nil,
-			wantErr:    false,
+			name: "success - migrates a module rooted at migrations/",
+			modules: []kernel.Module{
+				newNestedStubMigrator("widget", `CREATE TABLE IF NOT EXISTS widget (id INTEGER PRIMARY KEY);`),
+			},
+			wantTables:       []string{"widget", "schema_migrations_widget"},
+			wantAbsentTables: nil,
+			wantErr:          false,
+		},
+		{
+			name: "success - a module with no directory for the driver is skipped",
+			modules: []kernel.Module{
+				newPostgresOnlyStubMigrator("widget", `CREATE TABLE IF NOT EXISTS widget (id INTEGER PRIMARY KEY);`),
+			},
+			wantTables:       nil,
+			wantAbsentTables: []string{"widget", "schema_migrations_widget"},
+			wantErr:          false,
+		},
+		{
+			name:             "success - no migrators is a no-op",
+			modules:          nil,
+			wantTables:       nil,
+			wantAbsentTables: nil,
+			wantErr:          false,
 		},
 	}
 
@@ -151,11 +204,31 @@ func TestMigrateModules(t *testing.T) {
 			for _, table := range tt.wantTables {
 				assert.True(t, tableExists(t, db, table), "expected table %q", table)
 			}
+			for _, table := range tt.wantAbsentTables {
+				assert.False(t, tableExists(t, db, table), "unexpected table %q", table)
+			}
 
 			// Re-running is idempotent (versions already applied).
 			require.NoError(t, modulehost.MigrateModules(db, "sqlite", registry))
 		})
 	}
+}
+
+func TestMigrateModules_RootLayoutWins(t *testing.T) {
+	db := openMemoryDB(t)
+	registry := kernel.NewRegistry()
+	require.NoError(t, registry.Register(
+		newBothLayoutsStubMigrator(
+			"widget",
+			`CREATE TABLE IF NOT EXISTS widget (id INTEGER PRIMARY KEY);`,
+			`CREATE TABLE IF NOT EXISTS nested_widget (id INTEGER PRIMARY KEY);`,
+		),
+	))
+
+	require.NoError(t, modulehost.MigrateModules(db, "sqlite", registry))
+	assert.True(t, tableExists(t, db, "widget"))
+	assert.True(t, tableExists(t, db, "schema_migrations_widget"))
+	assert.False(t, tableExists(t, db, "nested_widget"))
 }
 
 func TestMigrateModules_HyphenatedName(t *testing.T) {

@@ -163,11 +163,15 @@ for async work), `content`, `customfield`, `database` (Driver/Dialect),
   module's contracts touch.
 - **Migrations.** Implement `kernel.Migrator` for versioned tables
   (`schema_migrations_<module>`); idempotent `CREATE TABLE IF NOT EXISTS`
-  so pre-module installs upgrade cleanly. They run on every compiled-in
-  driver — including `nosqlite` builds, which exclude sqlite entirely.
-  The runner lives in `pkg/modulehost` (postgres/mysql built in, sqlite
-  opt-in) so library embedders reuse it without importing `internal`;
-  `internal/database` delegates to it.
+  so pre-module installs upgrade cleanly. Expose the driver directories at
+  the root of the `Migrations()` filesystem
+  (`fs.Sub(migrationsFS, "migrations")` for an embedded `migrations/` tree);
+  the runner also accepts driver directories nested under
+  `migrations/<driver>/`, with the root layout winning when both exist.
+  They run on every compiled-in driver — including `nosqlite` builds, which
+  exclude sqlite entirely. The runner lives in `pkg/modulehost`
+  (postgres/mysql built in, sqlite opt-in) so library embedders reuse it
+  without importing `internal`; `internal/database` delegates to it.
 
 ## Composition-root wiring
 

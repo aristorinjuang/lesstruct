@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -118,6 +119,27 @@ func mysqlDriver(db *sql.DB, table string) (string, migratedb.Driver, error) {
 	return "mysql", dbDriver, nil
 }
 
+// migrationRoot finds a module's driver directory for one database
+// driver: at the root of its file system, the way Core's own modules
+// expose it, or under migrations/, the way an embedded migrations
+// directory exposes it. A module with neither has no migrations for this
+// driver and reads as empty.
+func migrationRoot(migrations fs.FS, dir string) (string, error) {
+	for _, root := range []string{dir, path.Join("migrations", dir)} {
+		info, err := fs.Stat(migrations, root)
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return "", fmt.Errorf("failed to inspect migration source: %w", err)
+		}
+		if info.IsDir() {
+			return root, nil
+		}
+	}
+	return "", nil
+}
+
 func installedDriversLocked() []string {
 	names := make([]string, 0, len(drivers))
 	for name := range drivers {
@@ -137,11 +159,12 @@ func migrateModule(
 	if migrations == nil {
 		return nil
 	}
-	if _, err := fs.Stat(migrations, dir); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
-		return fmt.Errorf("failed to inspect migration source: %w", err)
+	root, err := migrationRoot(migrations, dir)
+	if err != nil {
+		return err
+	}
+	if root == "" {
+		return nil
 	}
 
 	table := MigrationsTable(module.Name())
@@ -158,7 +181,12 @@ func migrateModule(
 		return err
 	}
 
-	srcDriver, err := iofs.New(migrations, dir)
+	sub, err := fs.Sub(migrations, root)
+	if err != nil {
+		return fmt.Errorf("failed to create migration source: %w", err)
+	}
+
+	srcDriver, err := iofs.New(sub, ".")
 	if err != nil {
 		return fmt.Errorf("failed to create migration source: %w", err)
 	}
@@ -223,7 +251,9 @@ func RegisterDriver(driver, migrationDir string, newDriver DriverFactory) {
 // the core migrations. Each module versions independently in its own
 // schema_migrations_<module> table, so modules install, upgrade, and disable
 // without touching the core sequence or each other. A module with no
-// migration subdir for the active driver is skipped.
+// migration subdir for the active driver is skipped. Both layouts are
+// accepted: the driver directory at the root of the module's migration
+// filesystem, or under migrations/.
 //
 // Module migrations must be idempotent for upgrades (CREATE TABLE IF NOT
 // EXISTS): pre-module installs already carry the tables from the core

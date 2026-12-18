@@ -63,7 +63,11 @@ constants, `net/url` for link building, and `net/http/httptest` in api/store
 `replace`, kernel required at the host version, no unreviewed third-party
 dependencies), and migration hygiene (allowlisted statements only —
 idempotent creates, no cross-module foreign keys, no data writes) — plus a
-generated-content scan (no `javascript:` URLs, no `go:linkname`). Hosts that
+generated-content scan (no `javascript:` URLs, no `go:linkname`). Generated
+modules root `Migrations()` at `migrations/`
+(`fs.Sub(migrationsFS, "migrations")`), so the runner sees bare driver dirs;
+the runner also accepts an unrooted `Migrations()` filesystem whose driver
+dirs sit under `migrations/<driver>/`. Hosts that
 run unreviewed modules in their own process can layer the opt-in hosted
 policy on the same gate (`NewHostedPolicyValidator`): it forbids
 host-environment imports (`os`, `reflect`, `go/*`, …) and disk/network calls

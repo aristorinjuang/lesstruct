@@ -84,9 +84,11 @@ type DualAuthProvider interface {
 
 // Migrator ships namespaced migrations as an embedded filesystem.
 //
-// Layout convention: {sqlite,postgresql,mysql}/NNN_name.{up,down}.sql.
-// The migration runner (pkg/modulehost) selects the subdir via its
-// registered driver entry.
+// Layout convention: {sqlite,postgresql,mysql}/NNN_name.{up,down}.sql at
+// the root of the returned filesystem (root an embedded migrations/
+// directory with fs.Sub). The migration runner (pkg/modulehost) selects
+// the subdir via its registered driver entry and also accepts the same
+// driver directories nested under migrations/.
 type Migrator interface {
 	Module
 	Migrations() fs.FS

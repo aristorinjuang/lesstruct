@@ -20,14 +20,14 @@ File grammar (exact allowlist, nothing else):
 - go.mod, module.go, README.md at the root (all three required)
 - domain/types.go (entities + Err* sentinels), domain/repository.go (port interface), domain/service.go (application service), domain/service_test.go
 - api/handler.go (HTTP handlers + narrow WidgetStore-style seams), store/store.go (single-source *sql.DB + kernel Dialect adapter), admin/manifest.go (AdminExtensionManifest), testutil/testutil.go (NewModule/Kernel fixture)
-- embed.go (migration FS, //go:embed inside the var block) plus migrations/{sqlite,postgresql,mysql}/NNN_name.up.sql and NNN_name.down.sql (bare driver dirs, NNN = 001...)
+- embed.go (migration FS, //go:embed inside the var block) plus migrations/{sqlite,postgresql,mysql}/NNN_name.up.sql and NNN_name.down.sql (bare driver dirs, NNN = 001...); Migrations() returns fs.Sub(migrationsFS, "migrations") so the runner sees bare driver dirs at the root
 - File names: lowercase letters, digits, underscore + .go. Module (directory) name: lowercase alphanumerics, hyphen-free, 2-44 runes (it is the Go package name).
 
 Kernel lifecycle (module.go):
 - const Name = "<name>" (registry key) and const Version = "0.1.0" (first release always 0.1.0)
 - var _ kernel.Module = (*Module)(nil) witness
 - type Option func(*Module); adoption options are nil-safe without collaborators (a custom edition wires through these without editing the module): WithLogger(logger kernel.Logger) keeps any existing logger when non-nil; WithDB(db *sql.DB, dialect kerneldatabase.Dialect) adopts the store collaborators. EVERY generated module exposes BOTH options, even leaf modules without a store.
-- type Module struct with service/handler/logger fields; Name(), Version(), Requires() (nil for leaves; every entry is a transitive-disable edge), Optional(), Init() (validates presence only — tables do not exist yet, migrations run after InitAll), Shutdown(), AdminManifest() when the admin surface is chosen
+- type Module struct with service/handler/logger fields; Name(), Version(), Requires() (nil for leaves; every entry is a transitive-disable edge), Optional(), Init() (validates presence only — tables do not exist yet, migrations run after InitAll), Shutdown(), Migrations() fs.FS (Migrator modules) returning fs.Sub(migrationsFS, "migrations") — the subtree rooted at migrations/, so the runner sees bare driver dirs at the FS root — AdminManifest() when the admin surface is chosen
 - func New(opts ...Option) *Module LAST: applies options, defaults, builds handlers once, returns m. Nothing follows the constructor.
 - File layout: const block, then var block, then private helpers, then public declarations (each struct followed by its methods, constructor last). Every exported symbol carries a godoc comment starting with its name. Never use interface{} (use any). HTTP methods use http.MethodGet constants. Modern Go (for i := range n, slices/maps/min/max builtins).
 

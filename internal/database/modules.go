@@ -13,7 +13,9 @@ import (
 // the core migrations. Each module versions independently in its own
 // schema_migrations_<module> table, so modules install, upgrade, and disable
 // without touching the core sequence or each other. A module with no
-// migration subdir for the active driver is skipped.
+// migration subdir for the active driver is skipped. Both layouts are
+// accepted: the driver directory at the root of the module's migration
+// filesystem, or under migrations/.
 //
 // Module migrations must be idempotent for upgrades (CREATE TABLE IF NOT
 // EXISTS): pre-module installs already carry the tables from the core
