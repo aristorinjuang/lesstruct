@@ -2,14 +2,17 @@
 //
 // It hosts the post-type registry (adopted from the composition root, which
 // builds it from config), declares the post and page definitions to the
-// kernel discovery index, and serves the post-type HTTP surface. It carries
-// no database tables and no migrations: the registry is in-memory.
+// kernel discovery index, and serves the post-type HTTP surface. The
+// registry itself is in-memory; types created at runtime persist in the
+// post_types table (see Migrations) and are loaded back at startup.
 //
 // The /roles and /user_fields endpoints are served here only until the users
 // module lands, which takes them over unchanged.
 package posttypesbasic
 
 import (
+	"io/fs"
+
 	"github.com/go-chi/chi/v5"
 
 	"github.com/aristorinjuang/lesstruct/kernel"
@@ -135,6 +138,15 @@ func (m *Module) Shutdown() error {
 	return nil
 }
 
+// Migrations returns the embedded migration filesystem, laid out per
+// driver ({sqlite,postgresql,mysql}/000001_post_types.{up,down}.sql).
+// The core runner tracks the module in
+// schema_migrations_posttypes_basic.
+func (m *Module) Migrations() fs.FS {
+	sub, _ := fs.Sub(migrationsFS, "migrations")
+	return sub
+}
+
 // PostTypes declares this module's content types to the kernel discovery
 // index: post and page as protected, plus every custom type in the adopted
 // registry unprotected. The media/comment placeholders stay out (see
@@ -156,11 +168,26 @@ func (m *Module) PostTypes() []kernel.PostTypeDef {
 }
 
 // RegisterRoutes mounts the authenticated post-type surface. Core passes the
-// protected router (auth pre-chained).
+// protected router (auth pre-chained). The list itself mounts dual-realm
+// (see RegisterDualRoutes) so API-key agents can read it too.
 func (m *Module) RegisterRoutes(router chi.Router) {
-	router.Get("/post_types", m.handler.GetPostTypes)
 	router.Get("/roles", m.handler.GetRoles)
 	router.Get("/user_fields", m.handler.GetUserFieldsEndpoint)
+}
+
+// RegisterDualRoutes mounts the runtime post-type surface on both realms:
+// the admin SPA drives it with a JWT cookie and CSRF, while API-key
+// agents (the MCP server, scripts) reach the same handlers with their
+// key — dispatched by credential at the shared paths so Chi never
+// shadows one realm with the other. The write handlers enforce the
+// admin capability themselves on either realm; the list is role-scoped
+// by the handler. The MCP update tool reads the list to carry omitted
+// fields forward, so the list must answer in the API-key realm too.
+func (m *Module) RegisterDualRoutes(r kernel.DualAuthRegistrar) {
+	r.Get("/api/v1/post_types", m.handler.GetPostTypes)
+	r.Post("/api/v1/post_types", m.handler.CreatePostType)
+	r.Put("/api/v1/post_types/{slug}", m.handler.UpdatePostType)
+	r.Delete("/api/v1/post_types/{slug}", m.handler.DeletePostType)
 }
 
 // RegisterPublicRoutes mounts the anonymous post-type surface. Core passes
@@ -169,10 +196,9 @@ func (m *Module) RegisterPublicRoutes(router chi.Router) {
 	router.Get("/post_types", m.handler.GetPublicPostTypes)
 }
 
-// AdminManifest declares this module's admin-shell extensions. Post types
-// surface in the admin UI data-driven (content tabs and the editor dropdown
-// read the post-types API), so the module declares no menu entries, settings
-// sections, or editor extensions.
+// AdminManifest declares this module's admin-shell extensions: the Post
+// Types page entry. Content tabs and the editor dropdown still read the
+// post-types API data-driven; the page manages the runtime types.
 func (m *Module) AdminManifest() kernel.AdminExtensionManifest {
 	return admin.Manifest()
 }

@@ -42,6 +42,50 @@ func TestBuildSystemPrompt(t *testing.T) {
 	}
 }
 
+func TestBuildRevisePrompt(t *testing.T) {
+	multiByteFiles := make(map[string]string, 10)
+	for i := range 10 {
+		multiByteFiles["domain/f"+string(rune('0'+i))+".go"] = strings.Repeat("é", 16000)
+	}
+
+	tests := []struct {
+		name           string
+		brief          modgendomain.Brief
+		previous       modgendomain.Project
+		feedback       []string
+		wantContains   []string
+		wantNotContain []string
+	}{
+		{
+			name:         "success - lists feedback and pins the name",
+			brief:        modgendomain.NewBrief("A forum module", []string{"routes"}),
+			previous:     modgendomain.NewProject("forum", []string{"routes"}, map[string]string{"module.go": "package forum"}, ""),
+			feedback:     []string{"add a health route", "keep the routes"},
+			wantContains: []string{`"forum"`, "add a health route", "keep the routes", "byte-identical", "module.go", "full corrected JSON envelope"},
+		},
+		{
+			name:           "success - prompt budget counts runes not bytes",
+			brief:          modgendomain.NewBrief("A forum module", nil),
+			previous:       modgendomain.NewProject("forum", nil, multiByteFiles, ""),
+			feedback:       []string{"keep everything"},
+			wantContains:   []string{"domain/f9.go"},
+			wantNotContain: []string{"remaining files omitted"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := infrastructure.BuildRevisePrompt(tt.brief, tt.previous, tt.feedback)
+			for _, want := range tt.wantContains {
+				assert.Contains(t, got, want)
+			}
+			for _, notWant := range tt.wantNotContain {
+				assert.NotContains(t, got, notWant)
+			}
+		})
+	}
+}
+
 func TestBuildUserPrompt(t *testing.T) {
 	tests := []struct {
 		name    string

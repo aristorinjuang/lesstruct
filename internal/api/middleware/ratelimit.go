@@ -68,6 +68,12 @@ type statusCodeRecorder struct {
 	status int
 }
 
+// Unwrap returns the wrapped writer so http.ResponseController features
+// (write deadlines for long-lived streams) reach the real connection.
+func (w *statusCodeRecorder) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
 func (w *statusCodeRecorder) WriteHeader(code int) {
 	w.status = code
 	w.ResponseWriter.WriteHeader(code)

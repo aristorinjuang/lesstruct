@@ -86,6 +86,55 @@ func TestThemeTools_Generate(t *testing.T) {
 	}
 }
 
+func TestThemeTools_Revise(t *testing.T) {
+	reviseBody := `{"data":{"theme":{"name":"midnight-serif","edition":"blog","rationale":"Smaller header.","files":{"static/base.css":":root{}"}},"validation":{"valid":true,"findings":[]},"revision":2}}`
+
+	tests := []struct {
+		name        string
+		args        map[string]any
+		body        string
+		status      int
+		wantErr     bool
+		wantText    []string
+		wantPayload map[string]any
+	}{
+		{
+			name:        "success - returns revision without file bodies",
+			args:        map[string]any{"name": "midnight-serif", "feedback": []any{"smaller header"}},
+			body:        reviseBody,
+			status:      http.StatusOK,
+			wantText:    []string{`"name":"midnight-serif"`, `"revision":2`},
+			wantPayload: map[string]any{"feedback": []any{"smaller header"}},
+		},
+		{
+			name:     "error - missing feedback is refused",
+			args:     map[string]any{"name": "midnight-serif", "feedback": []any{}},
+			body:     reviseBody,
+			status:   http.StatusOK,
+			wantErr:  true,
+			wantText: []string{"feedback is required"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := &backendHandler{body: tt.body, status: tt.status}
+			csess := testSession(t, h)
+			text, isErr := callTool(t, csess, "theme_revise", tt.args)
+			assert.Equal(t, tt.wantErr, isErr)
+			for _, want := range tt.wantText {
+				assert.Contains(t, text, want)
+			}
+			if tt.wantPayload != nil {
+				assert.Equal(t, "/api/v1/themegen/themes/midnight-serif/revise", h.gotPath)
+				for key, want := range tt.wantPayload {
+					assert.Equal(t, want, h.gotPayload[key])
+				}
+			}
+		})
+	}
+}
+
 func TestThemeTools_Manage(t *testing.T) {
 	tests := []struct {
 		name       string

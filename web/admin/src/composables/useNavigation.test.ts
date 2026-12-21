@@ -116,12 +116,12 @@ describe('useNavigation', () => {
       expect(wrapper.vm.navigation.isMobileMenuOpen.value).toBe(true)
     })
 
-    it('should return 15 navigation items from store', async () => {
+    it('should return 16 navigation items from store', async () => {
       const wrapper = mountTestComponent()
 
       await wrapper.vm.$nextTick()
 
-      expect(wrapper.vm.navigation.navigationItems.value).toHaveLength(15)
+      expect(wrapper.vm.navigation.navigationItems.value).toHaveLength(16)
       expect(wrapper.vm.navigation.navigationItems.value[0]).toEqual({
         path: '/dashboard',
         label: 'Dashboard',

@@ -92,11 +92,15 @@ export const useNavigationStore = defineStore('navigation', () => {
   // the /api/health flags, so instances without an AI key never advertise a
   // surface that would only open to a "not configured" notice.
   const postFooterNavigationItems = computed<NavigationItem[]>(() => {
-    const { themeGeneration, pluginGeneration, moduleGeneration } = useConfig()
+    const { themeGeneration, pluginGeneration, moduleGeneration, assistantEnabled } = useConfig()
     const items: NavigationItem[] = [
       { path: '/media', label: 'Media', icon: 'photo', permission: 'media' },
       { path: '/users', label: 'Users', icon: 'users', permission: 'admin' },
+      { path: '/post-types', label: 'Post Types', icon: 'document-text', permission: 'admin' },
     ]
+    if (assistantEnabled?.value === true) {
+      items.push({ path: '/assistant', label: 'Assistant', icon: 'sparkles', permission: 'admin' })
+    }
     if (themeGeneration.value) {
       items.push({
         path: '/theme-generator',

@@ -92,6 +92,8 @@ project goes back to the model with its findings (at most two repair
 attempts); a still-failing project is refused and the panel toasts the
 reason, e.g.
 `Generation failed: api/ handlers must write through kernel/httpx`.
+The repair prompt's size budget is counted in runes, not bytes, so
+multibyte file contents consume it by character count.
 
 A generated project auto-stages as **source** under `modules-gen/`. It is
 inert until installed — download the `.zip` and follow the `INSTALL.md`
@@ -168,9 +170,11 @@ raw payload including the full validation report and file map. See
 
 ## From MCP
 
-Five tools, all admin only: `module_generate` (returns name, rationale,
+Six tools, all admin only: `module_generate` (returns name, rationale,
 validation, surfaces, and file paths — contents stay out of the payload so
-hosts do not truncate them), `module_projects`, `module_apply` (minutes-long;
+hosts do not truncate them), `module_revise` (applies owner feedback to an
+installed project as a new revision via
+`POST /api/v1/modgen/projects/{name}/revise`), `module_projects`, `module_apply` (minutes-long;
 needs an apply-enabled server — stages the project and reports
 verification), `module_unapply` (requires `confirm: true`), and
 `module_delete` (requires `confirm: true`). Gate failures surface the first
@@ -195,6 +199,10 @@ See [mcp.md](mcp.md) for the tool catalog.
   malformed model response is re-asked once before that); the response
   `details` (CLI `--output json`, MCP error text) carry the final
   findings.
+- `422 revise_too_large` — a revision refuses before any model call when
+  a previous file exceeds 16,000 runes or the previous files exceed
+  about 200,000 runes in total (feedback and prompt framing included), because the prompt could
+  not carry them whole; generate a new module instead.
 - `500 output_budget_exhausted` — the model used its whole output budget
   on reasoning and returned no content (the server already retried once
   at twice the `AI_MODGEN_MAX_COMPLETION_TOKENS` budget — 65536 by

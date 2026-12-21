@@ -1,0 +1,15 @@
+info:
+  name: Stop Message
+  type: http
+  seq: 11
+
+http:
+  method: POST
+  url: "{BASE_URL}/api/v1/assistant/messages/{{ASSISTANT_MESSAGE_ID}}/stop"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

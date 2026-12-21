@@ -13,6 +13,7 @@ import (
 type ThemeGenerationService interface {
 	GenerateTheme(ctx context.Context, brief Brief, edition Edition, sources ThemeSources) (Theme, error)
 	RepairTheme(ctx context.Context, brief Brief, sources ThemeSources, theme Theme, problems []string) (Theme, error)
+	ReviseTheme(ctx context.Context, brief Brief, sources ThemeSources, previous Theme, feedback []string) (Theme, error)
 }
 
 // Finding is one validation result: a rule hit with severity and detail.
@@ -72,6 +73,9 @@ type ThemeStore interface {
 	Get(ctx context.Context, name string) (Theme, error)
 	Delete(ctx context.Context, name string) error
 	Zip(ctx context.Context, name string) ([]byte, error)
+	Revise(ctx context.Context, theme Theme, feedback []string) (Revision, error)
+	Revisions(ctx context.Context, name string) ([]Revision, error)
+	RestoreRevision(ctx context.Context, name string, number int) (Revision, error)
 }
 
 // ActiveThemeState resolves the currently active installed theme: the
@@ -88,6 +92,20 @@ type ThemeManifest struct {
 	Generator string    `json:"generator"`
 	CreatedAt time.Time `json:"createdAt"`
 	Source    string    `json:"source"`
+	// Revision, RevisedAt, and Feedback describe the installed
+	// revision. Older manifests omit them and read as revision 1.
+	Revision  int       `json:"revision,omitempty"`
+	RevisedAt time.Time `json:"revisedAt"`
+	Feedback  []string  `json:"feedback,omitempty"`
+}
+
+// EffectiveRevision returns the manifest's revision number, reading a
+// missing or non-positive value as the original install (1).
+func (m ThemeManifest) EffectiveRevision() int {
+	if m.Revision < 1 {
+		return 1
+	}
+	return m.Revision
 }
 
 // NewThemeManifest assembles a manifest for an installed theme.

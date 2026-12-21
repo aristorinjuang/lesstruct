@@ -603,6 +603,11 @@ func TestParseThemeEnvelope(t *testing.T) {
 }
 
 func TestValidateBrief(t *testing.T) {
+	badName := themegendomain.NewBrief("A dark editorial theme for a blog", "dark", false)
+	badName.Name = "Bad Name!"
+	named := themegendomain.NewBrief("A dark editorial theme for a blog", "dark", false)
+	named.Name = "candle-shop"
+
 	tests := []struct {
 		name    string
 		input   themegendomain.Brief
@@ -614,6 +619,11 @@ func TestValidateBrief(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name:    "success - valid pinned name",
+			input:   named,
+			wantErr: false,
+		},
+		{
 			name:    "error - empty description",
 			input:   themegendomain.NewBrief("  ", "", false),
 			wantErr: true,
@@ -621,6 +631,11 @@ func TestValidateBrief(t *testing.T) {
 		{
 			name:    "error - too long",
 			input:   themegendomain.NewBrief(strings.Repeat("a", 5001), "", false),
+			wantErr: true,
+		},
+		{
+			name:    "error - invalid pinned name",
+			input:   badName,
 			wantErr: true,
 		},
 	}

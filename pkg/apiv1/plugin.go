@@ -42,6 +42,27 @@ func (c *Client) GeneratePlugin(
 	}, PluginGenerateTimeout)
 }
 
+// RevisePluginRequest is the agent plugin-revise payload: the owner's
+// feedback list for one installed plugin project.
+type RevisePluginRequest struct {
+	Feedback []string `json:"feedback"`
+}
+
+// RevisePlugin sends POST /api/v1/plugingen/projects/{name}/revise and
+// returns the decoded data ({project, validation, revision}) and meta
+// payloads, or an *APIError on failure. It asks for the asynchronous
+// answer and polls the shared generation status endpoint until the job
+// ends.
+func (c *Client) RevisePlugin(
+	ctx context.Context,
+	name string,
+	req RevisePluginRequest,
+) (json.RawMessage, json.RawMessage, error) {
+	return c.runJob(ctx, fmt.Sprintf("/api/v1/plugingen/projects/%s/revise", name), req, "plugin_revise", func(jobID string) string {
+		return "/api/v1/plugingen/generate/status/" + jobID
+	}, PluginGenerateTimeout)
+}
+
 // PluginProjectsList sends GET /api/v1/plugingen/projects and returns the
 // decoded data (installed projects) and meta payloads.
 func (c *Client) PluginProjectsList(

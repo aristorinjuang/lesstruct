@@ -106,9 +106,11 @@ raw payload including the full validation report and file map. See
 
 ## From MCP
 
-Five tools, all admin only: `theme_generate` (returns name, rationale,
+Six tools, all admin only: `theme_generate` (returns name, rationale,
 validation, and file paths — contents stay out of the payload so hosts do
-not truncate them), `theme_list`, `theme_activate`, `theme_deactivate`, and
+not truncate them), `theme_revise` (applies owner feedback to an installed
+theme as a new revision via `POST /api/v1/themegen/themes/{name}/revise`),
+`theme_list`, `theme_activate`, `theme_deactivate`, and
 `theme_delete` (requires `confirm: true`). Gate failures surface the first
 error finding as the tool error. The tools poll the asynchronous job
 until it ends, so a tool call lasts minutes — past some hosts' per-turn
@@ -130,6 +132,10 @@ tool catalog.
 - `500 generation_failed` — the gate still failed after two repairs; the
   response `details` (CLI `--output json`, MCP error text) carry the final
   findings.
+- `422 revise_too_large` — a revision refuses before any model call when
+  a previous file exceeds 16,000 runes or the previous files exceed
+  about 200,000 runes in total (feedback and prompt framing included), because the prompt could
+  not carry them whole; regenerate the theme instead.
 - `500 output_budget_exhausted` — the model used its whole output budget
   on reasoning and returned no content (the server already retried once
   at twice the `AI_THEMGEN_MAX_COMPLETION_TOKENS` budget — 65536 by

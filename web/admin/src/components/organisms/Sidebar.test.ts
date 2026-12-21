@@ -99,18 +99,18 @@ describe('Sidebar', () => {
       expect(wrapper.find('.sidebar__nav').exists()).toBe(true)
     })
 
-    it('should render all 15 navigation items', () => {
+    it('should render all 16 navigation items', () => {
       const wrapper = createWrapper()
 
       const links = wrapper.findAll('.sidebar__link')
-      expect(links).toHaveLength(15)
+      expect(links).toHaveLength(16)
     })
 
     it('should render navigation item labels when sidebar is not collapsed', () => {
       const wrapper = createWrapper()
 
       const labels = wrapper.findAll('.sidebar__label')
-      expect(labels).toHaveLength(15)
+      expect(labels).toHaveLength(16)
       expect(labels[0]?.text()).toBe('Dashboard')
       expect(labels[1]?.text()).toBe('Comments')
       expect(labels[2]?.text()).toBe('Read later')
@@ -118,14 +118,15 @@ describe('Sidebar', () => {
       expect(labels[4]?.text()).toBe('Pages')
       expect(labels[5]?.text()).toBe('Media')
       expect(labels[6]?.text()).toBe('Users')
-      expect(labels[7]?.text()).toBe('Theme Generator')
-      expect(labels[8]?.text()).toBe('Themes')
-      expect(labels[9]?.text()).toBe('Plugin Generator')
-      expect(labels[10]?.text()).toBe('Plugins')
-      expect(labels[11]?.text()).toBe('Module Generator')
-      expect(labels[12]?.text()).toBe('Modules')
-      expect(labels[13]?.text()).toBe('Import')
-      expect(labels[14]?.text()).toBe('Export')
+      expect(labels[7]?.text()).toBe('Post Types')
+      expect(labels[8]?.text()).toBe('Theme Generator')
+      expect(labels[9]?.text()).toBe('Themes')
+      expect(labels[10]?.text()).toBe('Plugin Generator')
+      expect(labels[11]?.text()).toBe('Plugins')
+      expect(labels[12]?.text()).toBe('Module Generator')
+      expect(labels[13]?.text()).toBe('Modules')
+      expect(labels[14]?.text()).toBe('Import')
+      expect(labels[15]?.text()).toBe('Export')
     })
 
     it('should hide labels when sidebar is collapsed', async () => {
@@ -322,7 +323,7 @@ describe('Sidebar', () => {
       const wrapper = createWrapper()
 
       const icons = wrapper.findAll('.sidebar__icon')
-      expect(icons).toHaveLength(15)
+      expect(icons).toHaveLength(16)
     })
   })
 

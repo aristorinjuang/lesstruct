@@ -6,6 +6,7 @@ package infrastructure
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	themegendomain "github.com/aristorinjuang/lesstruct/modules/themegen/domain"
@@ -256,6 +257,39 @@ func BuildUserPrompt(description, style string) string {
 	b.WriteString(stylePresetHint(style))
 	b.WriteString("\n\nBrief:\n")
 	b.WriteString(trimmed)
+	return b.String()
+}
+
+// BuildRevisePrompt asks the model to apply the owner's feedback to an
+// installed theme and return the full envelope again. Files the changes
+// do not touch stay byte-identical; the name never changes.
+func BuildRevisePrompt(brief themegendomain.Brief, previous themegendomain.Theme, feedback []string) string {
+	var b strings.Builder
+	b.WriteString(stylePresetHint(brief.Style))
+	name := previous.Name
+	if name == "" {
+		name = brief.Name
+	}
+	fmt.Fprintf(&b, "\n\nThe owner reviewed the generated theme %q and asks for these changes:\n", name)
+	for _, item := range feedback {
+		b.WriteString("- ")
+		b.WriteString(item)
+		b.WriteString("\n")
+	}
+	fmt.Fprintf(&b, "\nApply exactly these changes and keep everything else as it is. Keep the name %q. Do not rename, move or remove files unless a change needs it. Leave every file the changes do not touch byte-identical. If a change cannot be made, leave that part as it is. Return the full corrected JSON envelope, in the same format as a new theme.\n", name)
+	b.WriteString("\nPrevious files:\n")
+	paths := make([]string, 0, len(previous.Files))
+	for path := range previous.Files {
+		paths = append(paths, path)
+	}
+	slices.Sort(paths)
+	for _, path := range paths {
+		b.WriteString("--- ")
+		b.WriteString(path)
+		b.WriteString(" ---\n")
+		b.WriteString(truncateRunes(previous.Files[path], maxRepairFileRunes))
+		b.WriteString("\n")
+	}
 	return b.String()
 }
 

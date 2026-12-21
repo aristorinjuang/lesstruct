@@ -129,6 +129,20 @@ func validateGenerationBudget(effortEnv, effort, tokensEnv string, tokens int) e
 	return nil
 }
 
+// assistantTokensEnv reads the assistant's per-call output budget,
+// failing closed on a non-numeric value like the generators' budgets.
+func assistantTokensEnv() (int, error) {
+	raw := strings.TrimSpace(os.Getenv("AI_ASSISTANT_MAX_COMPLETION_TOKENS"))
+	if raw == "" {
+		return 4096, nil
+	}
+	tokens, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("AI_ASSISTANT_MAX_COMPLETION_TOKENS must be an integer, got %q", raw)
+	}
+	return tokens, nil
+}
+
 // generationTokensEnv reads one generator's first-attempt output budget,
 // failing closed on a non-numeric value instead of silently falling back to
 // the default the way getEnvInt does for other settings.
@@ -324,6 +338,46 @@ type Config struct {
 	// max_completion_tokens for module generation. Read via
 	// AI_MODGEN_MAX_COMPLETION_TOKENS.
 	AIModGenMaxCompletionTokens int
+
+	// AIAssistantAPIKey enables the site assistant: a dedicated key for
+	// assistant chat completions. Empty falls back to
+	// AITextGenerationAPIKey. Read via AI_ASSISTANT_API_KEY.
+	AIAssistantAPIKey string
+	// AIAssistantBaseURL is the OpenAI-compatible base URL for the
+	// assistant. Empty falls back to AITextGenerationBaseURL.
+	// Read via AI_ASSISTANT_BASE_URL.
+	AIAssistantBaseURL string
+	// AIAssistantModel is the chat model for the assistant. Empty falls
+	// back to AITextGenerationModel, then to gpt-5-mini.
+	// Read via AI_ASSISTANT_MODEL.
+	AIAssistantModel string
+	// AIAssistantReasoningEffort is the reasoning_effort sent with
+	// assistant chat completions. Read via
+	// AI_ASSISTANT_REASONING_EFFORT.
+	AIAssistantReasoningEffort string
+	// AIAssistantMaxCompletionTokens is the per-call output budget for
+	// assistant chat completions. Read via
+	// AI_ASSISTANT_MAX_COMPLETION_TOKENS.
+	AIAssistantMaxCompletionTokens int
+	// AssistantEnabled gates the whole assistant surface. Read via
+	// ASSISTANT_ENABLED (default on when a key resolves).
+	AssistantEnabled bool
+	// AssistantMaxReadRounds bounds read-tool rounds per turn.
+	// Read via ASSISTANT_MAX_READ_ROUNDS.
+	AssistantMaxReadRounds int
+	// AssistantMaxContextMessages bounds history sent to the model.
+	// Read via ASSISTANT_MAX_CONTEXT_MESSAGES.
+	AssistantMaxContextMessages int
+	// AssistantDailyTokens is the site-wide daily token cap. 0 is
+	// unlimited. Read via ASSISTANT_DAILY_TOKENS.
+	AssistantDailyTokens int
+	// AssistantMaxConversationsPerUser caps a user's active
+	// conversations; creating past it archives the oldest.
+	// Read via ASSISTANT_MAX_CONVERSATIONS_PER_USER.
+	AssistantMaxConversationsPerUser int
+	// AssistantSendsPerMinute bounds messages one user may send a
+	// minute. Read via ASSISTANT_SENDS_PER_MINUTE.
+	AssistantSendsPerMinute int
 
 	// PluginBuildEnabled gates server-side plugin builds: compiling a
 	// generated project with TinyGo and installing the .wasm into plugins/.
@@ -543,6 +597,50 @@ func (c *Config) EffectiveModGenMaxCompletionTokens() int {
 	return c.AIModGenMaxCompletionTokens
 }
 
+// IsAssistantEnabled returns true when the assistant surface is on: the
+// ASSISTANT_ENABLED gate is open and a chat key resolves (a dedicated
+// AI_ASSISTANT_API_KEY or the shared text-generation key).
+func (c *Config) IsAssistantEnabled() bool {
+	return c.AssistantEnabled && (c.AIAssistantAPIKey != "" || c.AITextGenerationAPIKey != "")
+}
+
+// EffectiveAssistantBaseURL resolves the assistant base URL: the
+// dedicated value when set, otherwise the shared text-generation URL.
+func (c *Config) EffectiveAssistantBaseURL() string {
+	if c.AIAssistantBaseURL != "" {
+		return c.AIAssistantBaseURL
+	}
+	return c.AITextGenerationBaseURL
+}
+
+// EffectiveAssistantModel resolves the assistant chat model: the
+// dedicated value when set, otherwise the shared text-generation model,
+// then gpt-5-mini.
+func (c *Config) EffectiveAssistantModel() string {
+	if c.AIAssistantModel != "" {
+		return c.AIAssistantModel
+	}
+	if c.AITextGenerationModel != "" {
+		return c.AITextGenerationModel
+	}
+	return "gpt-5-mini"
+}
+
+// EffectiveAssistantReasoningEffort resolves the assistant
+// reasoning_effort, defaulting to low.
+func (c *Config) EffectiveAssistantReasoningEffort() string {
+	return normalizeGenerationReasoningEffort(c.AIAssistantReasoningEffort)
+}
+
+// EffectiveAssistantMaxCompletionTokens resolves the assistant per-call
+// output budget, defaulting to 4096.
+func (c *Config) EffectiveAssistantMaxCompletionTokens() int {
+	if c.AIAssistantMaxCompletionTokens <= 0 {
+		return 4096
+	}
+	return c.AIAssistantMaxCompletionTokens
+}
+
 // IsSamEnabled returns true when the SAM API key is configured. The privacy
 // redaction pass runs only then; otherwise uploads use the legacy pipeline.
 // A whitespace-only key counts as unset so a pasted blank cannot brick
@@ -635,6 +733,10 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	assistantGenerationTokens, err := assistantTokensEnv()
+	if err != nil {
+		return nil, err
+	}
 
 	cfg := &Config{
 		Host:                     getEnv("HOST", "0.0.0.0"),
@@ -718,6 +820,20 @@ func Load() (*Config, error) {
 			getEnv("AI_MODGEN_REASONING_EFFORT", DefaultGenerationReasoningEffort),
 		),
 		AIModGenMaxCompletionTokens: moduleGenerationTokens,
+
+		AIAssistantAPIKey:  getEnv("AI_ASSISTANT_API_KEY", ""),
+		AIAssistantBaseURL: getEnv("AI_ASSISTANT_BASE_URL", ""),
+		AIAssistantModel:   getEnv("AI_ASSISTANT_MODEL", ""),
+		AIAssistantReasoningEffort: normalizeGenerationReasoningEffort(
+			getEnv("AI_ASSISTANT_REASONING_EFFORT", DefaultGenerationReasoningEffort),
+		),
+		AIAssistantMaxCompletionTokens:   assistantGenerationTokens,
+		AssistantEnabled:                 getEnvBool("ASSISTANT_ENABLED", true),
+		AssistantMaxReadRounds:           getEnvInt("ASSISTANT_MAX_READ_ROUNDS", 3),
+		AssistantMaxContextMessages:      getEnvInt("ASSISTANT_MAX_CONTEXT_MESSAGES", 30),
+		AssistantDailyTokens:             getEnvInt("ASSISTANT_DAILY_TOKENS", 0),
+		AssistantMaxConversationsPerUser: getEnvInt("ASSISTANT_MAX_CONVERSATIONS_PER_USER", 20),
+		AssistantSendsPerMinute:          getEnvInt("ASSISTANT_SENDS_PER_MINUTE", 10),
 
 		PluginBuildEnabled: getEnvBool("PLUGIN_BUILD_ENABLED", false),
 		TinyGoPath:         getEnv("TINYGO_PATH", "tinygo"),
@@ -854,6 +970,29 @@ func Load() (*Config, error) {
 		cfg.AIModGenMaxCompletionTokens,
 	); err != nil {
 		return nil, err
+	}
+	if err := validateGenerationBudget(
+		"AI_ASSISTANT_REASONING_EFFORT",
+		cfg.AIAssistantReasoningEffort,
+		"AI_ASSISTANT_MAX_COMPLETION_TOKENS",
+		cfg.AIAssistantMaxCompletionTokens,
+	); err != nil {
+		return nil, err
+	}
+	if cfg.AssistantMaxReadRounds < 1 {
+		return nil, fmt.Errorf("ASSISTANT_MAX_READ_ROUNDS must be at least 1, got %d", cfg.AssistantMaxReadRounds)
+	}
+	if cfg.AssistantMaxContextMessages < 1 {
+		return nil, fmt.Errorf("ASSISTANT_MAX_CONTEXT_MESSAGES must be at least 1, got %d", cfg.AssistantMaxContextMessages)
+	}
+	if cfg.AssistantDailyTokens < 0 {
+		return nil, fmt.Errorf("ASSISTANT_DAILY_TOKENS must not be negative, got %d", cfg.AssistantDailyTokens)
+	}
+	if cfg.AssistantMaxConversationsPerUser < 1 {
+		return nil, fmt.Errorf("ASSISTANT_MAX_CONVERSATIONS_PER_USER must be at least 1, got %d", cfg.AssistantMaxConversationsPerUser)
+	}
+	if cfg.AssistantSendsPerMinute < 1 {
+		return nil, fmt.Errorf("ASSISTANT_SENDS_PER_MINUTE must be at least 1, got %d", cfg.AssistantSendsPerMinute)
 	}
 
 	// Validate speech-to-text provider

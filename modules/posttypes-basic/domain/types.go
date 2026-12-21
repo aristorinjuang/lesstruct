@@ -2,6 +2,7 @@ package posttype
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -30,6 +31,48 @@ var (
 	ErrInvalidPostTypeNameID = errors.New("post type name_id must be between 1 and 200 characters when set")
 	// ErrInvalidPostTypeDescriptionID is returned when the optional Indonesian description fails validation
 	ErrInvalidPostTypeDescriptionID = errors.New("post type description_id must be at most 500 characters when set")
+	// ErrPostTypeExists is returned when creating a post type whose slug is
+	// already registered
+	ErrPostTypeExists = errors.New("post type with this slug already exists")
+	// ErrPostTypeReserved is returned when creating a post type whose slug is
+	// reserved (a built-in or a platform route name)
+	ErrPostTypeReserved = errors.New("post type slug is reserved")
+	// ErrPostTypeReadOnly is returned when changing or deleting a post type
+	// that was not created at runtime (built-in, config, or module types are
+	// defined by code and config, never edited in place)
+	ErrPostTypeReadOnly = errors.New("post type is read-only")
+	// ErrPostTypeHasContent is returned when deleting a post type that still
+	// has content, or removing or retyping a field that still holds values;
+	// the error carries the affected count (see HasContentError)
+	ErrPostTypeHasContent = errors.New("post type still has content")
+	// ErrPostTypeRuntimeDisabled is returned when a runtime change is
+	// attempted on a service built without a repository (the default
+	// in-memory registry)
+	ErrPostTypeRuntimeDisabled = errors.New("runtime post types are not enabled")
+	// ErrPostTypeReferenced is returned when deleting a post type that
+	// site configuration still names (a [[role]] entry's post_types or
+	// [reactions] post_types): deleting it would make the next start
+	// fatal, because both blocks fail closed on an unknown slug. The
+	// error carries the referring blocks (see ReferencedError).
+	ErrPostTypeReferenced = errors.New("post type is referenced by configuration")
+	// ErrPostTypeChanged is returned when a runtime update was planned
+	// against one definition but another update committed before this
+	// one took the write lock, so the field-value counts it guard-checked
+	// no longer describe the definition it would replace. The caller
+	// re-reads the type and retries against the fresh definition.
+	ErrPostTypeChanged = errors.New("post type changed since it was read")
+	// ErrPostTypeCountUnavailable is returned when counting the content
+	// (or field values) a runtime change must guard against failed —
+	// for example the scan timed out on a very large type. The change
+	// is refused; retrying once the count succeeds is safe.
+	ErrPostTypeCountUnavailable = errors.New("counting post type content failed")
+	// ErrTooManyPostTypes is returned when creating a post type past the
+	// runtime custom-type cap
+	ErrTooManyPostTypes = errors.New("too many custom post types")
+	// ErrTooManyRuntimePostTypeFields is returned when a runtime-managed
+	// post type declares more than the runtime field cap (tighter than
+	// the registry-wide ErrTooManyPostTypeFields cap)
+	ErrTooManyRuntimePostTypeFields = errors.New("post type must declare at most 40 fields")
 )
 
 // SupportedFeatures returns the list of valid feature names
@@ -64,6 +107,71 @@ func (uf UserFields) Validate() error {
 	return nil
 }
 
+// PostTypeSource names where a post type definition came from. Only
+// runtime types may be changed or deleted at runtime; every other source
+// is read-only through the runtime API.
+type PostTypeSource string
+
+const (
+	// SourceBuiltin marks the post/page/media/comment definitions the
+	// registry seeds itself.
+	SourceBuiltin PostTypeSource = "builtin"
+	// SourceConfig marks types loaded from the site's config file.
+	SourceConfig PostTypeSource = "config"
+	// SourceModule marks types registered by module code.
+	SourceModule PostTypeSource = "module"
+	// SourceRuntime marks types created at runtime and persisted in the
+	// post_types table.
+	SourceRuntime PostTypeSource = "runtime"
+)
+
+// HasContentError reports a refused runtime change because content still
+// depends on the type (or on one field of it). It matches
+// ErrPostTypeHasContent with errors.Is and carries the affected count.
+type HasContentError struct {
+	// Slug is the post type the change targeted.
+	Slug string
+	// Field is the field whose removal or retype was refused; empty when
+	// the whole type still has content.
+	Field string
+	// Count is how many content items are affected.
+	Count int
+}
+
+// Error returns the refusal reason.
+func (e *HasContentError) Error() string {
+	if e.Field != "" {
+		return "post type " + e.Slug + " field " + e.Field + " still has values on " + strconv.Itoa(e.Count) + " item(s)"
+	}
+	return "post type " + e.Slug + " still has " + strconv.Itoa(e.Count) + " item(s)"
+}
+
+// Is reports whether the target is ErrPostTypeHasContent.
+func (e *HasContentError) Is(target error) bool {
+	return target == ErrPostTypeHasContent
+}
+
+// ReferencedError reports a refused runtime delete because site
+// configuration still names the type. It matches ErrPostTypeReferenced
+// with errors.Is and carries the referring blocks.
+type ReferencedError struct {
+	// Slug is the post type the delete targeted.
+	Slug string
+	// References names the configuration blocks still referencing the
+	// slug (for example `[[role]] "Journalist"` or `[reactions]`).
+	References []string
+}
+
+// Error returns the refusal reason.
+func (e *ReferencedError) Error() string {
+	return "post type " + e.Slug + " is referenced by " + strings.Join(e.References, ", ") + "; remove those references from config.toml before deleting it"
+}
+
+// Is reports whether the target is ErrPostTypeReferenced.
+func (e *ReferencedError) Is(target error) bool {
+	return target == ErrPostTypeReferenced
+}
+
 // PostType represents a custom post type configuration
 type PostType struct {
 	Name          string                    `json:"name" toml:"name"`
@@ -74,6 +182,10 @@ type PostType struct {
 	Supports      []string                  `json:"supports" toml:"supports"`
 	Fields        []customfield.FieldSchema `json:"fields,omitempty" toml:"fields,omitempty"`
 	SystemFields  []customfield.FieldSchema `json:"systemFields,omitempty" toml:"system_fields,omitempty"`
+	// Source records where this definition came from (builtin, config,
+	// module, or runtime). It is set by the registry, never by callers of
+	// the runtime API.
+	Source PostTypeSource `json:"source,omitempty" toml:"source,omitempty"`
 	// Hidden hides the post type from the admin panel and the public post-type
 	// API. The type stays fully registered (content validation, templates, and
 	// the WordPress importer still resolve it) — hiding is presentation only.
@@ -89,6 +201,12 @@ const (
 	// maxPostTypeFields caps the combined custom and system field count per
 	// post type so one definition cannot bloat every render.
 	maxPostTypeFields = 100
+	// maxRuntimePostTypes caps the custom (non-built-in) post types a site
+	// may register, so one registry cannot bloat every render.
+	maxRuntimePostTypes = 30
+	// maxRuntimeFields caps the combined fields on a runtime-managed post
+	// type, tighter than the registry-wide cap.
+	maxRuntimeFields = 40
 )
 
 // Validate validates the entire PostType struct

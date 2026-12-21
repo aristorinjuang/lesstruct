@@ -30,12 +30,25 @@ const (
 	// default 100 tokens/second (65536 tokens → 655s, 131072 → 1310s;
 	// 3 × (655 + 1310) = 5895s).
 	defaultGenerationBudget = 5895 * time.Second
+	// defaultReviseBudget bounds one theme revision end to end when
+	// neither a host override nor the generation service reports a
+	// revision budget: four rounds (the revise call, its one
+	// malformed-response re-ask, and two repairs), each a first attempt
+	// plus a doubled-budget retry, each call windowed as above
+	// (4 × (655 + 1310) = 7860s).
+	defaultReviseBudget = 7860 * time.Second
 	// maxConcurrentGenerations bounds server-wide parallel generations.
 	maxConcurrentGenerations = 2
 	// maxQueuedGenerations bounds jobs waiting for a free generation slot.
 	maxQueuedGenerations = 8
 	// jobKindGenerate is the jobs kind for theme generations.
 	jobKindGenerate = "theme_generate"
+	// jobKindRevise is the jobs kind for theme revisions.
+	jobKindRevise = "theme_revise"
+	// maxReviseBodyBytes caps the revise request body at 64 KiB: the
+	// feedback contract (20 items × 500 runes) needs headroom for
+	// multi-byte runes plus JSON overhead.
+	maxReviseBodyBytes = 64 << 10
 	// asyncByDefault selects the 202 answer without a Prefer header. It is
 	// false in v1.12 so existing clients keep today's behaviour; Prefer:
 	// respond-async opts in, Prefer: wait always waits.
@@ -86,6 +99,11 @@ type generateRequest struct {
 	Edition           string `json:"edition"`
 }
 
+// reviseRequest is the JSON body for the revise endpoint.
+type reviseRequest struct {
+	Feedback []string `json:"feedback"`
+}
+
 // themeResponse is the JSON projection of a generated theme.
 type themeResponse struct {
 	Name      string            `json:"name"`
@@ -120,6 +138,8 @@ type installedThemeResponse struct {
 	CreatedAt string `json:"createdAt"`
 	Active    bool   `json:"active"`
 	Source    string `json:"source"`
+	Revision  int    `json:"revision"`
+	RevisedAt string `json:"revisedAt,omitempty"`
 }
 
 // generationErrorDetails is the error.details payload for a failed
@@ -169,17 +189,24 @@ func toGenerationErrorDetails(report themegendomain.ValidationReport, usage jobs
 }
 
 func toInstalledThemeResponse(theme themegendomain.InstalledTheme) installedThemeResponse {
-	return installedThemeResponse{
+	response := installedThemeResponse{
 		Name:      theme.Name,
 		Edition:   string(theme.Edition),
 		CreatedAt: theme.CreatedAt.Format(time.RFC3339),
 		Active:    theme.Active,
 		Source:    theme.Source,
+		Revision:  theme.Revision,
 	}
+	if !theme.RevisedAt.IsZero() {
+		response.RevisedAt = theme.RevisedAt.Format(time.RFC3339)
+	}
+	return response
 }
 
 func mapThemeError(err error) (int, string, string) {
 	switch {
+	case errors.Is(err, themegendomain.ErrInvalidFeedback):
+		return http.StatusUnprocessableEntity, "invalid_feedback", "Invalid feedback"
 	case errors.Is(err, themegendomain.ErrInvalidBrief):
 		return http.StatusBadRequest, "invalid_brief", "Invalid brief"
 	case errors.Is(err, themegendomain.ErrInvalidThemeName):
@@ -204,6 +231,10 @@ func mapThemeError(err error) (int, string, string) {
 		return http.StatusGatewayTimeout, "generation_timeout", "The model took too long"
 	case errors.Is(err, themegendomain.ErrOutputBudgetExhausted):
 		return http.StatusInternalServerError, "output_budget_exhausted", "The model used its output budget on reasoning"
+	case errors.Is(err, themegendomain.ErrReviseTooLarge):
+		return http.StatusUnprocessableEntity, "revise_too_large", "Previous files are too large to revise"
+	case errors.Is(err, themegendomain.ErrThemeNotGenerated):
+		return http.StatusUnprocessableEntity, "theme_not_generated", "Only generated themes can be revised"
 	case errors.Is(err, themegendomain.ErrGenerationFailed):
 		return http.StatusInternalServerError, "generation_failed", "Failed to generate theme"
 	default:
@@ -216,6 +247,7 @@ func mapThemeError(err error) (int, string, string) {
 // narrow.
 type ThemeService interface {
 	Generate(ctx context.Context, brief themegendomain.Brief, edition themegendomain.Edition) (themegendomain.Theme, themegendomain.ValidationReport, error)
+	Revise(ctx context.Context, name string, feedback []string, edition themegendomain.Edition) (themegendomain.Theme, themegendomain.ValidationReport, themegendomain.Revision, error)
 	Validate(ctx context.Context, theme themegendomain.Theme) themegendomain.ValidationReport
 	List(ctx context.Context) ([]themegendomain.InstalledTheme, error)
 	Get(ctx context.Context, name string) (themegendomain.Theme, error)
@@ -374,6 +406,37 @@ func (h *ThemGenHandler) generationBudgetSeconds() int {
 	return int((budget + time.Second - 1) / time.Second)
 }
 
+// reviseTimeoutOrDefault resolves the total revision budget: the host
+// override when set, else the budget the generation service reports
+// for a revision (the sum of its per-call windows), else its
+// generation budget, else the derived default.
+func (h *ThemGenHandler) reviseTimeoutOrDefault() time.Duration {
+	if h.generateTimeout > 0 {
+		return h.generateTimeout
+	}
+	if provider, ok := h.service.(interface{ ReviseBudget() time.Duration }); ok {
+		if budget := provider.ReviseBudget(); budget > 0 {
+			return budget
+		}
+	}
+	if provider, ok := h.service.(interface{ GenerationBudget() time.Duration }); ok {
+		if budget := provider.GenerationBudget(); budget > 0 {
+			return budget
+		}
+	}
+	return defaultReviseBudget
+}
+
+// reviseBudgetSeconds converts the resolved revision budget to whole
+// job budget seconds, rounding up like generationBudgetSeconds.
+func (h *ThemGenHandler) reviseBudgetSeconds() int {
+	budget := h.reviseTimeoutOrDefault()
+	if budget <= 0 {
+		return 0
+	}
+	return int((budget + time.Second - 1) / time.Second)
+}
+
 // queueSnapshot returns the current generation queue depths.
 func (h *ThemGenHandler) queueSnapshot() queueResponse {
 	running, waiting := h.runner.Stats()
@@ -473,6 +536,105 @@ func (h *ThemGenHandler) generateAndWait(w http.ResponseWriter, r *http.Request,
 	sendSuccessResponse(w, http.StatusOK, h.generationData(theme, report, usage))
 }
 
+// reviseData is the 200 data object for a revised theme: the generation
+// shape plus the new revision number.
+func (h *ThemGenHandler) reviseData(theme themegendomain.Theme, report themegendomain.ValidationReport, revision themegendomain.Revision, usage jobs.TokenUsage) map[string]any {
+	data := h.generationData(theme, report, usage)
+	data["revision"] = revision.Number
+	return data
+}
+
+// runRevision executes one revision job and maps its outcome.
+func (h *ThemGenHandler) runRevision(ctx context.Context, name string, feedback []string, edition themegendomain.Edition) (json.RawMessage, *jobs.JobError) {
+	recorder := jobs.NewUsageRecorder()
+	ctx = jobs.WithUsageRecorder(ctx, recorder)
+	theme, report, revision, err := h.service.Revise(ctx, name, feedback, edition)
+	usage := recorder.Usage()
+	if err != nil {
+		status, code, message := mapThemeError(err)
+		h.logger.Error("Failed to revise theme: %v", err)
+		if errors.Is(err, themegendomain.ErrGenerationTimeout) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, themegendomain.ErrOutputBudgetExhausted) {
+			report = themegendomain.ValidationReport{}
+		}
+		details, _ := json.Marshal(toGenerationErrorDetails(report, usage))
+		return nil, &jobs.JobError{Status: status, Code: code, Message: message, Details: details}
+	}
+	data, err := json.Marshal(h.reviseData(theme, report, revision, usage))
+	if err != nil {
+		h.logger.Error("Failed to encode revised theme: %v", err)
+		return nil, &jobs.JobError{Status: http.StatusInternalServerError, Code: "generation_failed", Message: "Failed to revise theme"}
+	}
+	return data, nil
+}
+
+// reviseAsync starts a revision job and answers 202 at once.
+func (h *ThemGenHandler) reviseAsync(w http.ResponseWriter, r *http.Request, name string, feedback []string, edition themegendomain.Edition) {
+	job, err := h.runner.Enqueue(r.Context(), jobs.Job{
+		Kind:          jobKindRevise,
+		BudgetSeconds: h.reviseBudgetSeconds(),
+	}, func(ctx context.Context) (json.RawMessage, *jobs.JobError) {
+		return h.runRevision(ctx, name, feedback, edition)
+	})
+	if errors.Is(err, jobs.ErrQueueFull) {
+		sendErrorResponse(w, http.StatusTooManyRequests, "generation_queue_full", "Theme generation queue is full", nil)
+		return
+	}
+	if err != nil {
+		h.logger.Error("Failed to enqueue theme revision: %v", err)
+		sendErrorResponse(w, http.StatusInternalServerError, "generation_failed", "Failed to revise theme", nil)
+		return
+	}
+	sendSuccessResponse(w, http.StatusAccepted, map[string]any{
+		"jobId": job.ID,
+		"state": string(job.State),
+		"queue": h.queueSnapshot(),
+	})
+}
+
+// reviseAndWait runs one revision in the request.
+func (h *ThemGenHandler) reviseAndWait(w http.ResponseWriter, r *http.Request, name string, feedback []string, edition themegendomain.Edition) {
+	select {
+	case generateSemaphore <- struct{}{}:
+		defer func() { <-generateSemaphore }()
+	default:
+		sendErrorResponse(w, http.StatusTooManyRequests, "generation_busy", "Theme generation is busy", nil)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.reviseTimeoutOrDefault())
+	defer cancel()
+	recorder := jobs.NewUsageRecorder()
+	ctx = jobs.WithUsageRecorder(ctx, recorder)
+	theme, report, revision, err := h.service.Revise(ctx, name, feedback, edition)
+	usage := recorder.Usage()
+	if err != nil {
+		status, code, message := mapThemeError(err)
+		h.logger.Error("Failed to revise theme: %v", err)
+		if errors.Is(err, themegendomain.ErrGenerationTimeout) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, themegendomain.ErrOutputBudgetExhausted) {
+			report = themegendomain.ValidationReport{}
+		}
+		sendErrorResponse(w, status, code, message, toGenerationErrorDetails(report, usage))
+		return
+	}
+	sendSuccessResponse(w, http.StatusOK, h.reviseData(theme, report, revision, usage))
+}
+
+// latestGenerationJob returns the newest job across the generation and
+// revision kinds, for the no-id status answer.
+func (h *ThemGenHandler) latestGenerationJob(ctx context.Context) (jobs.Job, error) {
+	generated, genErr := h.jobStore.Latest(ctx, jobKindGenerate)
+	revised, revErr := h.jobStore.Latest(ctx, jobKindRevise)
+	switch {
+	case genErr == nil && revErr == nil && revised.CreatedAt.After(generated.CreatedAt):
+		return revised, nil
+	case genErr == nil:
+		return generated, nil
+	case revErr == nil:
+		return revised, nil
+	default:
+		return jobs.Job{}, genErr
+	}
+}
+
 // restoreActive writes name back as the active theme, clearing to the
 // embedded default when name is empty. It backs the transactional revert
 // when a reload fails after the config write.
@@ -537,6 +699,53 @@ func (h *ThemGenHandler) Generate(w http.ResponseWriter, r *http.Request) {
 	h.generateAndWait(w, r, brief, edition)
 }
 
+// Revise creates a new revision of an installed theme from the owner's
+// feedback list, keeping everything the feedback does not touch. Same
+// job flow as generate: waits by default, 202 with Prefer:
+// respond-async, Prefer: wait always waits; invalid feedback answers
+// 422 at once.
+func (h *ThemGenHandler) Revise(w http.ResponseWriter, r *http.Request) {
+	if !h.requirePrincipal(w, r) {
+		return
+	}
+	if !h.publishAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
+	if h.service == nil {
+		sendErrorResponse(w, http.StatusServiceUnavailable, "generation_unavailable", "Theme generation is not configured", nil)
+		return
+	}
+	name := strings.TrimSpace(chi.URLParam(r, "name"))
+	if name == "" {
+		sendErrorResponse(w, http.StatusBadRequest, "invalid_theme_name", "Theme name is required", nil)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxReviseBodyBytes)
+	var req reviseRequest
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
+		sendErrorResponse(w, http.StatusBadRequest, "invalid_request", "Invalid request body", nil)
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		sendErrorResponse(w, http.StatusBadRequest, "invalid_request", "Invalid request body", nil)
+		return
+	}
+	feedback, err := themegendomain.ValidateFeedback(req.Feedback)
+	if err != nil {
+		sendErrorResponse(w, http.StatusUnprocessableEntity, "invalid_feedback", "Invalid feedback", nil)
+		return
+	}
+	if jobs.PrefersAsync(r) || (asyncByDefault && !jobs.PrefersWait(r)) {
+		h.reviseAsync(w, r, name, feedback, h.defaultEdition)
+		return
+	}
+	h.reviseAndWait(w, r, name, feedback, h.defaultEdition)
+}
+
 // GenerateStatus reports one generation job by id, or the newest theme
 // generation job when no id is given.
 func (h *ThemGenHandler) GenerateStatus(w http.ResponseWriter, r *http.Request) {
@@ -557,10 +766,10 @@ func (h *ThemGenHandler) GenerateStatus(w http.ResponseWriter, r *http.Request) 
 		err error
 	)
 	if jobID == "" {
-		job, err = h.jobStore.Latest(r.Context(), jobKindGenerate)
+		job, err = h.latestGenerationJob(r.Context())
 	} else {
 		job, err = h.jobStore.Get(r.Context(), jobID)
-		if err == nil && job.Kind != jobKindGenerate {
+		if err == nil && job.Kind != jobKindGenerate && job.Kind != jobKindRevise {
 			err = jobs.ErrNotFound
 		}
 	}

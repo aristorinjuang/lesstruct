@@ -51,6 +51,27 @@ func (c *Client) GenerateModule(
 	}, ModuleGenerateTimeout)
 }
 
+// ReviseModuleRequest is the agent module-revise payload: the owner's
+// feedback list for one installed module project.
+type ReviseModuleRequest struct {
+	Feedback []string `json:"feedback"`
+}
+
+// ReviseModule sends POST /api/v1/modgen/projects/{name}/revise and
+// returns the decoded data ({project, validation, revision}) and meta
+// payloads, or an *APIError on failure. It asks for the asynchronous
+// answer and polls the shared generation status endpoint until the job
+// ends.
+func (c *Client) ReviseModule(
+	ctx context.Context,
+	name string,
+	req ReviseModuleRequest,
+) (json.RawMessage, json.RawMessage, error) {
+	return c.runJob(ctx, fmt.Sprintf("/api/v1/modgen/projects/%s/revise", name), req, "module_revise", func(jobID string) string {
+		return "/api/v1/modgen/generate/status/" + jobID
+	}, ModuleGenerateTimeout)
+}
+
 // ModuleProjectsList sends GET /api/v1/modgen/projects and returns the
 // decoded data (installed projects) and meta payloads.
 func (c *Client) ModuleProjectsList(

@@ -1,0 +1,30 @@
+info:
+  name: Update Post Type
+  type: http
+  seq: 2
+
+http:
+  method: PUT
+  url: "{{BASE_URL}}/api/v1/post_types/recipe"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Recipe Box",
+        "slug": "recipe",
+        "description": "Cooked things",
+        "supports": ["title", "content"],
+        "fields": [
+          {"name": "Price", "slug": "price", "type": "number", "required": true},
+          {"name": "Story", "slug": "story", "type": "textarea"}
+        ]
+      }
+  auth:
+    type: bearer
+    token: "{{API_KEY}}"
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

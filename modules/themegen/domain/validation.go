@@ -34,12 +34,27 @@ var (
 	ErrThemeExists = errors.New("theme exists")
 	// ErrThemeNotFound reports a lookup for a missing theme.
 	ErrThemeNotFound = errors.New("theme not found")
-	// ErrThemeActive reports a delete while the theme is active.
+	// ErrThemeActive reports an operation on the live theme (delete,
+	// revise, or restore) that would change the served site.
 	ErrThemeActive = errors.New("theme active")
 	// ErrActivationFailed reports a validation or config-write activation failure.
 	ErrActivationFailed = errors.New("activation failed")
 	// ErrGenerationUnavailable reports generation without an AI key.
 	ErrGenerationUnavailable = errors.New("generation unavailable")
+	// ErrInvalidFeedback reports an empty, oversized, or over-long
+	// revision feedback list.
+	ErrInvalidFeedback = errors.New("invalid feedback")
+	// ErrRevisionNotFound reports a restore of a revision that was
+	// pruned or never existed.
+	ErrRevisionNotFound = errors.New("revision not found")
+	// ErrReviseTooLarge reports previous files too large to revise
+	// whole within the prompt budget.
+	ErrReviseTooLarge = errors.New("previous files too large to revise")
+	// ErrThemeNotGenerated reports a revision of a theme that was not
+	// generated here (a manually dropped or uploaded theme): only
+	// generated themes are revised, because a model round trip cannot
+	// carry a manual theme whole.
+	ErrThemeNotGenerated = errors.New("theme not generated")
 )
 
 const (
@@ -51,6 +66,10 @@ const (
 	maxFileBytes = 512 << 10
 	// maxTotalBytes caps a theme at 2 MiB total.
 	maxTotalBytes = 2 << 20
+	// MaxFeedbackItems caps one revision request's feedback list.
+	MaxFeedbackItems = 20
+	// MaxFeedbackItemRunes caps one feedback item at 500 characters.
+	MaxFeedbackItemRunes = 500
 
 	// MaxFileBytes caps a single theme file at 512 KiB. The store mirrors
 	// this cap while unpacking so uploads fail fast instead of after write.
@@ -848,7 +867,9 @@ func ValidateThemeFiles(files map[string]string) error {
 }
 
 // ValidateBrief enforces the generation brief contract: non-empty and
-// capped at 5,000 runes; style is a free-form preset hint.
+// capped at 5,000 runes; style is a free-form preset hint. A pinned name,
+// when present, must be an installable theme slug so generation fails fast
+// instead of installing under a name nobody asked for.
 func ValidateBrief(brief Brief) error {
 	trimmed := strings.TrimSpace(brief.Description)
 	if trimmed == "" {
@@ -857,7 +878,30 @@ func ValidateBrief(brief Brief) error {
 	if len([]rune(trimmed)) > maxBriefRunes {
 		return ErrInvalidBrief
 	}
+	if brief.Name != "" {
+		if err := ValidateThemeName(brief.Name); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// ValidateFeedback enforces the revision feedback contract: 1 to
+// MaxFeedbackItems items, each 1 to MaxFeedbackItemRunes characters once
+// trimmed. It returns the trimmed copy the model and the manifest see.
+func ValidateFeedback(feedback []string) ([]string, error) {
+	if len(feedback) == 0 || len(feedback) > MaxFeedbackItems {
+		return nil, ErrInvalidFeedback
+	}
+	trimmed := make([]string, 0, len(feedback))
+	for _, item := range feedback {
+		item = strings.TrimSpace(item)
+		if item == "" || len([]rune(item)) > MaxFeedbackItemRunes {
+			return nil, ErrInvalidFeedback
+		}
+		trimmed = append(trimmed, item)
+	}
+	return trimmed, nil
 }
 
 // ScanGeneratedThemeFiles flags executable content a generated theme must

@@ -1,0 +1,24 @@
+info:
+  name: Follow Up Proposal (Retry)
+  type: http
+  seq: 19
+
+http:
+  method: POST
+  url: "{BASE_URL}/api/v1/assistant/proposals/{{ASSISTANT_PROPOSAL_ID}}/follow-up"
+  headers:
+    - name: Prefer
+      value: respond-async
+  body:
+    type: json
+    data: |-
+      {
+        "action": "retry"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

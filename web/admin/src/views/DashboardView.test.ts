@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 import { mount } from '@vue/test-utils'
@@ -6,6 +6,9 @@ import type { Pinia } from 'pinia'
 import DashboardView from './DashboardView.vue'
 import { useDashboardStore } from '@/stores/domain/dashboard'
 import { useNotificationStore } from '@/stores/ui/notifications'
+import { useConfig } from '@/composables/useConfig'
+import { useAssistantStore } from '@/stores/domain/assistant'
+import { useRoleStore } from '@/stores/domain/role'
 
 describe('DashboardView', () => {
   let router: Router
@@ -246,6 +249,75 @@ describe('DashboardView', () => {
       expect(wrapper.find('.dashboard-content-types').exists()).toBe(false)
       const statCards = wrapper.findAll('.stat-card-stub')
       expect(statCards.length).toBe(5)
+    })
+  })
+
+  describe('assistant welcome card', () => {
+    const { assistantEnabled } = useConfig()
+
+    beforeEach(() => {
+      localStorage.clear()
+      assistantEnabled.value = true
+      useRoleStore().me = {
+        role: 'Admin', postTypes: [], publish: true, media: true, comments: true, isAdmin: true,
+      }
+      vi.spyOn(dashboardStore, 'fetchAll').mockResolvedValue()
+    })
+
+    afterEach(() => {
+      assistantEnabled.value = false
+      localStorage.clear()
+    })
+
+    it('shows the card to an owner who never opened the assistant, and Open asks the dock to open', async () => {
+      const wrapper = createWrapper()
+      await wrapper.vm.$nextTick()
+
+      const card = wrapper.find('.dashboard-welcome')
+      expect(card.exists()).toBe(true)
+      expect(card.text()).toContain('Meet the assistant')
+
+      const before = useAssistantStore().dockOpenSignal
+      const open = wrapper.findAll('button').find((b) => b.text().trim() === 'Open')
+      await open!.trigger('click')
+      expect(useAssistantStore().dockOpenSignal).toBe(before + 1)
+      // The card does not survive its own Open click.
+      expect(wrapper.find('.dashboard-welcome').exists()).toBe(false)
+    })
+
+    it('hides the card to a non-admin even when the assistant is enabled', async () => {
+      useRoleStore().me = {
+        role: 'Contributor', postTypes: [], publish: false, media: false, comments: false, isAdmin: false,
+      }
+      const wrapper = createWrapper()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.dashboard-welcome').exists()).toBe(false)
+    })
+
+    it('dismissing the card hides it and is remembered', async () => {
+      const wrapper = createWrapper()
+      await wrapper.vm.$nextTick()
+
+      const dismiss = wrapper.findAll('button').find((b) => b.text().trim() === 'Dismiss')
+      await dismiss!.trigger('click')
+      expect(wrapper.find('.dashboard-welcome').exists()).toBe(false)
+      expect(
+        localStorage.getItem('lesstruct_assistant_welcome_dismissed:anon'),
+      ).toBe('1')
+
+      const remounted = createWrapper()
+      await remounted.vm.$nextTick()
+      expect(remounted.find('.dashboard-welcome').exists()).toBe(false)
+    })
+
+    it('hides the card once the assistant has been opened', async () => {
+      localStorage.setItem('lesstruct_assistant_last_opened:anon', '1')
+      const wrapper = createWrapper()
+      // No flash on first render: the opened state is read at setup,
+      // before any tick or mount hook could hide the card.
+      expect(wrapper.find('.dashboard-welcome').exists()).toBe(false)
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find('.dashboard-welcome').exists()).toBe(false)
     })
   })
 })

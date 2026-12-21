@@ -59,6 +59,10 @@ func (g stubBudgetGeneration) RepairProject(context.Context, modgendomain.Brief,
 	return g.project, nil
 }
 
+func (g stubBudgetGeneration) ReviseProject(context.Context, modgendomain.Brief, modgendomain.ModuleSources, modgendomain.Project, []string) (modgendomain.Project, error) {
+	return g.project, nil
+}
+
 func (g stubBudgetGeneration) GenerationBudget() time.Duration {
 	return g.budget
 }

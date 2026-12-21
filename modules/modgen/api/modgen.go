@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -30,6 +31,14 @@ const (
 	// at the default 100 tokens/second (65536 tokens → 655s, 131072 →
 	// 1310s; 7 × (655 + 1310) = 13755s).
 	defaultGenerationBudget = 13755 * time.Second
+	// defaultReviseBudget bounds one module revision end to end when
+	// neither a host override nor the generation service reports a
+	// revision budget: eight rounds (one more than generation, for
+	// the revise path's malformed-response re-ask on top of the same
+	// first-call-plus-repairs shape), each a first attempt plus a
+	// doubled-budget retry, each call windowed as above
+	// (8 × (655 + 1310) = 15720s).
+	defaultReviseBudget = 15720 * time.Second
 	// applyTimeout bounds one module apply end to end: module tests in both
 	// workspaces plus the custom-binary build share it, so the budget
 	// carries headroom over the applier's own verification deadline.
@@ -47,6 +56,12 @@ const (
 	maxStoredGenerations = 8
 	// jobKindGenerate is the jobs kind for module generations.
 	jobKindGenerate = "module_generate"
+	// jobKindRevise is the jobs kind for module revisions.
+	jobKindRevise = "module_revise"
+	// maxReviseBodyBytes caps the revise request body at 64 KiB: the
+	// feedback contract (20 items × 500 runes) needs headroom for
+	// multi-byte runes plus JSON overhead.
+	maxReviseBodyBytes = 64 << 10
 	// asyncByDefault selects the 202 answer without a Prefer header. It is
 	// false in v1.12 so existing clients keep today's behaviour; Prefer:
 	// respond-async opts in, Prefer: wait always waits.
@@ -65,6 +80,11 @@ var (
 type generateRequest struct {
 	Description string   `json:"description"`
 	Surfaces    []string `json:"surfaces"`
+}
+
+// reviseRequest is the JSON body for the revise endpoint.
+type reviseRequest struct {
+	Feedback []string `json:"feedback"`
 }
 
 // projectResponse is the JSON projection of a generated module.
@@ -102,6 +122,8 @@ type installedProjectResponse struct {
 	CreatedAt string   `json:"createdAt"`
 	Source    string   `json:"source"`
 	Applied   bool     `json:"applied"`
+	Revision  int      `json:"revision"`
+	RevisedAt string   `json:"revisedAt,omitempty"`
 }
 
 // generationErrorDetails is the error.details payload for a failed
@@ -151,14 +173,19 @@ func toGenerationErrorDetails(report modgendomain.ValidationReport, usage jobs.T
 }
 
 func toInstalledProjectResponse(project modgendomain.InstalledProject) installedProjectResponse {
-	return installedProjectResponse{
+	response := installedProjectResponse{
 		Name:      project.Name,
 		Surfaces:  project.Surfaces,
 		FileCount: project.FileCount,
 		CreatedAt: project.CreatedAt.Format(time.RFC3339),
 		Source:    project.Source,
 		Applied:   project.Applied,
+		Revision:  project.Revision,
 	}
+	if !project.RevisedAt.IsZero() {
+		response.RevisedAt = project.RevisedAt.Format(time.RFC3339)
+	}
+	return response
 }
 
 // applyStepResponse is the JSON projection of one verification step.
@@ -227,6 +254,8 @@ func toUnapplyResultResponse(result modgendomain.UnapplyResult) unapplyResultRes
 
 func mapModuleError(err error) (int, string, string) {
 	switch {
+	case errors.Is(err, modgendomain.ErrInvalidFeedback):
+		return http.StatusUnprocessableEntity, "invalid_feedback", "Invalid feedback"
 	case errors.Is(err, modgendomain.ErrInvalidBrief):
 		return http.StatusBadRequest, "invalid_brief", "Invalid brief"
 	case errors.Is(err, modgendomain.ErrInvalidSurfaces):
@@ -249,6 +278,12 @@ func mapModuleError(err error) (int, string, string) {
 		return http.StatusGatewayTimeout, "generation_timeout", "The model took too long"
 	case errors.Is(err, modgendomain.ErrOutputBudgetExhausted):
 		return http.StatusInternalServerError, "output_budget_exhausted", "The model used its output budget on reasoning"
+	case errors.Is(err, modgendomain.ErrReviseTooLarge):
+		return http.StatusUnprocessableEntity, "revise_too_large", "Previous files are too large to revise"
+	case errors.Is(err, modgendomain.ErrReviseSurfacesChanged):
+		return http.StatusUnprocessableEntity, "revise_surfaces_changed", "A revision keeps its declared surfaces; generate a new module instead"
+	case errors.Is(err, modgendomain.ErrProjectNotGenerated):
+		return http.StatusUnprocessableEntity, "project_not_generated", "Only generated modules can be revised"
 	case errors.Is(err, modgendomain.ErrGenerationFailed):
 		return http.StatusInternalServerError, "generation_failed", "Failed to generate module"
 	case errors.Is(err, modgendomain.ErrApplyUnavailable):
@@ -275,6 +310,7 @@ func mapModuleError(err error) (int, string, string) {
 // narrow.
 type ModuleService interface {
 	Generate(ctx context.Context, brief modgendomain.Brief) (modgendomain.Project, modgendomain.ValidationReport, error)
+	Revise(ctx context.Context, name string, feedback []string) (modgendomain.Project, modgendomain.ValidationReport, modgendomain.Revision, error)
 	Apply(ctx context.Context, name string, replace, confirm bool) (modgendomain.Project, modgendomain.ApplyResult, error)
 	Unapply(ctx context.Context, name string, confirm bool) (modgendomain.UnapplyResult, error)
 	List(ctx context.Context) ([]modgendomain.InstalledProject, error)
@@ -421,6 +457,37 @@ func (h *ModuleGenHandler) generationBudgetSeconds() int {
 	return int((budget + time.Second - 1) / time.Second)
 }
 
+// reviseTimeoutOrDefault resolves the total revision budget: the host
+// override when set, else the budget the generation service reports
+// for a revision (the sum of its per-call windows), else its
+// generation budget, else the derived default.
+func (h *ModuleGenHandler) reviseTimeoutOrDefault() time.Duration {
+	if h.generateTimeout > 0 {
+		return h.generateTimeout
+	}
+	if provider, ok := h.service.(interface{ ReviseBudget() time.Duration }); ok {
+		if budget := provider.ReviseBudget(); budget > 0 {
+			return budget
+		}
+	}
+	if provider, ok := h.service.(interface{ GenerationBudget() time.Duration }); ok {
+		if budget := provider.GenerationBudget(); budget > 0 {
+			return budget
+		}
+	}
+	return defaultReviseBudget
+}
+
+// reviseBudgetSeconds converts the resolved revision budget to whole
+// job budget seconds, rounding up like generationBudgetSeconds.
+func (h *ModuleGenHandler) reviseBudgetSeconds() int {
+	budget := h.reviseTimeoutOrDefault()
+	if budget <= 0 {
+		return 0
+	}
+	return int((budget + time.Second - 1) / time.Second)
+}
+
 // queueSnapshot returns the current generation queue depths.
 func (h *ModuleGenHandler) queueSnapshot() queueResponse {
 	running, waiting := h.runner.Stats()
@@ -517,6 +584,105 @@ func (h *ModuleGenHandler) generateAndWait(w http.ResponseWriter, r *http.Reques
 	sendSuccessResponse(w, http.StatusOK, h.generationData(project, report, usage))
 }
 
+// reviseData is the 200 data object for a revised project: the
+// generation shape plus the new revision number.
+func (h *ModuleGenHandler) reviseData(project modgendomain.Project, report modgendomain.ValidationReport, revision modgendomain.Revision, usage jobs.TokenUsage) map[string]any {
+	data := h.generationData(project, report, usage)
+	data["revision"] = revision.Number
+	return data
+}
+
+// runRevision executes one revision job and maps its outcome.
+func (h *ModuleGenHandler) runRevision(ctx context.Context, name string, feedback []string) (json.RawMessage, *jobs.JobError) {
+	recorder := jobs.NewUsageRecorder()
+	ctx = jobs.WithUsageRecorder(ctx, recorder)
+	project, report, revision, err := h.service.Revise(ctx, name, feedback)
+	usage := recorder.Usage()
+	if err != nil {
+		status, code, message := mapModuleError(err)
+		h.logger.Error("Failed to revise module: %v", err)
+		if errors.Is(err, modgendomain.ErrGenerationTimeout) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, modgendomain.ErrOutputBudgetExhausted) {
+			report = modgendomain.ValidationReport{}
+		}
+		details, _ := json.Marshal(toGenerationErrorDetails(report, usage))
+		return nil, &jobs.JobError{Status: status, Code: code, Message: message, Details: details}
+	}
+	data, err := json.Marshal(h.reviseData(project, report, revision, usage))
+	if err != nil {
+		h.logger.Error("Failed to encode revised module: %v", err)
+		return nil, &jobs.JobError{Status: http.StatusInternalServerError, Code: "generation_failed", Message: "Failed to revise module"}
+	}
+	return data, nil
+}
+
+// reviseAsync starts a revision job and answers 202 at once.
+func (h *ModuleGenHandler) reviseAsync(w http.ResponseWriter, r *http.Request, name string, feedback []string) {
+	job, err := h.runner.Enqueue(r.Context(), jobs.Job{
+		Kind:          jobKindRevise,
+		BudgetSeconds: h.reviseBudgetSeconds(),
+	}, func(ctx context.Context) (json.RawMessage, *jobs.JobError) {
+		return h.runRevision(ctx, name, feedback)
+	})
+	if errors.Is(err, jobs.ErrQueueFull) {
+		sendErrorResponse(w, http.StatusTooManyRequests, "generation_queue_full", "Module generation queue is full", nil)
+		return
+	}
+	if err != nil {
+		h.logger.Error("Failed to enqueue module revision: %v", err)
+		sendErrorResponse(w, http.StatusInternalServerError, "generation_failed", "Failed to revise module", nil)
+		return
+	}
+	sendSuccessResponse(w, http.StatusAccepted, map[string]any{
+		"jobId": job.ID,
+		"state": string(job.State),
+		"queue": h.queueSnapshot(),
+	})
+}
+
+// reviseAndWait runs one revision in the request.
+func (h *ModuleGenHandler) reviseAndWait(w http.ResponseWriter, r *http.Request, name string, feedback []string) {
+	select {
+	case generateSemaphore <- struct{}{}:
+		defer func() { <-generateSemaphore }()
+	default:
+		sendErrorResponse(w, http.StatusTooManyRequests, "generation_busy", "Module generation is busy", nil)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.reviseTimeoutOrDefault())
+	defer cancel()
+	recorder := jobs.NewUsageRecorder()
+	ctx = jobs.WithUsageRecorder(ctx, recorder)
+	project, report, revision, err := h.service.Revise(ctx, name, feedback)
+	usage := recorder.Usage()
+	if err != nil {
+		status, code, message := mapModuleError(err)
+		h.logger.Error("Failed to revise module: %v", err)
+		if errors.Is(err, modgendomain.ErrGenerationTimeout) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, modgendomain.ErrOutputBudgetExhausted) {
+			report = modgendomain.ValidationReport{}
+		}
+		sendErrorResponse(w, status, code, message, toGenerationErrorDetails(report, usage))
+		return
+	}
+	sendSuccessResponse(w, http.StatusOK, h.reviseData(project, report, revision, usage))
+}
+
+// latestGenerationJob returns the newest job across the generation and
+// revision kinds, for the no-id status answer.
+func (h *ModuleGenHandler) latestGenerationJob(ctx context.Context) (jobs.Job, error) {
+	generated, genErr := h.jobStore.Latest(ctx, jobKindGenerate)
+	revised, revErr := h.jobStore.Latest(ctx, jobKindRevise)
+	switch {
+	case genErr == nil && revErr == nil && revised.CreatedAt.After(generated.CreatedAt):
+		return revised, nil
+	case genErr == nil:
+		return generated, nil
+	case revErr == nil:
+		return revised, nil
+	default:
+		return jobs.Job{}, genErr
+	}
+}
+
 // Generate creates a module project from a natural-language brief, validates
 // it, and installs it as an inert source project. With Prefer:
 // respond-async (or asyncByDefault) it starts a job and answers 202;
@@ -556,8 +722,54 @@ func (h *ModuleGenHandler) Generate(w http.ResponseWriter, r *http.Request) {
 	h.generateAndWait(w, r, brief)
 }
 
-// GenerateStatus reports one generation job by id, or the newest module
-// generation job when no id is given.
+// Revise creates a new revision of an installed module project from the
+// owner's feedback list, keeping everything the feedback does not touch.
+// Same job flow as generate: 202 with Prefer: respond-async, Prefer: wait
+// always waits; invalid feedback answers 422 at once.
+func (h *ModuleGenHandler) Revise(w http.ResponseWriter, r *http.Request) {
+	if !h.requirePrincipal(w, r) {
+		return
+	}
+	if !h.publishAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
+	if h.service == nil {
+		sendErrorResponse(w, http.StatusServiceUnavailable, "generation_unavailable", "Module generation is not configured", nil)
+		return
+	}
+	name := strings.TrimSpace(chi.URLParam(r, "name"))
+	if name == "" {
+		sendErrorResponse(w, http.StatusBadRequest, "invalid_module_name", "Module name is required", nil)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxReviseBodyBytes)
+	var req reviseRequest
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
+		sendErrorResponse(w, http.StatusBadRequest, "invalid_request", "Invalid request body", nil)
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		sendErrorResponse(w, http.StatusBadRequest, "invalid_request", "Invalid request body", nil)
+		return
+	}
+	feedback, err := modgendomain.ValidateFeedback(req.Feedback)
+	if err != nil {
+		sendErrorResponse(w, http.StatusUnprocessableEntity, "invalid_feedback", "Invalid feedback", nil)
+		return
+	}
+	if jobs.PrefersAsync(r) || (asyncByDefault && !jobs.PrefersWait(r)) {
+		h.reviseAsync(w, r, name, feedback)
+		return
+	}
+	h.reviseAndWait(w, r, name, feedback)
+}
+
+// GenerateStatus reports one generation or revision job by id, or the
+// newest module generation job when no id is given.
 func (h *ModuleGenHandler) GenerateStatus(w http.ResponseWriter, r *http.Request) {
 	if !h.requirePrincipal(w, r) {
 		return
@@ -576,10 +788,10 @@ func (h *ModuleGenHandler) GenerateStatus(w http.ResponseWriter, r *http.Request
 		err error
 	)
 	if jobID == "" {
-		job, err = h.jobStore.Latest(r.Context(), jobKindGenerate)
+		job, err = h.latestGenerationJob(r.Context())
 	} else {
 		job, err = h.jobStore.Get(r.Context(), jobID)
-		if err == nil && job.Kind != jobKindGenerate {
+		if err == nil && job.Kind != jobKindGenerate && job.Kind != jobKindRevise {
 			err = jobs.ErrNotFound
 		}
 	}

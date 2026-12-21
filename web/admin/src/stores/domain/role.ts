@@ -38,6 +38,15 @@ export const useRoleStore = defineStore('role', () => {
     }
   }
 
+  // Reset drops the previous user's capabilities so the next load()
+  // refetches for whoever signs in next, without a page reload.
+  function reset(): void {
+    roles.value = []
+    me.value = null
+    capabilitiesLoaded.value = false
+    error.value = null
+  }
+
   return {
     // State
     roles,
@@ -48,5 +57,6 @@ export const useRoleStore = defineStore('role', () => {
 
     // Actions
     load,
+    reset,
   }
 })

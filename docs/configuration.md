@@ -285,6 +285,24 @@ With `MODULE_APPLY_ENABLED=true` (plus a Go toolchain and a source checkout at t
 | `GO_PATH` | `go` | Go toolchain used for apply verification (PATH lookup by default). |
 | `MODULE_APPLY_TIMEOUT` | `10m` | Overall deadline for one apply verification (Go duration). |
 
+### AI assistant (optional)
+
+When `AI_ASSISTANT_API_KEY` or `AI_TEXT_GENERATION_API_KEY` is set (and `ASSISTANT_ENABLED` is not `false`), the blog edition wires the Assistant module: an admin-only conversational assistant that looks at the site with read tools and **proposes** changes — generate a theme, activate one, draft a post, reply to a comment, moderate, or update the site brief. Nothing changes until the owner confirms a proposal; confirms re-check a fingerprint so stale proposals never run. Turns and applies run as background jobs with a stored SSE/polling resume point. Each `AI_ASSISTANT_*` var falls back to its `AI_TEXT_GENERATION_*` counterpart. Without a key (or with `ASSISTANT_ENABLED=false`, or the module in `[modules] disabled`) the module is not wired, its routes answer `404`, and `/api/health` reports `"assistant":false`.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `AI_ASSISTANT_API_KEY` | empty | Dedicated API key for assistant chat completions. Falls back to `AI_TEXT_GENERATION_API_KEY`. |
+| `AI_ASSISTANT_BASE_URL` | empty | Override the API base URL. Falls back to `AI_TEXT_GENERATION_BASE_URL`. |
+| `AI_ASSISTANT_MODEL` | empty | Chat model name. Falls back to `AI_TEXT_GENERATION_MODEL`, then `gpt-5-mini`. |
+| `AI_ASSISTANT_REASONING_EFFORT` | `low` | `reasoning_effort` sent with every assistant completion: `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `off`, or `none` (`off`/`none` omit the field). |
+| `AI_ASSISTANT_MAX_COMPLETION_TOKENS` | `4096` | Per-call `max_completion_tokens` cap. Each call gets a time window of budget ÷ 100 tokens/second (minimum 60 seconds). |
+| `ASSISTANT_ENABLED` | `true` | Master switch. `false` hides the whole surface even with a key. |
+| `ASSISTANT_MAX_READ_ROUNDS` | `3` | Read-tool rounds one turn may run before answering. |
+| `ASSISTANT_MAX_CONTEXT_MESSAGES` | `30` | History messages sent to the model per turn (each cut to 4,000 characters). |
+| `ASSISTANT_DAILY_TOKENS` | `0` | Site-wide daily token cap. `0` is unlimited. |
+| `ASSISTANT_MAX_CONVERSATIONS_PER_USER` | `20` | Active conversations per user; creating past the cap archives the oldest idle ones (a thread with a waiting proposal or running work stays active). |
+| `ASSISTANT_SENDS_PER_MINUTE` | `10` | Messages one user may send per minute. |
+
 ### Privacy redaction via SAM 3.1 (optional)
 
 When `AI_SAM_API_KEY` is set, every media upload and profile-picture upload is scanned with Meta SAM 3.1 and sensitive regions are blurred before anything is stored. Scanning sends the uploaded image bytes to Meta's Model API, so enabling the key means PII in uploads leaves the host. Redaction precedes WebP conversion and thumbnail derivation so variants inherit blurred pixels; any scan failure rejects the upload fail-closed and stores nothing. Faces stay visible only in profile pictures, blurred everywhere else. Empty keeps the legacy pipeline byte-identical. There is no admin UI toggle (env-driven), no backfill of the existing library, and no importer-download or AI-generated image scanning in v1.
@@ -387,6 +405,8 @@ hero_subtitle = "Custom subtitle"
 ### `[[post_type]]`
 
 Each entry defines one custom post type, or extends a built-in one. Four post types are always present: `post`, `page`, `media`, and `comment`. To add custom fields to a built-in type, reuse its slug — the entry's `fields` and `system_fields` are merged into the built-in type (by slug; an incoming field replaces an existing one of the same slug). When extending, only `fields`/`system_fields` plus the optional Indonesian display overrides (`name_id`, `description_id`) are read; `name`, `description`, and `supports` are ignored (and may be omitted), and the built-in's identity is preserved. To define an entirely new type, use a slug that is not one of the built-ins.
+
+Types created at runtime (Post Types page, API, MCP, assistant) persist in the database and load after the config types at startup, before `[[role]]` and `[reactions]` validation — so either block may name a runtime-created slug and the next start accepts it. On the very first boot the stored table does not exist yet and the early load is skipped; the authoritative load runs after migrations at mount. The reverse is guarded too: deleting a runtime type that a `[[role]]` entry's `post_types` or `[reactions] post_types` still names is refused (`409 post_type_referenced`, naming the referring block), because the next start would fail closed on the unknown slug — remove the slug from `config.toml` and restart first, then delete the type.
 
 | Key | Type | Required | Description |
 |-----|------|----------|-------------|
@@ -599,7 +619,7 @@ Absent block → headless disabled (the default; fully backward compatible).
 ### `[mcp]`
 
 Optional. When `enabled = true`, the server mounts the Model Context Protocol
-endpoint at `POST /mcp`, exposing the same 60 tools as the `lesstruct-mcp`
+endpoint at `POST /mcp`, exposing the same 66 tools as the `lesstruct-mcp`
 stdio binary over **Streamable HTTP**. A remote MCP host then drives the site
 with a Bearer API key — no local binary, no separate port.
 
@@ -827,7 +847,7 @@ A `[[role]]` entry either **overrides** a built-in (except `Admin`) or **adds** 
 | Key | Type | Required | Description |
 |-----|------|----------|-------------|
 | `name` | `string` | yes | Role name stored in `users.role`. 1-200 characters. `Admin` is reserved and rejected. |
-| `post_types` | `[]string` | no | Post-type slugs the role may manage (own-content CRUD). Each must reference a post type defined in this file — a typo fails closed at startup. |
+| `post_types` | `[]string` | no | Post-type slugs the role may manage (own-content CRUD). Each must reference a registered post type (defined in this file or created at runtime) — a typo fails closed at startup. |
 | `publish` | `bool` | no | When `true`, the role may publish content directly; otherwise content is saved as a draft (admins publish). |
 | `media` | `bool` | no | When `true`, the role may upload and generate media. |
 | `comments` | `bool` | no | When `true`, the role may post comments. |

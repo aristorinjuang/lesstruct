@@ -11,6 +11,10 @@ import (
 )
 
 const (
+	// MaxFeedbackItems caps one revision request's feedback list.
+	MaxFeedbackItems = 20
+	// MaxFeedbackItemRunes caps one feedback item at 500 characters.
+	MaxFeedbackItemRunes = 500
 	// maxBriefRunes caps the natural-language brief at 5,000 characters.
 	maxBriefRunes = 5000
 	// maxProjectNameRunes bounds the module name length (2–44 runes).
@@ -51,6 +55,10 @@ var (
 	ErrProjectExists = errors.New("project exists")
 	// ErrProjectNotFound reports a lookup for a missing project.
 	ErrProjectNotFound = errors.New("project not found")
+	// ErrProjectNotGenerated reports a revision of a project dir with
+	// no project.json manifest: only a generated (manifested) project
+	// can be revised.
+	ErrProjectNotGenerated = errors.New("project not generated")
 	// ErrGenerationUnavailable reports generation without an AI key.
 	ErrGenerationUnavailable = errors.New("generation unavailable")
 	// ErrInvalidSurfaces reports an unknown surface declaration.
@@ -76,6 +84,20 @@ var (
 	ErrConfirmationRequired = errors.New("confirmation required")
 	// ErrApplyFailed reports an apply whose writes or verification failed.
 	ErrApplyFailed = errors.New("apply failed")
+	// ErrInvalidFeedback reports an empty, oversized, or over-long
+	// revision feedback list.
+	ErrInvalidFeedback = errors.New("invalid feedback")
+	// ErrRevisionNotFound reports a restore of a revision that was
+	// pruned or never existed.
+	ErrRevisionNotFound = errors.New("revision not found")
+	// ErrReviseTooLarge reports previous files too large to revise
+	// whole within the prompt budget.
+	ErrReviseTooLarge = errors.New("previous files too large to revise")
+	// ErrReviseSurfacesChanged reports a revision whose envelope changed
+	// the declared surfaces from the previous revision: a revision keeps
+	// its declared surfaces, so the change is refused before repair spend
+	// when it is the only problem.
+	ErrReviseSurfacesChanged = errors.New("revision changes declared surfaces")
 )
 
 // ModuleSources is the prompt grounding: the distilled kernel contract, the
@@ -124,6 +146,16 @@ type Project struct {
 	Surfaces  []string
 	Files     map[string]string
 	Rationale string
+	// Revision is the installed revision number (1 for a fresh
+	// install); RevisedAt is when that revision was installed.
+	Revision  int
+	RevisedAt time.Time
+	// ManifestMissing marks a project dir the store read with no
+	// project.json manifest (a hand-placed tree). A revision must
+	// refuse it rather than invent a manifest for it; the zero value
+	// (a generated project, or one a store built in memory) reads as
+	// manifested.
+	ManifestMissing bool
 }
 
 // NewProject assembles a project from its validated parts.
@@ -151,6 +183,11 @@ type InstalledProject struct {
 	CreatedAt time.Time
 	Source    string
 	Applied   bool
+	// Revision is the installed revision number (1 for a fresh
+	// install or a pre-revision manifest); RevisedAt is when that
+	// revision was installed (zero for a fresh install).
+	Revision  int
+	RevisedAt time.Time
 }
 
 // NewInstalledProject assembles an installed-project projection.
@@ -172,6 +209,24 @@ func NewInstalledProject(
 	}
 }
 
+// Revision is one kept version of an installed project: its number, when
+// it became current, and the feedback that produced it (empty for the
+// original install).
+type Revision struct {
+	Number    int
+	RevisedAt time.Time
+	Feedback  []string
+}
+
+// NewRevision assembles a revision record.
+func NewRevision(number int, revisedAt time.Time, feedback []string) Revision {
+	return Revision{
+		Number:    number,
+		RevisedAt: revisedAt,
+		Feedback:  feedback,
+	}
+}
+
 // ProjectManifest is the on-disk project.json metadata: identity, declared
 // surfaces, the kernel version the generated go.mod pins, and provenance.
 type ProjectManifest struct {
@@ -181,6 +236,20 @@ type ProjectManifest struct {
 	Generator     string    `json:"generator"`
 	CreatedAt     time.Time `json:"createdAt"`
 	Source        string    `json:"source"`
+	// Revision, RevisedAt, and Feedback describe the installed
+	// revision. Older manifests omit them and read as revision 1.
+	Revision  int       `json:"revision,omitempty"`
+	RevisedAt time.Time `json:"revisedAt"`
+	Feedback  []string  `json:"feedback,omitempty"`
+}
+
+// EffectiveRevision returns the manifest's revision number, reading a
+// missing or non-positive value as the original install (1).
+func (m ProjectManifest) EffectiveRevision() int {
+	if m.Revision < 1 {
+		return 1
+	}
+	return m.Revision
 }
 
 // NewProjectManifest assembles a manifest for an installed project.

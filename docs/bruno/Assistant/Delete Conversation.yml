@@ -1,0 +1,15 @@
+info:
+  name: Delete Conversation
+  type: http
+  seq: 6
+
+http:
+  method: DELETE
+  url: "{BASE_URL}/api/v1/assistant/conversations/{{ASSISTANT_CONVERSATION_ID}}"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

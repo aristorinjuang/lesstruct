@@ -512,12 +512,19 @@
 }
 
 /* Feature grid: fixed 3-up on wide screens (existing collapses below). Glyphs
-   give each card a visual anchor without per-feature icon assets. */
+   are Heroicons outline SVGs (site/layouts/_partials/icon/), matching the
+   admin panel's icon set; sized here so cards keep one rhythm. */
 .feature-glyph {
   display: inline-block;
-  font-size: 1.3rem;
   line-height: 1;
   margin-bottom: 0.55rem;
+  color: var(--gray-700);
+}
+
+.feature-glyph svg {
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
 }
 
 .feature-card {
@@ -528,7 +535,7 @@
   border-top-color: var(--color-link);
 }
 
-/* "Unlock the full potential of Lesstruct with Meta AI" strip on the landing.
+/* "Recommended Meta AI models" strip on the landing.
    A horizontal-scroll wrapper keeps the two-column table readable on small
    screens without breaking the page layout. */
 .landing-meta-ai {

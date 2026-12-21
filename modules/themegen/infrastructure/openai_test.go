@@ -72,6 +72,70 @@ func TestOpenAIThemeServiceGenerate(t *testing.T) {
 	}
 }
 
+func TestOpenAIThemeServiceRevise(t *testing.T) {
+	validResponse := `{"choices":[{"message":{"content":"{\"name\":\"candle-shop\",\"rationale\":\"Smaller.\",\"files\":{\"static/base.css\":\":root{--x:1}\"}}"}}]}`
+	malformed := `{"choices":[{"message":{"content":"not json"}}]}`
+
+	tests := []struct {
+		name      string
+		responses []string
+		wantName  string
+		wantCalls int
+		wantErr   bool
+	}{
+		{
+			name:      "success - revises theme",
+			responses: []string{validResponse},
+			wantName:  "candle-shop",
+			wantCalls: 1,
+		},
+		{
+			name:      "success - malformed answer retried once",
+			responses: []string{malformed, validResponse},
+			wantName:  "candle-shop",
+			wantCalls: 2,
+		},
+		{
+			name:      "error - malformed twice fails",
+			responses: []string{malformed, malformed},
+			wantCalls: 2,
+			wantErr:   true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var mu sync.Mutex
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				index := calls
+				calls++
+				mu.Unlock()
+				if index >= len(tt.responses) {
+					index = len(tt.responses) - 1
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(tt.responses[index]))
+			}))
+			defer server.Close()
+			svc := infrastructure.NewOpenAIThemeService("key", server.URL, "model")
+			previous := themegendomain.NewTheme("candle-shop", themegendomain.EditionBlog, map[string]string{"static/base.css": ":root{}"}, "")
+			brief := themegendomain.NewBrief("Revise candle-shop", "", false)
+			theme, err := svc.ReviseTheme(context.Background(), brief, themegendomain.ThemeSources{}, previous, []string{"make the header smaller"})
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.Equal(t, tt.wantCalls, calls)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantName, theme.Name)
+			assert.Equal(t, tt.wantCalls, calls)
+		})
+	}
+}
+
 // chatRequestCapture records the reasoning fields of one chat request.
 type chatRequestCapture struct {
 	ReasoningEffort     *string `json:"reasoning_effort"`

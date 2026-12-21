@@ -152,6 +152,10 @@ type Core struct {
 	// toolchain on PATH. The edition sets it during Wire; /api/health
 	// reports it.
 	ModuleApplyReady bool
+	// AssistantReady reports whether the assistant module is wired (a chat
+	// key resolves and the module was not disabled). The edition sets it
+	// during Wire; /api/health reports it.
+	AssistantReady bool
 
 	// Platform handlers every edition serves.
 	ContentHandler      *handlers.ContentHandler

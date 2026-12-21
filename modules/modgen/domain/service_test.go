@@ -13,12 +13,16 @@ import (
 )
 
 type fakeGeneration struct {
-	project   modgen.Project
-	err       error
-	repair    modgen.Project
-	repairErr error
-	repairSet bool
-	calls     int
+	project     modgen.Project
+	err         error
+	repair      modgen.Project
+	repairErr   error
+	repairSet   bool
+	calls       int
+	revised     modgen.Project
+	reviseErr   error
+	reviseCalls int
+	problems    []string
 }
 
 func (f *fakeGeneration) GenerateProject(_ context.Context, _ modgen.Brief, _ modgen.ModuleSources) (modgen.Project, error) {
@@ -28,8 +32,9 @@ func (f *fakeGeneration) GenerateProject(_ context.Context, _ modgen.Brief, _ mo
 	return f.project, nil
 }
 
-func (f *fakeGeneration) RepairProject(_ context.Context, _ modgen.Brief, _ modgen.ModuleSources, _ modgen.Project, _ []string) (modgen.Project, error) {
+func (f *fakeGeneration) RepairProject(_ context.Context, _ modgen.Brief, _ modgen.ModuleSources, _ modgen.Project, problems []string) (modgen.Project, error) {
 	f.calls++
+	f.problems = problems
 	if f.repairErr != nil {
 		return modgen.Project{}, f.repairErr
 	}
@@ -37,6 +42,17 @@ func (f *fakeGeneration) RepairProject(_ context.Context, _ modgen.Brief, _ modg
 		return f.repair, nil
 	}
 	return f.project, nil
+}
+
+func (f *fakeGeneration) ReviseProject(_ context.Context, _ modgen.Brief, _ modgen.ModuleSources, previous modgen.Project, _ []string) (modgen.Project, error) {
+	f.reviseCalls++
+	if f.reviseErr != nil {
+		return modgen.Project{}, f.reviseErr
+	}
+	if f.revised.Name != "" || len(f.revised.Files) > 0 {
+		return f.revised, nil
+	}
+	return previous, nil
 }
 
 type stubValidator struct {
@@ -49,13 +65,17 @@ func (s stubValidator) Validate(_ context.Context, _ modgen.Project) modgen.Vali
 
 type fakeStore struct {
 	projects     map[string]modgen.Project
+	snapshots    map[string]map[int]modgen.Project
 	installErr   error
 	listErr      error
 	listProjects bool
 }
 
 func newFakeStore() *fakeStore {
-	return &fakeStore{projects: map[string]modgen.Project{}}
+	return &fakeStore{
+		projects:  map[string]modgen.Project{},
+		snapshots: map[string]map[int]modgen.Project{},
+	}
 }
 
 func (f *fakeStore) Install(_ context.Context, project modgen.Project) error {
@@ -103,6 +123,51 @@ func (f *fakeStore) Zip(_ context.Context, name string) ([]byte, error) {
 		return nil, modgen.ErrProjectNotFound
 	}
 	return []byte("zip"), nil
+}
+
+func (f *fakeStore) Revise(_ context.Context, project modgen.Project, feedback []string) (modgen.Revision, error) {
+	current, ok := f.projects[project.Name]
+	if !ok {
+		return modgen.Revision{}, modgen.ErrProjectNotFound
+	}
+	if f.snapshots[project.Name] == nil {
+		f.snapshots[project.Name] = map[int]modgen.Project{}
+	}
+	f.snapshots[project.Name][current.Revision] = current
+	next := max(2, current.Revision+1)
+	project.Revision = next
+	f.projects[project.Name] = project
+	return modgen.NewRevision(next, current.RevisedAt, feedback), nil
+}
+
+func (f *fakeStore) Revisions(_ context.Context, name string) ([]modgen.Revision, error) {
+	if _, ok := f.projects[name]; !ok {
+		return nil, modgen.ErrProjectNotFound
+	}
+	result := make([]modgen.Revision, 0, len(f.snapshots[name]))
+	for number := range f.snapshots[name] {
+		result = append(result, modgen.NewRevision(number, f.projects[name].RevisedAt, nil))
+	}
+	return result, nil
+}
+
+func (f *fakeStore) RestoreRevision(_ context.Context, name string, number int) (modgen.Revision, error) {
+	current, ok := f.projects[name]
+	if !ok {
+		return modgen.Revision{}, modgen.ErrProjectNotFound
+	}
+	snapshot, ok := f.snapshots[name][number]
+	if !ok {
+		return modgen.Revision{}, modgen.ErrRevisionNotFound
+	}
+	if f.snapshots[name] == nil {
+		f.snapshots[name] = map[int]modgen.Project{}
+	}
+	f.snapshots[name][current.Revision] = current
+	restored := snapshot
+	restored.Revision = current.Revision + 1
+	f.projects[name] = restored
+	return modgen.NewRevision(restored.Revision, current.RevisedAt, nil), nil
 }
 
 func validServiceProject() modgen.Project {

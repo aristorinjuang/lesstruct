@@ -64,14 +64,6 @@ func TestModule_Routes(t *testing.T) {
 		wantErr    bool
 	}{
 		{
-			name:       "success - protected post types",
-			mount:      testutil.NewModule().RegisterRoutes,
-			method:     http.MethodGet,
-			target:     "/post_types",
-			wantStatus: http.StatusOK,
-			wantErr:    false,
-		},
-		{
 			name:       "error - roles without registry fails closed",
 			mount:      testutil.NewModule().RegisterRoutes,
 			method:     http.MethodGet,
@@ -125,6 +117,61 @@ func TestModule_AdminManifest(t *testing.T) {
 
 func denyAll(kernel.Principal, string) bool {
 	return false
+}
+
+// recordingRegistrar captures dual-route registrations for assertions.
+type recordingRegistrar struct {
+	routes map[string]string
+}
+
+func (r *recordingRegistrar) Get(pattern string, _ http.HandlerFunc) {
+	r.routes[http.MethodGet+" "+pattern] = pattern
+}
+
+func (r *recordingRegistrar) Post(pattern string, _ http.HandlerFunc) {
+	r.routes[http.MethodPost+" "+pattern] = pattern
+}
+
+func (r *recordingRegistrar) Put(pattern string, _ http.HandlerFunc) {
+	r.routes[http.MethodPut+" "+pattern] = pattern
+}
+
+func (r *recordingRegistrar) Delete(pattern string, _ http.HandlerFunc) {
+	r.routes[http.MethodDelete+" "+pattern] = pattern
+}
+
+func (r *recordingRegistrar) Patch(pattern string, _ http.HandlerFunc) {
+	r.routes[http.MethodPatch+" "+pattern] = pattern
+}
+
+func TestModule_DualRoutes(t *testing.T) {
+	tests := []struct {
+		name     string
+		expected []string
+	}{
+		{
+			name: "success - list and write surface mount dual-realm",
+			expected: []string{
+				"GET /api/v1/post_types",
+				"POST /api/v1/post_types",
+				"PUT /api/v1/post_types/{slug}",
+				"DELETE /api/v1/post_types/{slug}",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			registrar := &recordingRegistrar{routes: map[string]string{}}
+
+			testutil.NewModule().RegisterDualRoutes(registrar)
+
+			for _, want := range tt.expected {
+				assert.Contains(t, registrar.routes, want)
+			}
+			assert.Len(t, registrar.routes, len(tt.expected))
+		})
+	}
 }
 
 func TestModule_Options(t *testing.T) {

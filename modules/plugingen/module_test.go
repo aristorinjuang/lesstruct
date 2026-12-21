@@ -31,6 +31,10 @@ func (g stubBudgetGeneration) RepairProject(context.Context, plugingendomain.Bri
 	return g.project, nil
 }
 
+func (g stubBudgetGeneration) ReviseProject(context.Context, plugingendomain.Brief, plugingendomain.PluginSources, plugingendomain.Project, []string) (plugingendomain.Project, error) {
+	return g.project, nil
+}
+
 func (g stubBudgetGeneration) GenerationBudget() time.Duration {
 	return g.budget
 }

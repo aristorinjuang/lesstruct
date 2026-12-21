@@ -103,3 +103,9 @@ variables:
     value: ""
   - name: PAYMENT_ORDER_ID
     value: "1"
+  - name: ASSISTANT_CONVERSATION_ID
+    value: "1"
+  - name: ASSISTANT_MESSAGE_ID
+    value: "1"
+  - name: ASSISTANT_PROPOSAL_ID
+    value: "1"

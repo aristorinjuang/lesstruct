@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/aristorinjuang/lesstruct/pkg/apiv1"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -17,6 +18,13 @@ import (
 type moduleGenerateArgs struct {
 	Description string   `json:"description" jsonschema:"natural-language module brief (required, max 5,000 chars)"`
 	Surfaces    []string `json:"surfaces,omitempty" jsonschema:"kernel surfaces the module implements, e.g. [routes, migrations] (empty infers from the brief)"`
+}
+
+// moduleReviseArgs carries the `module_revise` payload: the project plus
+// the owner's feedback list.
+type moduleReviseArgs struct {
+	Name     string   `json:"name" jsonschema:"installed project name"`
+	Feedback []string `json:"feedback" jsonschema:"owner feedback items to apply (1-20, each max 500 chars)"`
 }
 
 // moduleDeleteArgs carries the `module_delete` payload. Deletion is refused
@@ -55,6 +63,7 @@ type moduleGenerated struct {
 	Valid     bool     `json:"valid"`
 	Findings  []string `json:"findings,omitempty"`
 	FileNames []string `json:"fileNames"`
+	Revision  int      `json:"revision,omitempty"`
 }
 
 // registerModuleTools adds the AI module generation tools to ms. Generation can
@@ -68,6 +77,10 @@ func registerModuleTools(ms *mcp.Server, c *client.Client) {
 		Name:        "module_generate",
 		Description: "Generate a validated Tier 1 Go module project from a natural-language brief (admin only, can take minutes). Stages as inert source under modules-gen/ — download the zip via lesstruct-cli, copy into modules/<name>/, wire a custom edition, and rebuild. Returns name, rationale, validation, and file paths (not contents).",
 	}, makeModuleGenerateHandler(c))
+	mcp.AddTool(ms, &mcp.Tool{
+		Name:        "module_revise",
+		Description: "Revise an installed module project from owner feedback (admin only, can take minutes). Applies exactly the feedback and keeps everything else, installing a new revision; earlier revisions are kept on disk (no HTTP restore endpoint — only the assistant undo restores one). Returns name, rationale, validation, revision, and file paths (not contents).",
+	}, makeModuleReviseHandler(c))
 	mcp.AddTool(ms, &mcp.Tool{
 		Name:        "module_projects",
 		Description: "List generated module projects with surfaces and file counts.",
@@ -135,6 +148,71 @@ func makeModuleGenerateHandler(
 			Surfaces:  payload.Project.Surfaces,
 			Rationale: payload.Project.Rationale,
 			Valid:     payload.Validation.Valid,
+		}
+		for _, finding := range payload.Validation.Findings {
+			generated.Findings = append(generated.Findings, finding.Severity+": "+finding.Message)
+		}
+		for name := range payload.Project.Files {
+			generated.FileNames = append(generated.FileNames, name)
+		}
+		slices.Sort(generated.FileNames)
+		return toolJSON(generated), nil, nil
+	}
+}
+
+// makeModuleReviseHandler returns the `module_revise` handler.
+func makeModuleReviseHandler(
+	c *client.Client,
+) func(context.Context, *mcp.CallToolRequest, moduleReviseArgs) (*mcp.CallToolResult, any, error) {
+	return func(
+		ctx context.Context,
+		_ *mcp.CallToolRequest,
+		args moduleReviseArgs,
+	) (*mcp.CallToolResult, any, error) {
+		if strings.TrimSpace(args.Name) == "" {
+			return toolError(fmt.Errorf("INVALID_NAME: project name is required")), nil, nil
+		}
+		if len(args.Feedback) == 0 {
+			return toolError(fmt.Errorf("VALIDATION_ERROR: feedback is required")), nil, nil
+		}
+		data, _, err := c.ReviseModule(ctx, strings.TrimSpace(args.Name), client.ReviseModuleRequest{
+			Feedback: args.Feedback,
+		})
+		if err != nil {
+			var apiErr *client.APIError
+			if errors.As(err, &apiErr) {
+				if reason := firstErrorFinding(apiErr.Details); reason != "" {
+					return toolError(fmt.Errorf("GENERATION_FAILED: %s", reason)), nil, nil
+				}
+			}
+			return toolError(err), nil, nil
+		}
+		var payload struct {
+			Project struct {
+				Name      string            `json:"name"`
+				Surfaces  []string          `json:"surfaces"`
+				Rationale string            `json:"rationale"`
+				Files     map[string]string `json:"files"`
+			} `json:"project"`
+			Validation struct {
+				Valid    bool `json:"valid"`
+				Findings []struct {
+					Rule     string `json:"rule"`
+					Severity string `json:"severity"`
+					Message  string `json:"message"`
+				} `json:"findings"`
+			} `json:"validation"`
+			Revision int `json:"revision"`
+		}
+		if err := json.Unmarshal(data, &payload); err != nil {
+			return toolError(fmt.Errorf("INTERNAL_ERROR: server returned an undecodable project: %w", err)), nil, nil
+		}
+		generated := moduleGenerated{
+			Name:      payload.Project.Name,
+			Surfaces:  payload.Project.Surfaces,
+			Rationale: payload.Project.Rationale,
+			Valid:     payload.Validation.Valid,
+			Revision:  payload.Revision,
 		}
 		for _, finding := range payload.Validation.Findings {
 			generated.Findings = append(generated.Findings, finding.Severity+": "+finding.Message)

@@ -370,6 +370,90 @@ func (_c *MockPluginService_List_Call) RunAndReturn(run func(ctx context.Context
 	return _c
 }
 
+// Revise provides a mock function for the type MockPluginService
+func (_mock *MockPluginService) Revise(ctx context.Context, name string, feedback []string) (plugingen.Project, plugingen.ValidationReport, plugingen.Revision, error) {
+	ret := _mock.Called(ctx, name, feedback)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Revise")
+	}
+
+	var r0 plugingen.Project
+	var r1 plugingen.ValidationReport
+	var r2 plugingen.Revision
+	var r3 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, []string) (plugingen.Project, plugingen.ValidationReport, plugingen.Revision, error)); ok {
+		return returnFunc(ctx, name, feedback)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, []string) plugingen.Project); ok {
+		r0 = returnFunc(ctx, name, feedback)
+	} else {
+		r0 = ret.Get(0).(plugingen.Project)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, []string) plugingen.ValidationReport); ok {
+		r1 = returnFunc(ctx, name, feedback)
+	} else {
+		r1 = ret.Get(1).(plugingen.ValidationReport)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, string, []string) plugingen.Revision); ok {
+		r2 = returnFunc(ctx, name, feedback)
+	} else {
+		r2 = ret.Get(2).(plugingen.Revision)
+	}
+	if returnFunc, ok := ret.Get(3).(func(context.Context, string, []string) error); ok {
+		r3 = returnFunc(ctx, name, feedback)
+	} else {
+		r3 = ret.Error(3)
+	}
+	return r0, r1, r2, r3
+}
+
+// MockPluginService_Revise_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Revise'
+type MockPluginService_Revise_Call struct {
+	*mock.Call
+}
+
+// Revise is a helper method to define mock.On call
+//   - ctx context.Context
+//   - name string
+//   - feedback []string
+func (_e *MockPluginService_Expecter) Revise(ctx any, name any, feedback any) *MockPluginService_Revise_Call {
+	return &MockPluginService_Revise_Call{Call: _e.mock.On("Revise", ctx, name, feedback)}
+}
+
+func (_c *MockPluginService_Revise_Call) Run(run func(ctx context.Context, name string, feedback []string)) *MockPluginService_Revise_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 []string
+		if args[2] != nil {
+			arg2 = args[2].([]string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockPluginService_Revise_Call) Return(project plugingen.Project, validationReport plugingen.ValidationReport, revision plugingen.Revision, err error) *MockPluginService_Revise_Call {
+	_c.Call.Return(project, validationReport, revision, err)
+	return _c
+}
+
+func (_c *MockPluginService_Revise_Call) RunAndReturn(run func(ctx context.Context, name string, feedback []string) (plugingen.Project, plugingen.ValidationReport, plugingen.Revision, error)) *MockPluginService_Revise_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Zip provides a mock function for the type MockPluginService
 func (_mock *MockPluginService) Zip(ctx context.Context, name string) ([]byte, error) {
 	ret := _mock.Called(ctx, name)

@@ -45,6 +45,13 @@ func (f *fakeService) Generate(ctx context.Context, _ plugingendomain.Brief) (pl
 	return f.project, plugingendomain.NewValidationReport(true, nil), nil
 }
 
+func (f *fakeService) Revise(_ context.Context, _ string, _ []string) (plugingendomain.Project, plugingendomain.ValidationReport, plugingendomain.Revision, error) {
+	if f.err != nil {
+		return plugingendomain.Project{}, plugingendomain.ValidationReport{}, plugingendomain.Revision{}, f.err
+	}
+	return f.project, plugingendomain.NewValidationReport(true, nil), plugingendomain.NewRevision(2, time.Time{}, nil), nil
+}
+
 func (f *fakeService) Build(_ context.Context, _ string) (plugingendomain.BuildResult, error) {
 	f.buildCalls.Add(1)
 	if f.blockBuild != nil {

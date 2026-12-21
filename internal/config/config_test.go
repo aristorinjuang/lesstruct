@@ -715,3 +715,338 @@ func TestLoad_GeneratorReasoningBudgets(t *testing.T) {
 		})
 	}
 }
+
+func clearAssistantEnv(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{
+		"AI_ASSISTANT_API_KEY",
+		"AI_ASSISTANT_BASE_URL",
+		"AI_ASSISTANT_MODEL",
+		"AI_ASSISTANT_REASONING_EFFORT",
+		"AI_ASSISTANT_MAX_COMPLETION_TOKENS",
+		"AI_TEXT_GENERATION_API_KEY",
+		"AI_TEXT_GENERATION_BASE_URL",
+		"AI_TEXT_GENERATION_MODEL",
+		"ASSISTANT_ENABLED",
+		"ASSISTANT_MAX_READ_ROUNDS",
+		"ASSISTANT_MAX_CONTEXT_MESSAGES",
+		"ASSISTANT_DAILY_TOKENS",
+		"ASSISTANT_MAX_CONVERSATIONS_PER_USER",
+		"ASSISTANT_SENDS_PER_MINUTE",
+	} {
+		_ = os.Unsetenv(key)
+	}
+}
+
+func TestLoad_AssistantSettings(t *testing.T) {
+	tests := []struct {
+		name        string
+		setupEnv    func(*testing.T)
+		wantErr     bool
+		errMsg      string
+		checkConfig func(*testing.T, *appconfig.Config)
+	}{
+		{
+			name: "success - defaults when nothing is configured",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				clearAssistantEnv(t)
+			},
+			wantErr: false,
+			checkConfig: func(t *testing.T, cfg *appconfig.Config) {
+				assert.Equal(t, 3, cfg.AssistantMaxReadRounds)
+				assert.Equal(t, 30, cfg.AssistantMaxContextMessages)
+				assert.Equal(t, 0, cfg.AssistantDailyTokens)
+				assert.Equal(t, 20, cfg.AssistantMaxConversationsPerUser)
+				assert.Equal(t, 10, cfg.AssistantSendsPerMinute)
+				assert.Equal(t, 4096, cfg.EffectiveAssistantMaxCompletionTokens())
+				assert.Equal(t, appconfig.ReasoningEffortLow, cfg.EffectiveAssistantReasoningEffort())
+				assert.False(t, cfg.IsAssistantEnabled())
+			},
+		},
+		{
+			name: "success - configured limits and budget load",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				clearAssistantEnv(t)
+				t.Setenv("ASSISTANT_MAX_READ_ROUNDS", "5")
+				t.Setenv("ASSISTANT_MAX_CONTEXT_MESSAGES", "12")
+				t.Setenv("ASSISTANT_DAILY_TOKENS", "100000")
+				t.Setenv("ASSISTANT_MAX_CONVERSATIONS_PER_USER", "7")
+				t.Setenv("ASSISTANT_SENDS_PER_MINUTE", "3")
+				t.Setenv("AI_ASSISTANT_MAX_COMPLETION_TOKENS", "2048")
+				t.Setenv("AI_ASSISTANT_REASONING_EFFORT", "HIGH")
+			},
+			wantErr: false,
+			checkConfig: func(t *testing.T, cfg *appconfig.Config) {
+				assert.Equal(t, 5, cfg.AssistantMaxReadRounds)
+				assert.Equal(t, 12, cfg.AssistantMaxContextMessages)
+				assert.Equal(t, 100000, cfg.AssistantDailyTokens)
+				assert.Equal(t, 7, cfg.AssistantMaxConversationsPerUser)
+				assert.Equal(t, 3, cfg.AssistantSendsPerMinute)
+				assert.Equal(t, 2048, cfg.EffectiveAssistantMaxCompletionTokens())
+				assert.Equal(t, appconfig.ReasoningEffortHigh, cfg.EffectiveAssistantReasoningEffort())
+			},
+		},
+		{
+			name: "success - assistant key enables with dedicated settings winning",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				clearAssistantEnv(t)
+				t.Setenv("AI_ASSISTANT_API_KEY", "assistant-key")
+				t.Setenv("AI_TEXT_GENERATION_API_KEY", "shared-key")
+				t.Setenv("AI_ASSISTANT_BASE_URL", "https://assistant.example")
+				t.Setenv("AI_TEXT_GENERATION_BASE_URL", "https://shared.example")
+				t.Setenv("AI_ASSISTANT_MODEL", "assistant-model")
+				t.Setenv("AI_TEXT_GENERATION_MODEL", "shared-model")
+			},
+			wantErr: false,
+			checkConfig: func(t *testing.T, cfg *appconfig.Config) {
+				assert.True(t, cfg.IsAssistantEnabled())
+				assert.Equal(t, "https://assistant.example", cfg.EffectiveAssistantBaseURL())
+				assert.Equal(t, "assistant-model", cfg.EffectiveAssistantModel())
+			},
+		},
+		{
+			name: "success - text generation key enables with shared fallback values",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				clearAssistantEnv(t)
+				t.Setenv("AI_TEXT_GENERATION_API_KEY", "shared-key")
+				t.Setenv("AI_TEXT_GENERATION_BASE_URL", "https://shared.example")
+				t.Setenv("AI_TEXT_GENERATION_MODEL", "shared-model")
+			},
+			wantErr: false,
+			checkConfig: func(t *testing.T, cfg *appconfig.Config) {
+				assert.True(t, cfg.IsAssistantEnabled())
+				assert.Equal(t, "https://shared.example", cfg.EffectiveAssistantBaseURL())
+				assert.Equal(t, "shared-model", cfg.EffectiveAssistantModel())
+			},
+		},
+		{
+			name: "success - disabled gate hides the assistant despite a key",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				clearAssistantEnv(t)
+				t.Setenv("AI_ASSISTANT_API_KEY", "assistant-key")
+				t.Setenv("ASSISTANT_ENABLED", "false")
+			},
+			wantErr: false,
+			checkConfig: func(t *testing.T, cfg *appconfig.Config) {
+				assert.False(t, cfg.IsAssistantEnabled())
+			},
+		},
+		{
+			name: "error - zero max read rounds refused",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				clearAssistantEnv(t)
+				t.Setenv("ASSISTANT_MAX_READ_ROUNDS", "0")
+			},
+			wantErr: true,
+			errMsg:  "ASSISTANT_MAX_READ_ROUNDS must be at least 1",
+		},
+		{
+			name: "error - zero max context messages refused",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				clearAssistantEnv(t)
+				t.Setenv("ASSISTANT_MAX_CONTEXT_MESSAGES", "0")
+			},
+			wantErr: true,
+			errMsg:  "ASSISTANT_MAX_CONTEXT_MESSAGES must be at least 1",
+		},
+		{
+			name: "error - negative daily tokens refused",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				clearAssistantEnv(t)
+				t.Setenv("ASSISTANT_DAILY_TOKENS", "-1")
+			},
+			wantErr: true,
+			errMsg:  "ASSISTANT_DAILY_TOKENS must not be negative",
+		},
+		{
+			name: "error - zero max conversations per user refused",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				clearAssistantEnv(t)
+				t.Setenv("ASSISTANT_MAX_CONVERSATIONS_PER_USER", "0")
+			},
+			wantErr: true,
+			errMsg:  "ASSISTANT_MAX_CONVERSATIONS_PER_USER must be at least 1",
+		},
+		{
+			name: "error - zero sends per minute refused",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				clearAssistantEnv(t)
+				t.Setenv("ASSISTANT_SENDS_PER_MINUTE", "0")
+			},
+			wantErr: true,
+			errMsg:  "ASSISTANT_SENDS_PER_MINUTE must be at least 1",
+		},
+		{
+			name: "error - non-numeric assistant output budget fails closed",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				clearAssistantEnv(t)
+				t.Setenv("AI_ASSISTANT_MAX_COMPLETION_TOKENS", "32k")
+			},
+			wantErr: true,
+			errMsg:  "AI_ASSISTANT_MAX_COMPLETION_TOKENS must be an integer",
+		},
+		{
+			name: "error - zero assistant output budget fails closed",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				clearAssistantEnv(t)
+				t.Setenv("AI_ASSISTANT_MAX_COMPLETION_TOKENS", "0")
+			},
+			wantErr: true,
+			errMsg:  "AI_ASSISTANT_MAX_COMPLETION_TOKENS must be positive",
+		},
+		{
+			name: "error - unknown assistant reasoning effort fails closed",
+			setupEnv: func(t *testing.T) {
+				t.Setenv("JWT_SECRET", "test-secret-key-that-is-at-least-32-characters-long")
+				clearAssistantEnv(t)
+				t.Setenv("AI_ASSISTANT_REASONING_EFFORT", "turbo")
+			},
+			wantErr: true,
+			errMsg:  "AI_ASSISTANT_REASONING_EFFORT must be",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.setupEnv(t)
+			cfg, err := appconfig.Load()
+
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.errMsg)
+				return
+			}
+			require.NoError(t, err)
+
+			if tt.checkConfig != nil {
+				tt.checkConfig(t, cfg)
+			}
+		})
+	}
+}
+
+func TestAssistantEffectiveHelpers(t *testing.T) {
+	tests := []struct {
+		name        string
+		cfg         appconfig.Config
+		wantEnabled bool
+		wantBaseURL string
+		wantModel   string
+		wantEffort  string
+		wantTokens  int
+	}{
+		{
+			name:        "success - nothing set falls back to defaults",
+			cfg:         appconfig.Config{},
+			wantEnabled: false,
+			wantBaseURL: "",
+			wantModel:   "gpt-5-mini",
+			wantEffort:  appconfig.ReasoningEffortLow,
+			wantTokens:  4096,
+		},
+		{
+			name: "success - gate on with assistant key only enables",
+			cfg: appconfig.Config{
+				AssistantEnabled:  true,
+				AIAssistantAPIKey: "assistant-key",
+			},
+			wantEnabled: true,
+			wantBaseURL: "",
+			wantModel:   "gpt-5-mini",
+			wantEffort:  appconfig.ReasoningEffortLow,
+			wantTokens:  4096,
+		},
+		{
+			name: "success - gate on with text generation key only enables",
+			cfg: appconfig.Config{
+				AssistantEnabled:       true,
+				AITextGenerationAPIKey: "shared-key",
+			},
+			wantEnabled: true,
+			wantBaseURL: "",
+			wantModel:   "gpt-5-mini",
+			wantEffort:  appconfig.ReasoningEffortLow,
+			wantTokens:  4096,
+		},
+		{
+			name: "success - disabled gate wins over both keys",
+			cfg: appconfig.Config{
+				AssistantEnabled:       false,
+				AIAssistantAPIKey:      "assistant-key",
+				AITextGenerationAPIKey: "shared-key",
+			},
+			wantEnabled: false,
+			wantBaseURL: "",
+			wantModel:   "gpt-5-mini",
+			wantEffort:  appconfig.ReasoningEffortLow,
+			wantTokens:  4096,
+		},
+		{
+			name: "success - dedicated values win and effort normalizes",
+			cfg: appconfig.Config{
+				AssistantEnabled:               true,
+				AIAssistantAPIKey:              "assistant-key",
+				AIAssistantBaseURL:             "https://assistant.example",
+				AITextGenerationBaseURL:        "https://shared.example",
+				AIAssistantModel:               "assistant-model",
+				AITextGenerationModel:          "shared-model",
+				AIAssistantReasoningEffort:     "HIGH",
+				AIAssistantMaxCompletionTokens: 1234,
+			},
+			wantEnabled: true,
+			wantBaseURL: "https://assistant.example",
+			wantModel:   "assistant-model",
+			wantEffort:  appconfig.ReasoningEffortHigh,
+			wantTokens:  1234,
+		},
+		{
+			name: "success - shared text generation values are the fallback",
+			cfg: appconfig.Config{
+				AssistantEnabled:        true,
+				AITextGenerationAPIKey:  "shared-key",
+				AITextGenerationBaseURL: "https://shared.example",
+				AITextGenerationModel:   "shared-model",
+			},
+			wantEnabled: true,
+			wantBaseURL: "https://shared.example",
+			wantModel:   "shared-model",
+			wantEffort:  appconfig.ReasoningEffortLow,
+			wantTokens:  4096,
+		},
+		{
+			name: "success - non-positive token budget falls back to the default",
+			cfg: appconfig.Config{
+				AssistantEnabled:               true,
+				AIAssistantAPIKey:              "assistant-key",
+				AIAssistantMaxCompletionTokens: -5,
+			},
+			wantEnabled: true,
+			wantBaseURL: "",
+			wantModel:   "gpt-5-mini",
+			wantEffort:  appconfig.ReasoningEffortLow,
+			wantTokens:  4096,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.wantEnabled, tt.cfg.IsAssistantEnabled())
+			assert.Equal(t, tt.wantBaseURL, tt.cfg.EffectiveAssistantBaseURL())
+			assert.Equal(t, tt.wantModel, tt.cfg.EffectiveAssistantModel())
+			assert.Equal(t, tt.wantEffort, tt.cfg.EffectiveAssistantReasoningEffort())
+			assert.Equal(t, tt.wantTokens, tt.cfg.EffectiveAssistantMaxCompletionTokens())
+		})
+	}
+}

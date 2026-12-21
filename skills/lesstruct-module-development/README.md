@@ -7,7 +7,7 @@ the binary (`modules/<name>/`, each its own Go module) against the
 source tree); it does not work from an installed binary's `themes/` or
 `plugins/` directories.
 
-**Muse Code is the reference host** (Plan Mode + Wonder/Spark lanes);
+**Muse Code is the reference host** (Plan Mode + Wonder/Ember lanes);
 the procedure stays portable to other agents. See
 [`references/install-paths.md`](references/install-paths.md) for the
 Muse-first install.

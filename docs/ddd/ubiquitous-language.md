@@ -15,6 +15,7 @@
 |---|---|---|
 | Content item | One authored document in one language. The aggregate root of publishing. | `contentdomain.Content` |
 | Post type | A content category with its own field schema (`post`, `page`, custom slugs). | `PostType` / `post_type` |
+| Source | Where a post type definition came from: built-in, config file, module code, or created at runtime — the only kind editable at runtime. | `PostType.Source` / `PostTypeSource` |
 | Custom field | Author-editable data declared by a post type. | `customfield.FieldSchema` |
 | System field | A field owned by a plugin or module, hidden from authors and protected from edits. | `FieldSchema.System` |
 | Field schema | The declaration (type, required, bounds, options) that validates a field value. | `customfield.FieldSchema` |
@@ -179,6 +180,23 @@
 | Capability resolver | Fail-closed mapping from principal to capability set. | `kernel.CapabilityResolver` |
 | Migrator | A module's versioned schema migrations. | `kernel.Migrator` |
 | Site identity | The operator-configured name, logo, and favicon shared by every public page and passed to themes as `SiteConfig`. | `config.SiteConfig` |
+
+## Assistant
+
+| Term | Meaning | Code name |
+|---|---|---|
+| Site brief | What the assistant knows about this site: business, audience, tone, look, must-haves, avoid. Stored once per site, editable by the owner. | `assistant.SiteBrief` |
+| Conversation | One thread, owned by one admin user. | `assistant.Conversation` |
+| Turn | The work triggered by one owner message: model calls, read tools, and at most one proposal. Runs as a background job. | `Service.RunTurn` |
+| Action | The model's request to call a tool, parsed from its action line. | `assistant.Action` |
+| Tool | One thing the assistant can do: look something up (read) or change the site (change). | `tools.ReadTool` / `tools.ChangeTool` |
+| Proposal | A change the assistant suggests. Waits for the owner; states `proposed → applying → applied/failed`, plus `rejected` and `undone`. | `assistant.Proposal` |
+| Change set | The human list of what a proposal adds, changes, or removes. | `Proposal.Changes` |
+| Fingerprint | What a plan was planned against (e.g. `theme:candle-shop:rev3`); confirm compares it with present state — a mismatch is a stale proposal. | `Proposal.Fingerprint` |
+| Follow-up | A one-click next step on an applied proposal, such as activating a generated theme. The click is the confirmation. | `Plan` followups / `ApplyOutcome.Followups` |
+| Revision | A new version of a generated theme, plugin, or module. Earlier revisions are kept by the originating generator. | generator-owned |
+| Feedback | The owner's requested changes for a revision: 1–20 items, each 1–500 characters once trimmed. Applied exactly; everything else stays as it is. | `feedback` |
+| Undo | The recorded reversal of an applied proposal, run on one click. | `Proposal.Undo` |
 
 ## Naming rules
 

@@ -72,6 +72,65 @@ func TestModuleToolsGenerate(t *testing.T) {
 	}
 }
 
+func TestModuleToolsRevise(t *testing.T) {
+	reviseBody := `{"data":{"project":{"name":"forum","surfaces":["routes"],"rationale":"Health route.","files":{"go.mod":"module x","module.go":"package forum"}},"validation":{"valid":true,"findings":[]},"revision":2}}`
+
+	tests := []struct {
+		name     string
+		args     map[string]any
+		body     string
+		status   int
+		wantErr  bool
+		wantText []string
+	}{
+		{
+			name:     "success - returns revision without file bodies",
+			args:     map[string]any{"name": "forum", "feedback": []any{"add a health route"}},
+			body:     reviseBody,
+			status:   http.StatusOK,
+			wantText: []string{`"name":"forum"`, `"revision":2`},
+		},
+		{
+			name:     "success - a padded name is trimmed before the call",
+			args:     map[string]any{"name": " forum ", "feedback": []any{"add a health route"}},
+			body:     reviseBody,
+			status:   http.StatusOK,
+			wantText: []string{`"name":"forum"`, `"revision":2`},
+		},
+		{
+			name:     "error - a whitespace-only name is refused",
+			args:     map[string]any{"name": "  ", "feedback": []any{"add a health route"}},
+			body:     reviseBody,
+			status:   http.StatusOK,
+			wantErr:  true,
+			wantText: []string{"project name is required"},
+		},
+		{
+			name:     "error - missing feedback is refused",
+			args:     map[string]any{"name": "forum", "feedback": []any{}},
+			body:     reviseBody,
+			status:   http.StatusOK,
+			wantErr:  true,
+			wantText: []string{"feedback is required"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := &backendHandler{body: tt.body, status: tt.status}
+			csess := testSession(t, h)
+			text, isErr := callTool(t, csess, "module_revise", tt.args)
+			assert.Equal(t, tt.wantErr, isErr)
+			for _, want := range tt.wantText {
+				assert.Contains(t, text, want)
+			}
+			if !tt.wantErr {
+				assert.Equal(t, "/api/v1/modgen/projects/forum/revise", h.gotPath)
+			}
+		})
+	}
+}
+
 func TestModuleToolsManage(t *testing.T) {
 	tests := []struct {
 		name        string

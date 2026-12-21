@@ -2,6 +2,11 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useCommentsStore } from '@/stores/domain/comments'
+import { useAssistantStore } from '@/stores/domain/assistant'
+import { useConfig } from '@/composables/useConfig'
+import { useAuth } from '@/composables/useAuth'
+import { useRoleStore } from '@/stores/domain/role'
+import { assistantStrings } from '@/utils/assistantStrings'
 import { useConfirmationDialog } from '@/composables/useConfirmationDialog'
 import ConfirmationDialog from '@/components/organisms/ConfirmationDialog.vue'
 import Button from '@/components/atoms/Button.vue'
@@ -15,6 +20,22 @@ interface Props {
 const props = defineProps<Props>()
 const router = useRouter()
 const commentsStore = useCommentsStore()
+const assistantStore = useAssistantStore()
+const { assistantEnabled } = useConfig()
+const { role } = useAuth()
+const roleStore = useRoleStore()
+
+// The assistant dock only exists for administrators on sites where
+// it is enabled; the reply action follows the same gate.
+const showAssistantReply = computed(() => {
+  if (!assistantEnabled.value) return false
+  if (roleStore.me) return roleStore.me.isAdmin
+  return role.value?.toLowerCase() === 'admin'
+})
+
+function replyWithAssistant(comment: Comment) {
+  assistantStore.requestCommentReply({ id: comment.id })
+}
 
 const isLoading = ref(false)
 const error = ref('')
@@ -241,6 +262,15 @@ function viewPublicContent() {
             @click="markAsSpam(comment)"
           >
             Spam
+          </Button>
+          <Button
+            v-if="showAssistantReply"
+            type="button"
+            variant="neutral"
+            size="small"
+            @click="replyWithAssistant(comment)"
+          >
+            {{ assistantStrings.replyWithAssistant }}
           </Button>
           <Button
             type="button"

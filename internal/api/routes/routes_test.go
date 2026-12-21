@@ -396,6 +396,7 @@ func setupTestRouterWithOptions(t *testing.T, headlessEnabled bool, mcpEnabled b
 		"local",
 		middleware.NewCapabilityResolver(role.NewService()),
 		moduleRegistry,
+		false,
 	)
 	return r, deps
 }
@@ -569,6 +570,7 @@ func TestSetup(t *testing.T) {
 		"local",
 		middleware.NewCapabilityResolver(role.NewService()),
 		nil,
+		false,
 	)
 
 	assert.NotNil(t, r, "Setup() returned nil router")
@@ -587,6 +589,11 @@ func (s *testThemGenSurface) Generate(w http.ResponseWriter, _ *http.Request) {
 
 func (s *testThemGenSurface) GenerateStatus(w http.ResponseWriter, _ *http.Request) {
 	s.last = "generate-status"
+	w.WriteHeader(http.StatusOK)
+}
+
+func (s *testThemGenSurface) Revise(w http.ResponseWriter, _ *http.Request) {
+	s.last = "revise"
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -678,6 +685,14 @@ func TestThemGenRoutesMounted(t *testing.T) {
 			withAuth:   true,
 			wantStatus: http.StatusOK,
 			wantLast:   "generate-status",
+		},
+		{
+			name:       "success - revise mounted",
+			method:     http.MethodPost,
+			target:     "/api/v1/themegen/themes/midnight-serif/revise",
+			withAuth:   true,
+			wantStatus: http.StatusOK,
+			wantLast:   "revise",
 		},
 		{
 			name:       "error - anonymous generate status is unauthorized",
@@ -850,6 +865,14 @@ func TestThemGenManagementMountedWithoutFlag(t *testing.T) {
 			wantErr:    true,
 		},
 		{
+			name:       "error - revise unmounted",
+			method:     http.MethodPost,
+			target:     "/api/v1/themegen/themes/midnight-serif/revise",
+			withAuth:   true,
+			wantStatus: http.StatusNotFound,
+			wantErr:    true,
+		},
+		{
 			name:       "error - preview unmounted",
 			method:     http.MethodPost,
 			target:     "/api/v1/themegen/themes/midnight-serif/preview",
@@ -927,6 +950,11 @@ type testPlugGenSurface struct {
 
 func (s *testPlugGenSurface) Generate(w http.ResponseWriter, _ *http.Request) {
 	s.last = "generate"
+	w.WriteHeader(http.StatusOK)
+}
+
+func (s *testPlugGenSurface) Revise(w http.ResponseWriter, _ *http.Request) {
+	s.last = "revise"
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -1014,6 +1042,14 @@ func TestPlugGenRoutesMounted(t *testing.T) {
 			withAuth:   true,
 			wantStatus: http.StatusOK,
 			wantLast:   "build-status",
+		},
+		{
+			name:       "success - revise mounted",
+			method:     http.MethodPost,
+			target:     "/api/v1/plugingen/projects/my-plugin/revise",
+			withAuth:   true,
+			wantStatus: http.StatusOK,
+			wantLast:   "revise",
 		},
 		{
 			name:       "error - anonymous build status is unauthorized",
@@ -1130,6 +1166,14 @@ func TestPlugGenManagementMountedWithoutFlag(t *testing.T) {
 			wantErr:    true,
 		},
 		{
+			name:       "error - revise unmounted",
+			method:     http.MethodPost,
+			target:     "/api/v1/plugingen/projects/my-plugin/revise",
+			withAuth:   true,
+			wantStatus: http.StatusNotFound,
+			wantErr:    true,
+		},
+		{
 			name:       "error - build unmounted",
 			method:     http.MethodPost,
 			target:     "/api/v1/plugingen/projects/my-plugin/build",
@@ -1191,6 +1235,11 @@ type testModGenSurface struct {
 
 func (s *testModGenSurface) Generate(w http.ResponseWriter, _ *http.Request) {
 	s.last = "generate"
+	w.WriteHeader(http.StatusOK)
+}
+
+func (s *testModGenSurface) Revise(w http.ResponseWriter, _ *http.Request) {
+	s.last = "revise"
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -1265,6 +1314,14 @@ func TestModGenRoutesMounted(t *testing.T) {
 			withAuth:   true,
 			wantStatus: http.StatusOK,
 			wantLast:   "generate-status",
+		},
+		{
+			name:       "success - revise mounted",
+			method:     http.MethodPost,
+			target:     "/api/v1/modgen/projects/forum/revise",
+			withAuth:   true,
+			wantStatus: http.StatusOK,
+			wantLast:   "revise",
 		},
 		{
 			name:       "error - anonymous generate status is unauthorized",
@@ -1376,6 +1433,14 @@ func TestModGenManagementMountedWithoutFlag(t *testing.T) {
 			name:       "error - generate unmounted",
 			method:     http.MethodPost,
 			target:     "/api/v1/modgen/generate",
+			withAuth:   true,
+			wantStatus: http.StatusNotFound,
+			wantErr:    true,
+		},
+		{
+			name:       "error - revise unmounted",
+			method:     http.MethodPost,
+			target:     "/api/v1/modgen/projects/forum/revise",
 			withAuth:   true,
 			wantStatus: http.StatusNotFound,
 			wantErr:    true,
@@ -2041,8 +2106,8 @@ func TestThemGenSnapshot_OverridesFramingHeaders(t *testing.T) {
 
 // TestModulePostTypesMounted proves the posttypes-basic module serves its
 // endpoints through the real middleware chain: the protected list requires a
-// JWT and returns the registry types, the public list is anonymous, and the
-// roles endpoint fails closed without a role registry.
+// JWT or an API key and returns the registry types, the public list is
+// anonymous, and the roles endpoint fails closed without a role registry.
 func TestModulePostTypesMounted(t *testing.T) {
 	r, deps := setupTestRouterWithBearerDeps(t)
 
@@ -2053,6 +2118,7 @@ func TestModulePostTypesMounted(t *testing.T) {
 		name       string
 		target     string
 		withAuth   bool
+		withAPIKey bool
 		wantStatus int
 		wantErr    bool
 	}{
@@ -2060,6 +2126,13 @@ func TestModulePostTypesMounted(t *testing.T) {
 			name:       "success - protected list serves registry types",
 			target:     "/api/v1/post_types",
 			withAuth:   true,
+			wantStatus: http.StatusOK,
+			wantErr:    false,
+		},
+		{
+			name:       "success - protected list serves registry types to an API key",
+			target:     "/api/v1/post_types",
+			withAPIKey: true,
 			wantStatus: http.StatusOK,
 			wantErr:    false,
 		},
@@ -2091,6 +2164,14 @@ func TestModulePostTypesMounted(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, tt.target, nil)
 			if tt.withAuth {
 				req.Header.Set("Authorization", "Bearer "+adminToken)
+			}
+			if tt.withAPIKey {
+				verifiedKey := &apikey.APIKey{ID: 7, UserID: testBearerUserID, KeyID: testBearerKeyID}
+				deps.verifier.EXPECT().Verify(mock.Anything, testBearerToken).Return(verifiedKey, nil)
+				deps.verifier.EXPECT().UpdateLastUsed(mock.Anything, 7, mock.Anything).Return(nil)
+				deps.user.EXPECT().GetUserByID(mock.Anything, testBearerUserID).
+					Return(&user.User{ID: testBearerUserID, Username: "admin", Role: "Admin", Status: "verified"}, nil)
+				req.Header.Set("Authorization", "Bearer "+testBearerToken)
 			}
 			w := httptest.NewRecorder()
 
@@ -2182,6 +2263,7 @@ func TestHealthRoute(t *testing.T) {
 	assert.Contains(t, w.Body.String(), `"pluginBuild":false`, "Health route body should contain pluginBuild")
 	assert.Contains(t, w.Body.String(), `"moduleGeneration":false`, "Health route body should contain moduleGeneration")
 	assert.Contains(t, w.Body.String(), `"moduleApply":false`, "Health route body should contain moduleApply")
+	assert.Contains(t, w.Body.String(), `"assistant":false`, "Health route body should contain assistant")
 	assert.Contains(t, w.Body.String(), `"themeValidationFailed":false`, "Health route body should contain themeValidationFailed")
 }
 

@@ -170,6 +170,45 @@ Response:
 - When the instance was started without a role registry (legacy config), the endpoint returns `404 roles_unavailable` — fail closed, never an empty grant.
 - The caller's capabilities also gate the other endpoints: the role-scoped `GET /api/v1/post_types` returns only the manageable types, and create/update/publish/delete on other types return `403 FORBIDDEN` (`ErrForbiddenPostType` / `ErrForbiddenPublish`).
 
+## Post Types
+
+Every registered type carries a `source` — where its definition came from: `builtin` (`post`/`page`/`media`/`comment`), `config` (from `config.toml`), `module` (registered by module code), or `runtime` (created at runtime and stored in the `post_types` table). Only runtime types can be changed or deleted at runtime; every other source is read-only through the write endpoints below. Runtime types are wired by the blog edition; on an edition without the runtime store (including commerce) the write endpoints answer `404 post_type_runtime_disabled`. Stored runtime types load after the config types at startup and win over a config type with the same slug.
+
+`GET /api/v1/post_types` is dual-realm and role-scoped, and `POST /api/v1/post_types`, `PUT /api/v1/post_types/{slug}`, and `DELETE /api/v1/post_types/{slug}` are admin-only on **both** realms — the browser session and an Admin API key reach the same handlers (the MCP `post_type_create`/`post_type_update`/`post_type_delete` tools call them, and `post_type_update` reads the list to carry omitted fields forward). Bodies are strict-decoded (unknown fields refused; there is no `source` field — the server assigns `runtime`):
+
+```json
+{
+  "name": "Recipe",
+  "slug": "recipe",
+  "description": "Cooked things",
+  "supports": ["title", "content"],
+  "fields": [
+    {"name": "Price", "slug": "price", "type": "number", "required": true},
+    {"name": "Category", "slug": "category", "type": "select", "options": ["Pastry", "Bread"]}
+  ],
+  "systemFields": [],
+  "hidden": false
+}
+```
+
+Field types are `text`, `textarea`, `number`, `date`, `datetime`, `email`, `url`, `select`, `checkbox`, `multiselect`, `list`, `gallery` (select/multiselect require `options`). Caps on runtime types: 30 custom types per site, 40 fields per type. The slug cannot change on update — the path names the type and the body replaces its definition. On update, omitted `fields`/`systemFields` keep the current lists — a rename-only body is safe for those two lists only; every other property is taken from the body as sent (omitted `description`, `name_id`, and `description_id` become empty, omitted `hidden` becomes false, and `supports` must be sent), so send the current values to keep them. Send an explicit empty list to remove all fields. Removing a field or changing its type is refused while content holds a value for it.
+
+| Error | HTTP | Meaning |
+|---|---|---|
+| `post_type_runtime_disabled` | 404 | The edition did not wire the runtime store. |
+| `post_type_not_found` | 404 | No type with that slug. |
+| `INSUFFICIENT_PERMISSIONS` | 403 | Caller is not an administrator (or no resolver is attached). |
+| `post_type_read_only` | 403 | The type is built-in, config, or module defined. |
+| `post_type_exists` | 409 | Create with a slug that is already registered. |
+| `post_type_has_content` | 409 | Delete (or field removal/retype) while content uses it; `error.details` carries `count` (and `field` for field refusals). |
+| `post_type_referenced` | 409 | Delete while a `[[role]]` entry's `post_types` or `[reactions] post_types` still names the slug; `error.details` carries `slug` and the referring `references` — remove the reference from `config.toml` and restart first. |
+| `post_type_changed` | 409 | Update raced another committed update: the definition changed since this update was read, so re-read the type and retry against the fresh definition. |
+| `post_type_count_unavailable` | 503 | Counting the content (or field values) this change must guard failed — for example a very large type's scan timed out. Retry shortly. |
+| `post_type_reserved` | 422 | Create with a built-in or platform-reserved slug. |
+| `post_type_invalid` | 422 | Definition fails validation; `error.details.fields` lists each wrong field. |
+
+Create answers `201` with the stored definition; update answers `200`; delete answers `204`. A created or changed type is visible in `GET /api/v1/post_types` and `GET /api/v1/public/post_types` immediately, without a restart.
+
 ## Content
 
 The Content resource lets you publish posts, pages, and other content types over the API. Content is stored as canonical **Tiptap JSON**; you may submit Markdown and let the server convert it (see [Authoring in Markdown](#authoring-in-markdown)).
@@ -909,6 +948,22 @@ GET /api/v1/themegen/generate/status/{jobId}
 
 It answers `200` with `Cache-Control: no-store` and `{ "data": { "jobId": "...", "job": {...}, "queue": { "running": N, "waiting": N } } }`. The job object carries `kind` (`theme_generate`), `state` (`queued`, `running`, `succeeded`, `failed`), `createdAt`, `startedAt`, `finishedAt`, `budgetSeconds` (the generation budget: 5895 seconds by default, derived from the token budget), and — while running — `stage` (`drafting`, `validating`, `repairing`, `installing`) plus `attempt` (repairs completed before the current step; `0` on the first draft). On success `job.result` is exactly the `data` object of the `200` answer above. On failure `job.error` carries the `status`, `code`, `message` and `details` the waiting request would have answered with. An unknown, expired, or other-kind id answers `404 not_found` ("Generation job not found") — also after a server restart, which empties the in-memory store. Two jobs run at once and up to 8 may wait (`429 generation_queue_full` beyond that); a job that waits a full budget for a slot fails with `503 generation_timeout`. Waiting requests keep `429 generation_busy`. Finished jobs are kept for 24 hours (at most 32).
 
+### Revise
+
+```
+POST /api/v1/themegen/themes/{name}/revise
+```
+
+Revise an installed theme from owner feedback. The model applies exactly the requested changes, keeps everything else (including the name), and the result passes the same validation gate and bounded repair loop as generation. The revised theme installs as a new revision; the displaced revision is kept under `.revisions/<name>/<number>/` in the themes directory (the last 10 are kept). There is no HTTP restore endpoint: only the assistant's undo of a revision proposal restores the previous revision. Revising the live (active or `THEME_DIR`) theme is refused with `409 theme_active` — deactivate first so the revision does not change the served site without an Activate step. Installed-theme list responses carry `revision` and `revisedAt` (older installs read as revision 1).
+
+**Request body** (decoded strictly — unknown fields are refused):
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `feedback` | string[] | yes | 1–20 change requests, each 1–500 characters once trimmed. |
+
+The job flow mirrors generation: like generate, revise waits by default and answers `200` (the 202 answer needs `Prefer: respond-async`, which answers with a `theme_revise` job the generate status endpoints above also answer for; `Prefer: wait` waits explicitly), and the `200` answer adds `"revision": <n>` next to `theme` and `validation`. An unknown theme answers `404 theme_not_found`, a bad feedback list answers `422 invalid_feedback` before any job starts, previous files too large to revise whole answer `422 revise_too_large`, a theme that was not generated here (a manually dropped or uploaded theme) answers `422 theme_not_generated`, and an unconfigured generator answers `503 generation_unavailable`. Like generate, revise requires the `Publish` capability and an AI key.
+
 ### List / Download / Activate / Deactivate / Delete
 
 ```
@@ -1002,6 +1057,22 @@ GET /api/v1/plugingen/generate/status/{jobId}
 It answers `200` with `Cache-Control: no-store` and `{ "data": { "jobId": "...", "job": {...}, "queue": { "running": N, "waiting": N } } }`. The job object carries `kind` (`plugin_generate`), `state` (`queued`, `running`, `succeeded`, `failed`), `createdAt`, `startedAt`, `finishedAt`, `budgetSeconds` (7860 for generation by default, derived from the token budget; the build budget for builds), and — while running — `stage` (`drafting`, `validating`, `repairing`, `installing`; builds report `compiling`, `installing`) plus `attempt` (repairs completed before the current step; `0` on the first draft). On success `job.result` is exactly the `data` object of the `200` answer above. On failure `job.error` carries the `status`, `code`, `message` and `details` the waiting request would have answered with. An unknown, expired, or other-kind id answers `404 not_found` ("Generation job not found") — also after a server restart, which empties the in-memory store. Generation: two run at once, up to 8 waiting (`429 generation_queue_full`, `503 generation_timeout` after a full-budget wait; waiting requests keep `429 generation_busy`). Build: one runs at a time, up to 4 waiting (`429 build_queue_full`, `503 build_timeout`; waiting requests keep `429 build_busy`). Build status is by id only: `GET /api/v1/plugingen/projects/{name}/build/status/{jobId}` (the name is ignored). Finished jobs are kept for 24 hours (at most 32 across generation and build).
 
 
+### Revise
+
+```
+POST /api/v1/plugingen/projects/{name}/revise
+```
+
+Revise an installed plugin project from owner feedback. The model applies exactly the requested changes, keeps everything else (including the name and capability grants the revised files declare), and the result passes the same validation gate and bounded repair loop as generation. The revised project installs as a new revision (with a re-synthesized capability manifest sidecar); the displaced revision is kept under `.revisions/<name>/<number>/` beside the projects (the last 10 are kept). There is no HTTP restore endpoint: only the assistant's undo of a revision proposal restores the previous revision. Installed-project list responses carry `revision` and `revisedAt` (older installs read as revision 1).
+
+**Request body** (decoded strictly — unknown fields are refused):
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `feedback` | string[] | yes | 1–20 change requests, each 1–500 characters once trimmed. |
+
+The job flow mirrors generation: like generate, revise waits by default and answers `200` (the 202 answer needs `Prefer: respond-async`, which answers with a `plugin_revise` job the generate status endpoints above also answer for; `Prefer: wait` waits explicitly), and the `200` answer adds `"revision": <n>` next to `project` and `validation`. An unknown project answers `404 project_not_found`, a bad feedback list answers `422 invalid_feedback` before any job starts, previous files too large to revise whole answer `422 revise_too_large`, a revision that would change its hooks, capabilities, HTTP patterns or DB permissions answers `422 revise_grants_changed`, a project dir with no `project.json` manifest answers `422 project_not_generated`, and an unconfigured generator answers `503 generation_unavailable`. Like generate, revise requires the `Publish` capability and an AI key.
+
 ### List / Download / Delete / Status
 
 ```
@@ -1060,6 +1131,22 @@ GET /api/v1/modgen/generate/status/{jobId}
 ```
 
 It answers `200` with `Cache-Control: no-store` and `{ "data": { "jobId": "...", "job": {...}, "queue": { "running": N, "waiting": N } } }`. The job object carries `kind` (`module_generate`), `state` (`queued`, `running`, `succeeded`, `failed`), `createdAt`, `startedAt`, `finishedAt`, `budgetSeconds` (13755 by default, derived from the token budget), and — while running — `stage` (`drafting`, `validating`, `repairing`, `installing`) plus `attempt` (repairs completed before the current step; `0` on the first draft). On success `job.result` is exactly the `data` object of the `200` answer above. On failure `job.error` carries the `status`, `code`, `message` and `details` the waiting request would have answered with. An unknown, expired, or other-kind id answers `404 not_found` ("Generation job not found") — also after a server restart, which empties the in-memory store. Two jobs run at once and up to 8 may wait (`429 generation_queue_full` beyond that); a job that waits a full budget for a slot fails with `503 generation_timeout`. Waiting requests keep `429 generation_busy`. Finished jobs are kept for 24 hours (at most 8, because results are large).
+
+### Revise
+
+```
+POST /api/v1/modgen/projects/{name}/revise
+```
+
+Revise an installed module project from owner feedback. The model applies exactly the requested changes, keeps everything else (including the name and declared surfaces), and the result passes the same validation gate and bounded repair loop as generation. The revised project installs as a new revision; the displaced revision is kept under `.revisions/<name>/<number>/` beside the staged projects (the last 10 are kept). There is no HTTP restore endpoint: only the assistant's undo of a revision proposal restores the previous revision. Staging a revision does not touch an applied checkout tree. Installed-project list responses carry `revision` and `revisedAt` (older installs read as revision 1).
+
+**Request body** (decoded strictly — unknown fields are refused):
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `feedback` | string[] | yes | 1–20 change requests, each 1–500 characters once trimmed. |
+
+The job flow mirrors generation: like generate, revise waits by default and answers `200` (the 202 answer needs `Prefer: respond-async`, which answers with a `module_revise` job the generate status endpoints above also answer for; `Prefer: wait` waits explicitly), and the `200` answer adds `"revision": <n>` next to `project` and `validation`. An unknown project answers `404 module_not_found`, a bad feedback list answers `422 invalid_feedback` before any job starts, previous files too large to revise whole answer `422 revise_too_large`, a revision that would change its declared surfaces answers `422 revise_surfaces_changed`, a project dir with no `project.json` manifest answers `422 project_not_generated`, and an unconfigured generator answers `503 generation_unavailable`. Like generate, revise requires the `Publish` capability and an AI key.
 
 ### List / Download / Delete
 
@@ -2433,4 +2520,44 @@ GET /api/admin/extensions
 - `modules` — every registered `AdminExtensionProvider` in registry name order. Empty collections serialize as `[]`, never `null`.
 
 
+## Assistant (`/api/v1/assistant`)
 
+> Requires a chat key (`AI_ASSISTANT_API_KEY` or `AI_TEXT_GENERATION_API_KEY`)
+> and `ASSISTANT_ENABLED` unset/false-free; otherwise the module is unwired
+> and these routes answer `404`. `/api/health` reports `"assistant": true`
+> when live. Browser realm only (JWT + CSRF), and **admin role only** —
+> the module enforces it through its role seam, so a custom role configured
+> as admin counts. The API-key realm is deliberately not opened.
+
+Conversations are private to their owner. A send stores the owner message
+plus a pending assistant message and enqueues an `assistant_turn` job
+(`202`); `Prefer: wait` runs the turn inline. Confirming a proposal
+enqueues `assistant_apply` the same way. The owner text cap is 8,000
+characters, one active turn per conversation, sends limited to
+`ASSISTANT_SENDS_PER_MINUTE` per user (default 10). Error codes are
+lowercase-snake browser codes: `conversation_not_found`,
+`message_not_found`, `message_too_long`, `turn_in_progress`,
+`proposal_not_found`, `proposal_not_pending`, `stale_proposal`,
+`theme_active`, `daily_token_limit`, `invalid_request`, `rate_limited`, `unauthorized`,
+`forbidden`. (`model_unavailable` is a failed message's `errorCode`, not
+an HTTP error code.)
+
+| Method and path | Does |
+|---|---|
+| `GET /api/v1/assistant` | Status: enabled, limits, today's token use, pending proposals (active conversations only), whether a site brief exists. |
+| `GET /api/v1/assistant/conversations` | List the caller's conversations, newest first. Each row carries `running` (a turn or apply is running) and `pending` (a proposal is waiting) flags for the history. |
+| `POST /api/v1/assistant/conversations` | Start one. Body `{"title?": "…"}`. Answers `201`. |
+| `GET /api/v1/assistant/conversations/{id}` | Messages, proposals, and the last event seq. Returns the newest 200 messages with `hasMore`; `?before=<messageId>` returns the page ending before that message. |
+| `PATCH /api/v1/assistant/conversations/{id}` | Rename or archive. Body `{"title?": "…", "status?": "active|archived"}`. |
+| `DELETE /api/v1/assistant/conversations/{id}` | Delete it with its messages, proposals, and events. |
+| `POST /api/v1/assistant/conversations/{id}/messages` | Send. Body `{"text": "…", "context?": "…", "clientMessageId?": "…"}`. `202` with the job id, or the full turn with `Prefer: wait`. A repeated `clientMessageId` returns the earlier turn. |
+| `GET /api/v1/assistant/conversations/{id}/messages?after=<seq>` | Polling fallback: the newest 200 messages with `hasMore` (as `GET /conversations/{id}`), events past the seq, plus `lastSeq`. |
+| `GET /api/v1/assistant/conversations/{id}/events` | SSE stream: `hello` (last seq), replay after `Last-Event-ID` or `?after=`, live events (`message.upserted`, `message.delta`, `message.updated`, `trace.added`, `proposal.upserted`, `conversation.updated`, `error`), a comment heartbeat every 15s; closes after 10 minutes (resume by seq). Sets `X-Accel-Buffering: no` and clears the write deadline. |
+| `POST /api/v1/assistant/messages/{id}/stop` | Stop a running turn; the message becomes `stopped` with its partial text. |
+| `GET /api/v1/assistant/proposals?state=&conversationId=` | Polling fallback for proposals (state is a comma list). |
+| `GET /api/v1/assistant/proposals/{id}` | One proposal. |
+| `POST /api/v1/assistant/proposals/{id}/confirm` | Apply it. `202` with the job id, or the outcome with `Prefer: wait`. A stale fingerprint answers `409 stale_proposal`. |
+| `POST /api/v1/assistant/proposals/{id}/reject` | Dismiss it. |
+| `POST /api/v1/assistant/proposals/{id}/follow-up` | One-click follow-up. Body `{"action": "activate|undo|retry"}`; the click is the confirmation. Activate/undo record an applied `followup`/`undo` proposal. `retry` re-applies: `202` with `{proposal, jobId}`, or the outcome with `Prefer: wait`. |
+| `GET /api/v1/assistant/site-brief` | Read the site brief (`{"exists": bool, "brief": {...}}`). |
+| `PUT /api/v1/assistant/site-brief` | Replace the site brief. Body fields: `business`, `audience`, `tone`, `look`, `mustHave`, `avoid`. An empty body (`{}`) clears the brief and answers `exists: false`. |

@@ -5,6 +5,7 @@
 package infrastructure
 
 import (
+	"slices"
 	"strings"
 
 	plugingendomain "github.com/aristorinjuang/lesstruct/modules/plugingen/domain"
@@ -127,6 +128,56 @@ func BuildUserPrompt(brief plugingendomain.Brief) string {
 	}
 	b.WriteString("\n\nBrief:\n")
 	b.WriteString(trimmed)
+	return b.String()
+}
+
+// BuildRevisePrompt asks the model to apply the owner's feedback to an
+// installed plugin and return the full envelope again. Files the changes
+// do not touch stay identical; the name never changes.
+func BuildRevisePrompt(brief plugingendomain.Brief, previous plugingendomain.Project, feedback []string) string {
+	var b strings.Builder
+	b.WriteString(languageHint(brief.Language))
+	// Restate the previous declarations so the revised envelope keeps
+	// every grant the feedback does not touch.
+	b.WriteString("\n\nPrevious declarations:\nHooks: ")
+	b.WriteString(strings.Join(previous.Hooks, ", "))
+	if len(previous.Capabilities) > 0 {
+		b.WriteString("\nCapabilities: ")
+		b.WriteString(strings.Join(previous.Capabilities, ", "))
+	}
+	if len(previous.HTTPPatterns) > 0 {
+		b.WriteString("\nHTTP patterns: ")
+		b.WriteString(strings.Join(previous.HTTPPatterns, ", "))
+	}
+	if len(previous.DBPermissions) > 0 {
+		b.WriteString("\nDB permissions: ")
+		b.WriteString(strings.Join(previous.DBPermissions, ", "))
+	}
+	name := previous.Name
+	b.WriteString("\n\nThe owner reviewed the generated plugin \"")
+	b.WriteString(name)
+	b.WriteString("\" and asks for these changes:\n")
+	for _, item := range feedback {
+		b.WriteString("- ")
+		b.WriteString(item)
+		b.WriteString("\n")
+	}
+	b.WriteString("\nApply exactly these changes and keep everything else as it is. Keep the name \"")
+	b.WriteString(name)
+	b.WriteString("\". Do not rename, move or remove files unless a change needs it. Leave every file the changes do not touch byte-identical. If a change cannot be made, leave that part as it is. Return the full corrected JSON envelope, in the same format as a new plugin.\n")
+	b.WriteString("\nPrevious files:\n")
+	paths := make([]string, 0, len(previous.Files))
+	for path := range previous.Files {
+		paths = append(paths, path)
+	}
+	slices.Sort(paths)
+	for _, path := range paths {
+		b.WriteString("--- ")
+		b.WriteString(path)
+		b.WriteString(" ---\n")
+		b.WriteString(truncateRunes(previous.Files[path], maxRepairFileRunes))
+		b.WriteString("\n")
+	}
 	return b.String()
 }
 

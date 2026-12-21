@@ -1,0 +1,15 @@
+info:
+  name: Confirm Proposal
+  type: http
+  seq: 14
+
+http:
+  method: POST
+  url: "{BASE_URL}/api/v1/assistant/proposals/{{ASSISTANT_PROPOSAL_ID}}/confirm"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

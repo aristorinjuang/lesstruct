@@ -34,6 +34,11 @@ const (
 	// attempt plus the doubled-budget retry), and each call gets its own
 	// window.
 	generationRounds = 3
+	// reviseRounds budgets one more round than generation: a revision
+	// spends its first call plus one malformed-response re-ask before
+	// the same two bounded repairs, so the revise job budget carries
+	// the extra round generation never makes.
+	reviseRounds = generationRounds + 1
 	// maxCallWindow caps one call window (and the configured floor) so
 	// extreme token budgets or floors cannot overflow time.Duration
 	// arithmetic in callWindow or GenerationBudget.
@@ -220,6 +225,15 @@ func (s *OpenAIThemeService) GenerationBudget() time.Duration {
 	return generationRounds * (s.callWindow(budget) + s.callWindow(retryMaxCompletionTokens(budget)))
 }
 
+// ReviseBudget returns the total time budget for one revision: the sum
+// of the windows of every call it may make (reviseRounds rounds, each a
+// first attempt plus a doubled-budget retry). The handler adopts it as
+// the revise job budget so a worst-case revision fits inside it.
+func (s *OpenAIThemeService) ReviseBudget() time.Duration {
+	budget := s.effectiveMaxCompletionTokens()
+	return reviseRounds * (s.callWindow(budget) + s.callWindow(retryMaxCompletionTokens(budget)))
+}
+
 // requestChat runs one chat completion at the given output budget and returns
 // the content, the finish reason, and the provider-reported token usage. A
 // provider that omits total_tokens gets prompt + completion instead.
@@ -348,6 +362,43 @@ func (s *OpenAIThemeService) RepairTheme(
 		return themegendomain.Theme{}, err
 	}
 	repaired, err := themegendomain.ParseThemeEnvelope(responseText, theme.Edition)
+	if err != nil {
+		return themegendomain.Theme{}, err
+	}
+	return repaired, nil
+}
+
+// ReviseTheme asks the model to apply the owner's feedback to the
+// installed theme (the caller bounds validation repairs). The system
+// prompt matches the generation one so template overrides keep their
+// contract. A malformed envelope is re-asked once through the repair
+// prompt, like a malformed generation in the other generators.
+func (s *OpenAIThemeService) ReviseTheme(
+	ctx context.Context,
+	brief themegendomain.Brief,
+	sources themegendomain.ThemeSources,
+	previous themegendomain.Theme,
+	feedback []string,
+) (themegendomain.Theme, error) {
+	systemPrompt := BuildSystemPrompt(sources, brief.TemplateOverrides)
+	userPrompt := BuildRevisePrompt(brief, previous, feedback)
+	responseText, err := s.completeChat(ctx, systemPrompt, userPrompt)
+	if err != nil {
+		return themegendomain.Theme{}, err
+	}
+	theme, err := themegendomain.ParseThemeEnvelope(responseText, previous.Edition)
+	if err == nil {
+		return theme, nil
+	}
+	retryPrompt := BuildRepairPrompt(brief, previous.Files, append([]string{"previous response was not valid theme JSON: " + firstLine(err.Error())}, feedback...))
+	retryText, retryErr := s.completeChat(ctx, systemPrompt, retryPrompt)
+	if retryErr != nil {
+		if errors.Is(retryErr, context.Canceled) || errors.Is(retryErr, themegendomain.ErrGenerationTimeout) || errors.Is(retryErr, themegendomain.ErrOutputBudgetExhausted) {
+			return themegendomain.Theme{}, retryErr
+		}
+		return themegendomain.Theme{}, err
+	}
+	repaired, err := themegendomain.ParseThemeEnvelope(retryText, previous.Edition)
 	if err != nil {
 		return themegendomain.Theme{}, err
 	}

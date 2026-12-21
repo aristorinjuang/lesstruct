@@ -1,4 +1,6 @@
+import { getActivePinia } from 'pinia'
 import { ref, computed } from 'vue'
+import { useRoleStore } from '@/stores/domain/role'
 import request from '@/utils/request'
 
 export interface SessionUser {
@@ -72,6 +74,14 @@ export function clearAuth() {
   // failed server logout (cookie still alive) re-discovers the session
   // instead of showing a stale signed-out UI.
   sessionLoaded.value = false
+  // The role capabilities are per user: without this they survive a
+  // logout/login in the same tab and gate the next user with the
+  // previous user's admin flag.
+  try {
+    if (getActivePinia()) useRoleStore().reset()
+  } catch {
+    // No pinia in this context (early boot/tests): nothing cached yet.
+  }
   broadcastSessionChange()
 }
 

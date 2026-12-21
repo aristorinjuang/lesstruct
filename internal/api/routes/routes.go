@@ -191,6 +191,7 @@ type TextGenSurface interface {
 type ThemGenSurface interface {
 	Generate(http.ResponseWriter, *http.Request)
 	GenerateStatus(http.ResponseWriter, *http.Request)
+	Revise(http.ResponseWriter, *http.Request)
 	List(http.ResponseWriter, *http.Request)
 	Download(http.ResponseWriter, *http.Request)
 	Activate(http.ResponseWriter, *http.Request)
@@ -219,6 +220,7 @@ type SpeechSurface interface {
 type PlugGenSurface interface {
 	Generate(http.ResponseWriter, *http.Request)
 	GenerateStatus(http.ResponseWriter, *http.Request)
+	Revise(http.ResponseWriter, *http.Request)
 	Build(http.ResponseWriter, *http.Request)
 	BuildStatus(http.ResponseWriter, *http.Request)
 	List(http.ResponseWriter, *http.Request)
@@ -237,6 +239,7 @@ type PlugGenSurface interface {
 type ModGenSurface interface {
 	Generate(http.ResponseWriter, *http.Request)
 	GenerateStatus(http.ResponseWriter, *http.Request)
+	Revise(http.ResponseWriter, *http.Request)
 	Apply(http.ResponseWriter, *http.Request)
 	Unapply(http.ResponseWriter, *http.Request)
 	List(http.ResponseWriter, *http.Request)
@@ -401,6 +404,7 @@ func Setup(
 	storageDriver string,
 	authorize kernel.CapabilityResolver,
 	moduleRegistry *kernel.Registry,
+	assistantEnabled bool,
 ) *chi.Mux {
 	r := chi.NewRouter()
 
@@ -443,8 +447,9 @@ func Setup(
 		modGenEnabled := modGenEnabled
 		modGenApplyEnabled := modGenApplyEnabled
 		speechEnabled := speechEnabled
+		assistantEnabled := assistantEnabled
 		themeValidationFailed := themeValidationFailed
-		if _, err := fmt.Fprintf(w, `{"status":"ok","features":{"imageGeneration":%v,"imageReference":%v,"textGeneration":%v,"themeGeneration":%v,"pluginGeneration":%v,"pluginBuild":%v,"moduleGeneration":%v,"moduleApply":%v,"speechToText":%v},"themeValidationFailed":%v}`, imageGenEnabled, imageReferenceEnabled, textGenEnabled, themGenEnabled, plugGenEnabled, plugGenBuildEnabled, modGenEnabled, modGenApplyEnabled, speechEnabled, themeValidationFailed); err != nil {
+		if _, err := fmt.Fprintf(w, `{"status":"ok","features":{"imageGeneration":%v,"imageReference":%v,"textGeneration":%v,"themeGeneration":%v,"pluginGeneration":%v,"pluginBuild":%v,"moduleGeneration":%v,"moduleApply":%v,"speechToText":%v,"assistant":%v},"themeValidationFailed":%v}`, imageGenEnabled, imageReferenceEnabled, textGenEnabled, themGenEnabled, plugGenEnabled, plugGenBuildEnabled, modGenEnabled, modGenApplyEnabled, speechEnabled, assistantEnabled, themeValidationFailed); err != nil {
 			log.Printf("Failed to write response: %v", err)
 		}
 	})
@@ -722,6 +727,7 @@ func Setup(
 			dual.Post("/api/v1/themegen/generate", themGenHandler.Generate)
 			dual.Get("/api/v1/themegen/generate/status", themGenHandler.GenerateStatus)
 			dual.Get("/api/v1/themegen/generate/status/{jobId}", themGenHandler.GenerateStatus)
+			dual.Post("/api/v1/themegen/themes/{name}/revise", themGenHandler.Revise)
 		}
 	}
 
@@ -759,6 +765,7 @@ func Setup(
 			dual.Post("/api/v1/plugingen/generate", plugGenHandler.Generate)
 			dual.Get("/api/v1/plugingen/generate/status", plugGenHandler.GenerateStatus)
 			dual.Get("/api/v1/plugingen/generate/status/{jobId}", plugGenHandler.GenerateStatus)
+			dual.Post("/api/v1/plugingen/projects/{name}/revise", plugGenHandler.Revise)
 			dual.Post("/api/v1/plugingen/projects/{name}/build", plugGenHandler.Build)
 			dual.Get("/api/v1/plugingen/projects/{name}/build/status/{jobId}", plugGenHandler.BuildStatus)
 		}
@@ -797,6 +804,7 @@ func Setup(
 			dual.Post("/api/v1/modgen/generate", modGenHandler.Generate)
 			dual.Get("/api/v1/modgen/generate/status", modGenHandler.GenerateStatus)
 			dual.Get("/api/v1/modgen/generate/status/{jobId}", modGenHandler.GenerateStatus)
+			dual.Post("/api/v1/modgen/projects/{name}/revise", modGenHandler.Revise)
 		}
 		// Apply is separately gated: the tree edit needs the explicit
 		// MODULE_APPLY_ENABLED opt-in, while staging stays available

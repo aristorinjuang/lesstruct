@@ -45,6 +45,26 @@ func (c *Client) GenerateTheme(
 	}, ThemeGenerateTimeout)
 }
 
+// ReviseThemeRequest is the agent theme-revise payload: the owner's
+// feedback list for one installed theme.
+type ReviseThemeRequest struct {
+	Feedback []string `json:"feedback"`
+}
+
+// ReviseTheme sends POST /api/v1/themegen/themes/{name}/revise and returns
+// the decoded data ({theme, validation, revision}) and meta payloads, or
+// an *APIError on failure. It asks for the asynchronous answer and polls
+// the shared generation status endpoint until the job ends.
+func (c *Client) ReviseTheme(
+	ctx context.Context,
+	name string,
+	req ReviseThemeRequest,
+) (json.RawMessage, json.RawMessage, error) {
+	return c.runJob(ctx, fmt.Sprintf("/api/v1/themegen/themes/%s/revise", name), req, "theme_revise", func(jobID string) string {
+		return "/api/v1/themegen/generate/status/" + jobID
+	}, ThemeGenerateTimeout)
+}
+
 // ThemesList sends GET /api/v1/themegen/themes and returns the decoded data
 // (installed themes) and meta payloads, or an *APIError on failure.
 func (c *Client) ThemesList(

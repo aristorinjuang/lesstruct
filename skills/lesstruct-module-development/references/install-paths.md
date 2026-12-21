@@ -29,7 +29,7 @@ assumes the host can switch models itself):
 | Phase | Lane | Suggested model |
 |---|---|---|
 | Plan (Steps 1–3) | Frontier | Muse Wonder (`muse-wonder-1.0`) |
-| Build (Steps 4–7) | Cost-effective | Muse Spark (`muse-spark-1.3`) |
+| Build (Steps 4–7) | Cost-effective | Muse Ember (`muse-ember-1.1`) |
 | Escalation | Frontier | Muse Wonder, or the human |
 | Verify (Step 8) | Build lane continues | Same model as Build |
 | Diff Review (Step 9) | Frontier, fresh session | Muse Wonder |

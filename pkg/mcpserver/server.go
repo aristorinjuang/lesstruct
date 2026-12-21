@@ -77,6 +77,7 @@ func registerTools(ms *mcp.Server, c *client.Client) {
 	registerThemeTools(ms, c)
 	registerPluginTools(ms, c)
 	registerModuleTools(ms, c)
+	registerPostTypeTools(ms, c)
 	registerAPITools(ms, c)
 }
 

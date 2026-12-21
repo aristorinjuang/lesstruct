@@ -72,6 +72,50 @@ func TestPluginToolsGenerate(t *testing.T) {
 	}
 }
 
+func TestPluginToolsRevise(t *testing.T) {
+	reviseBody := `{"data":{"project":{"name":"my-plugin","language":"go","rationale":"Shorter log.","hooks":["before_save"],"files":{"main.go":"package main","go.mod":"module x"}},"validation":{"valid":true,"findings":[]},"revision":2}}`
+
+	tests := []struct {
+		name     string
+		args     map[string]any
+		body     string
+		status   int
+		wantErr  bool
+		wantText []string
+	}{
+		{
+			name:     "success - returns revision without file bodies",
+			args:     map[string]any{"name": "my-plugin", "feedback": []any{"shorter log"}},
+			body:     reviseBody,
+			status:   http.StatusOK,
+			wantText: []string{`"name":"my-plugin"`, `"revision":2`},
+		},
+		{
+			name:     "error - missing feedback is refused",
+			args:     map[string]any{"name": "my-plugin", "feedback": []any{}},
+			body:     reviseBody,
+			status:   http.StatusOK,
+			wantErr:  true,
+			wantText: []string{"feedback is required"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := &backendHandler{body: tt.body, status: tt.status}
+			csess := testSession(t, h)
+			text, isErr := callTool(t, csess, "plugin_revise", tt.args)
+			assert.Equal(t, tt.wantErr, isErr)
+			for _, want := range tt.wantText {
+				assert.Contains(t, text, want)
+			}
+			if !tt.wantErr {
+				assert.Equal(t, "/api/v1/plugingen/projects/my-plugin/revise", h.gotPath)
+			}
+		})
+	}
+}
+
 func TestPluginToolsManage(t *testing.T) {
 	tests := []struct {
 		name       string

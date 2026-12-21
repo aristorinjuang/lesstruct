@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -28,6 +29,14 @@ const (
 	// call windowed by its token budget at the default 100 tokens/second
 	// (65536 tokens → 655s, 131072 → 1310s; 4 × (655 + 1310) = 7860s).
 	defaultGenerationBudget = 7860 * time.Second
+	// defaultReviseBudget bounds one plugin revision end to end when
+	// neither a host override nor the generation service reports a
+	// revision budget: five rounds (one more than generation, for the
+	// revise path's malformed-response re-ask on top of the same
+	// first-call-plus-repairs shape), each a first attempt plus a
+	// doubled-budget retry, each call windowed as above
+	// (5 × (655 + 1310) = 9825s).
+	defaultReviseBudget = 9825 * time.Second
 	// maxConcurrentGenerations bounds server-wide parallel generations.
 	maxConcurrentGenerations = 2
 	// buildTimeout bounds one server-side plugin build end to end: TinyGo
@@ -42,6 +51,12 @@ const (
 	maxQueuedBuilds = 4
 	// jobKindGenerate is the jobs kind for plugin generations.
 	jobKindGenerate = "plugin_generate"
+	// jobKindRevise is the jobs kind for plugin revisions.
+	jobKindRevise = "plugin_revise"
+	// maxReviseBodyBytes caps the revise request body at 64 KiB: the
+	// feedback contract (20 items × 500 runes) needs headroom for
+	// multi-byte runes plus JSON overhead.
+	maxReviseBodyBytes = 64 << 10
 	// jobKindBuild is the jobs kind for plugin builds.
 	jobKindBuild = "plugin_build"
 	// asyncByDefault selects the 202 answer without a Prefer header. It is
@@ -64,6 +79,11 @@ type generateRequest struct {
 	Language     string   `json:"language"`
 	Hooks        []string `json:"hooks"`
 	Capabilities []string `json:"capabilities"`
+}
+
+// reviseRequest is the JSON body for the revise endpoint.
+type reviseRequest struct {
+	Feedback []string `json:"feedback"`
 }
 
 // projectResponse is the JSON projection of a generated project.
@@ -104,6 +124,8 @@ type installedProjectResponse struct {
 	Hooks     []string `json:"hooks"`
 	CreatedAt string   `json:"createdAt"`
 	Source    string   `json:"source"`
+	Revision  int      `json:"revision"`
+	RevisedAt string   `json:"revisedAt,omitempty"`
 }
 
 // generationErrorDetails is the error.details payload for a failed
@@ -157,17 +179,24 @@ func toGenerationErrorDetails(report plugingendomain.ValidationReport, usage job
 }
 
 func toInstalledProjectResponse(project plugingendomain.InstalledProject) installedProjectResponse {
-	return installedProjectResponse{
+	response := installedProjectResponse{
 		Name:      project.Name,
 		Language:  project.Language,
 		Hooks:     project.Hooks,
 		CreatedAt: project.CreatedAt.Format(time.RFC3339),
 		Source:    project.Source,
+		Revision:  project.Revision,
 	}
+	if !project.RevisedAt.IsZero() {
+		response.RevisedAt = project.RevisedAt.Format(time.RFC3339)
+	}
+	return response
 }
 
 func mapPluginError(err error) (int, string, string) {
 	switch {
+	case errors.Is(err, plugingendomain.ErrInvalidFeedback):
+		return http.StatusUnprocessableEntity, "invalid_feedback", "Invalid feedback"
 	case errors.Is(err, plugingendomain.ErrInvalidBrief):
 		return http.StatusBadRequest, "invalid_brief", "Invalid brief"
 	case errors.Is(err, plugingendomain.ErrInvalidHooks):
@@ -198,6 +227,12 @@ func mapPluginError(err error) (int, string, string) {
 		return http.StatusGatewayTimeout, "generation_timeout", "The model took too long"
 	case errors.Is(err, plugingendomain.ErrOutputBudgetExhausted):
 		return http.StatusInternalServerError, "output_budget_exhausted", "The model used its output budget on reasoning"
+	case errors.Is(err, plugingendomain.ErrReviseTooLarge):
+		return http.StatusUnprocessableEntity, "revise_too_large", "Previous files are too large to revise"
+	case errors.Is(err, plugingendomain.ErrReviseGrantsChanged):
+		return http.StatusUnprocessableEntity, "revise_grants_changed", "A revision keeps its hooks and capabilities; generate a new plugin instead"
+	case errors.Is(err, plugingendomain.ErrProjectNotGenerated):
+		return http.StatusUnprocessableEntity, "project_not_generated", "Only generated plugins can be revised"
 	case errors.Is(err, plugingendomain.ErrGenerationFailed):
 		return http.StatusInternalServerError, "generation_failed", "Failed to generate plugin"
 	default:
@@ -210,6 +245,7 @@ func mapPluginError(err error) (int, string, string) {
 // narrow.
 type PluginService interface {
 	Generate(ctx context.Context, brief plugingendomain.Brief) (plugingendomain.Project, plugingendomain.ValidationReport, error)
+	Revise(ctx context.Context, name string, feedback []string) (plugingendomain.Project, plugingendomain.ValidationReport, plugingendomain.Revision, error)
 	Build(ctx context.Context, name string) (plugingendomain.BuildResult, error)
 	List(ctx context.Context) ([]plugingendomain.InstalledProject, error)
 	Get(ctx context.Context, name string) (plugingendomain.Project, error)
@@ -357,6 +393,37 @@ func (h *PluginGenHandler) generationBudgetSeconds() int {
 	return int((budget + time.Second - 1) / time.Second)
 }
 
+// reviseTimeoutOrDefault resolves the total revision budget: the host
+// override when set, else the budget the generation service reports
+// for a revision (the sum of its per-call windows), else its
+// generation budget, else the derived default.
+func (h *PluginGenHandler) reviseTimeoutOrDefault() time.Duration {
+	if h.generateTimeout > 0 {
+		return h.generateTimeout
+	}
+	if provider, ok := h.service.(interface{ ReviseBudget() time.Duration }); ok {
+		if budget := provider.ReviseBudget(); budget > 0 {
+			return budget
+		}
+	}
+	if provider, ok := h.service.(interface{ GenerationBudget() time.Duration }); ok {
+		if budget := provider.GenerationBudget(); budget > 0 {
+			return budget
+		}
+	}
+	return defaultReviseBudget
+}
+
+// reviseBudgetSeconds converts the resolved revision budget to whole
+// job budget seconds, rounding up like generationBudgetSeconds.
+func (h *PluginGenHandler) reviseBudgetSeconds() int {
+	budget := h.reviseTimeoutOrDefault()
+	if budget <= 0 {
+		return 0
+	}
+	return int((budget + time.Second - 1) / time.Second)
+}
+
 // queueSnapshot returns the queue depths of runner.
 func (h *PluginGenHandler) queueSnapshot(runner *jobs.Runner) queueResponse {
 	running, waiting := runner.Stats()
@@ -481,6 +548,88 @@ func (h *PluginGenHandler) generateAndWait(w http.ResponseWriter, r *http.Reques
 	sendSuccessResponse(w, http.StatusOK, h.generationData(project, report, usage))
 }
 
+// reviseData is the 200 data object for a revised project: the
+// generation shape plus the new revision number.
+func (h *PluginGenHandler) reviseData(project plugingendomain.Project, report plugingendomain.ValidationReport, revision plugingendomain.Revision, usage jobs.TokenUsage) map[string]any {
+	data := h.generationData(project, report, usage)
+	data["revision"] = revision.Number
+	return data
+}
+
+// runRevision executes one revision job and maps its outcome.
+func (h *PluginGenHandler) runRevision(ctx context.Context, name string, feedback []string) (json.RawMessage, *jobs.JobError) {
+	recorder := jobs.NewUsageRecorder()
+	ctx = jobs.WithUsageRecorder(ctx, recorder)
+	project, report, revision, err := h.service.Revise(ctx, name, feedback)
+	usage := recorder.Usage()
+	if err != nil {
+		status, code, message := mapPluginError(err)
+		h.logger.Error("Failed to revise plugin: %v", err)
+		if errors.Is(err, plugingendomain.ErrGenerationTimeout) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, plugingendomain.ErrOutputBudgetExhausted) {
+			report = plugingendomain.ValidationReport{}
+		}
+		details, _ := json.Marshal(toGenerationErrorDetails(report, usage))
+		return nil, &jobs.JobError{Status: status, Code: code, Message: message, Details: details}
+	}
+	data, err := json.Marshal(h.reviseData(project, report, revision, usage))
+	if err != nil {
+		h.logger.Error("Failed to encode revised plugin: %v", err)
+		return nil, &jobs.JobError{Status: http.StatusInternalServerError, Code: "generation_failed", Message: "Failed to revise plugin"}
+	}
+	return data, nil
+}
+
+// reviseAsync starts a revision job and answers 202 at once.
+func (h *PluginGenHandler) reviseAsync(w http.ResponseWriter, r *http.Request, name string, feedback []string) {
+	job, err := h.genRunner.Enqueue(r.Context(), jobs.Job{
+		Kind:          jobKindRevise,
+		BudgetSeconds: h.reviseBudgetSeconds(),
+	}, func(ctx context.Context) (json.RawMessage, *jobs.JobError) {
+		return h.runRevision(ctx, name, feedback)
+	})
+	if errors.Is(err, jobs.ErrQueueFull) {
+		sendErrorResponse(w, http.StatusTooManyRequests, "generation_queue_full", "Plugin generation queue is full", nil)
+		return
+	}
+	if err != nil {
+		h.logger.Error("Failed to enqueue plugin revision: %v", err)
+		sendErrorResponse(w, http.StatusInternalServerError, "generation_failed", "Failed to revise plugin", nil)
+		return
+	}
+	sendSuccessResponse(w, http.StatusAccepted, map[string]any{
+		"jobId": job.ID,
+		"state": string(job.State),
+		"queue": h.queueSnapshot(h.genRunner),
+	})
+}
+
+// reviseAndWait runs one revision in the request.
+func (h *PluginGenHandler) reviseAndWait(w http.ResponseWriter, r *http.Request, name string, feedback []string) {
+	select {
+	case generateSemaphore <- struct{}{}:
+		defer func() { <-generateSemaphore }()
+	default:
+		sendErrorResponse(w, http.StatusTooManyRequests, "generation_busy", "Plugin generation is busy", nil)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), h.reviseTimeoutOrDefault())
+	defer cancel()
+	recorder := jobs.NewUsageRecorder()
+	ctx = jobs.WithUsageRecorder(ctx, recorder)
+	project, report, revision, err := h.service.Revise(ctx, name, feedback)
+	usage := recorder.Usage()
+	if err != nil {
+		status, code, message := mapPluginError(err)
+		h.logger.Error("Failed to revise plugin: %v", err)
+		if errors.Is(err, plugingendomain.ErrGenerationTimeout) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, plugingendomain.ErrOutputBudgetExhausted) {
+			report = plugingendomain.ValidationReport{}
+		}
+		sendErrorResponse(w, status, code, message, toGenerationErrorDetails(report, usage))
+		return
+	}
+	sendSuccessResponse(w, http.StatusOK, h.reviseData(project, report, revision, usage))
+}
+
 // buildAsync starts a build job and answers 202 at once.
 func (h *PluginGenHandler) buildAsync(w http.ResponseWriter, r *http.Request, name string) {
 	job, err := h.buildRunner.Enqueue(r.Context(), jobs.Job{
@@ -526,9 +675,9 @@ func (h *PluginGenHandler) buildAndWait(w http.ResponseWriter, r *http.Request, 
 	sendSuccessResponse(w, http.StatusOK, h.buildData(result))
 }
 
-// sendJobStatus answers for one job of kind, or the newest when allowLatest
-// and no id is given.
-func (h *PluginGenHandler) sendJobStatus(w http.ResponseWriter, r *http.Request, kind string, runner *jobs.Runner, allowLatest bool, failCode, failMessage string) {
+// sendJobStatus answers for one job of any of kinds, or the newest
+// across kinds when allowLatest and no id is given.
+func (h *PluginGenHandler) sendJobStatus(w http.ResponseWriter, r *http.Request, kinds []string, runner *jobs.Runner, allowLatest bool, failCode, failMessage string) {
 	if !h.requirePrincipal(w, r) {
 		return
 	}
@@ -546,10 +695,22 @@ func (h *PluginGenHandler) sendJobStatus(w http.ResponseWriter, r *http.Request,
 		err error
 	)
 	if jobID == "" && allowLatest {
-		job, err = h.jobStore.Latest(r.Context(), kind)
+		found := false
+		for _, kind := range kinds {
+			latest, latestErr := h.jobStore.Latest(r.Context(), kind)
+			if latestErr != nil {
+				if !found {
+					err = latestErr
+				}
+				continue
+			}
+			if !found || latest.CreatedAt.After(job.CreatedAt) {
+				job, found, err = latest, true, nil
+			}
+		}
 	} else if jobID != "" {
 		job, err = h.jobStore.Get(r.Context(), jobID)
-		if err == nil && job.Kind != kind {
+		if err == nil && !slices.Contains(kinds, job.Kind) {
 			err = jobs.ErrNotFound
 		}
 	} else {
@@ -614,10 +775,56 @@ func (h *PluginGenHandler) Generate(w http.ResponseWriter, r *http.Request) {
 	h.generateAndWait(w, r, brief)
 }
 
-// GenerateStatus reports one plugin generation job by id, or the newest
-// when no id is given.
+// Revise creates a new revision of an installed plugin project from the
+// owner's feedback list, keeping everything the feedback does not touch.
+// Same job flow as generate: 202 with Prefer: respond-async, Prefer: wait
+// always waits; invalid feedback answers 422 at once.
+func (h *PluginGenHandler) Revise(w http.ResponseWriter, r *http.Request) {
+	if !h.requirePrincipal(w, r) {
+		return
+	}
+	if !h.publishAllowed(r) {
+		sendErrorResponse(w, http.StatusForbidden, "INSUFFICIENT_PERMISSIONS", "You do not have permission to access this resource", nil)
+		return
+	}
+	if h.service == nil {
+		sendErrorResponse(w, http.StatusServiceUnavailable, "generation_unavailable", "Plugin generation is not configured", nil)
+		return
+	}
+	name := strings.TrimSpace(chi.URLParam(r, "name"))
+	if name == "" {
+		sendErrorResponse(w, http.StatusBadRequest, "invalid_project_name", "Project name is required", nil)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxReviseBodyBytes)
+	var req reviseRequest
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&req); err != nil {
+		sendErrorResponse(w, http.StatusBadRequest, "invalid_request", "Invalid request body", nil)
+		return
+	}
+	var extra any
+	if err := decoder.Decode(&extra); err != io.EOF {
+		sendErrorResponse(w, http.StatusBadRequest, "invalid_request", "Invalid request body", nil)
+		return
+	}
+	feedback, err := plugingendomain.ValidateFeedback(req.Feedback)
+	if err != nil {
+		sendErrorResponse(w, http.StatusUnprocessableEntity, "invalid_feedback", "Invalid feedback", nil)
+		return
+	}
+	if h.prefersAsyncFor(r) {
+		h.reviseAsync(w, r, name, feedback)
+		return
+	}
+	h.reviseAndWait(w, r, name, feedback)
+}
+
+// GenerateStatus reports one plugin generation or revision job by id, or
+// the newest when no id is given.
 func (h *PluginGenHandler) GenerateStatus(w http.ResponseWriter, r *http.Request) {
-	h.sendJobStatus(w, r, jobKindGenerate, h.genRunner, true, "generation_failed", "Failed to generate plugin")
+	h.sendJobStatus(w, r, []string{jobKindGenerate, jobKindRevise}, h.genRunner, true, "generation_failed", "Failed to generate plugin")
 }
 
 // List returns the installed plugin projects.
@@ -700,7 +907,7 @@ func (h *PluginGenHandler) Build(w http.ResponseWriter, r *http.Request) {
 // BuildStatus reports one plugin build job by id; the project name in the
 // path is ignored, the job id identifies the build.
 func (h *PluginGenHandler) BuildStatus(w http.ResponseWriter, r *http.Request) {
-	h.sendJobStatus(w, r, jobKindBuild, h.buildRunner, false, "build_failed", "Failed to build plugin")
+	h.sendJobStatus(w, r, []string{jobKindBuild}, h.buildRunner, false, "build_failed", "Failed to build plugin")
 }
 
 // Delete removes an installed project.

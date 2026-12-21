@@ -1,0 +1,25 @@
+info:
+  name: Send Message (Wait)
+  type: http
+  seq: 8
+
+http:
+  method: POST
+  url: "{BASE_URL}/api/v1/assistant/conversations/{{ASSISTANT_CONVERSATION_ID}}/messages"
+  body:
+    type: json
+    data: |-
+      {
+        "text": "Which theme is live?",
+        "clientMessageId": "bruno-2"
+      }
+  headers:
+    - name: Prefer
+      value: wait
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { refreshSession, ADMIN_BOOT_ROLES, homePathFor } from '@/composables/useAuth'
 import { useConfig } from '@/composables/useConfig'
+import { useRoleStore } from '@/stores/domain/role'
 import request from '@/utils/request'
 import FullLayout from '@/layouts/FullLayout.vue'
 import NarrowLayout from '@/layouts/NarrowLayout.vue'
@@ -156,6 +157,24 @@ const router = createRouter({
           component: () => import('../views/InvoiceSettingsView.vue'),
           meta: { title: 'Invoice Settings' },
         },
+        {
+          path: 'post-types',
+          name: 'post-types',
+          component: () => import('../views/PostTypesView.vue'),
+          meta: { title: 'Post Types' },
+        },
+        {
+          path: 'assistant',
+          name: 'assistant',
+          component: () => import('../views/AssistantView.vue'),
+          meta: { title: 'Assistant' },
+        },
+        {
+          path: 'assistant/:id',
+          name: 'assistant-conversation',
+          component: () => import('../views/AssistantConversationView.vue'),
+          meta: { title: 'Assistant' },
+        },
       ],
     },
     {
@@ -279,6 +298,27 @@ router.beforeEach(async (to, from, next) => {
     await fetchConfig()
     if (!reactions.value?.enabled || reactions.value.readLater === false) {
       next('/content?type=post')
+      return
+    }
+  }
+  // The assistant surface exists only when the health probe reports it
+  // (the module is wired) and the signed-in user is an administrator
+  // (the module also refuses non-admins server-side).
+  if (to.name === 'assistant' || to.name === 'assistant-conversation') {
+    const { assistantEnabled, fetchConfig } = useConfig()
+    await fetchConfig()
+    let isAdmin = (sessionUser?.role ?? '').toLowerCase() === 'admin'
+    if (sessionUser !== null) {
+      try {
+        const roleStore = useRoleStore()
+        await roleStore.load()
+        if (roleStore.me) isAdmin = roleStore.me.isAdmin
+      } catch {
+        // No active pinia (early guard): keep the role-name fallback.
+      }
+    }
+    if (!assistantEnabled.value || (sessionUser !== null && !isAdmin)) {
+      next(homePathFor(sessionUser?.role ?? null))
       return
     }
   }

@@ -162,6 +162,7 @@ func TestValidateBrief(t *testing.T) {
 	tests := []struct {
 		name    string
 		input   plugingen.Brief
+		wantMsg string
 		wantErr bool
 	}{
 		{
@@ -182,11 +183,13 @@ func TestValidateBrief(t *testing.T) {
 		{
 			name:    "error - unknown hook",
 			input:   plugingen.NewBrief("desc", "go", []string{"nope"}, nil),
+			wantMsg: `unknown hook "nope"`,
 			wantErr: true,
 		},
 		{
 			name:    "error - unknown capability",
 			input:   plugingen.NewBrief("desc", "go", []string{"before_save"}, []string{"exec"}),
+			wantMsg: `unknown capability "exec"`,
 			wantErr: true,
 		},
 		{
@@ -211,6 +214,9 @@ func TestValidateBrief(t *testing.T) {
 			err := plugingen.ValidateBrief(tt.input)
 			if tt.wantErr {
 				require.Error(t, err)
+				if tt.wantMsg != "" {
+					assert.Contains(t, err.Error(), tt.wantMsg)
+				}
 				return
 			}
 			require.NoError(t, err)

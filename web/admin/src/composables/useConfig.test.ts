@@ -71,6 +71,40 @@ describe('useConfig', () => {
     expect(config.moduleApply.value).toBe(false)
   })
 
+  it('should share one in-flight load between concurrent callers', async () => {
+    const { api, config } = await load()
+    vi.mocked(api.get)
+      .mockResolvedValueOnce({ data: { data: { languages: ['en'] } } })
+      .mockResolvedValueOnce({ data: { features: { assistant: true } } })
+
+    await Promise.all([config.fetchConfig(), config.fetchConfig()])
+
+    expect(api.get).toHaveBeenCalledTimes(2)
+    expect(config.assistantEnabled.value).toBe(true)
+  })
+
+  it('should retry when the config load fails instead of pinning the fallback', async () => {
+    const { api, config } = await load()
+    vi.mocked(api.get)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ data: { features: {} } })
+
+    await config.fetchConfig()
+
+    expect(config.isLoaded.value).toBe(false)
+    expect(config.languages.value).toEqual(['en'])
+
+    vi.mocked(api.get)
+      .mockResolvedValueOnce({ data: { data: { languages: ['de', 'en'] } } })
+      .mockResolvedValueOnce({ data: { features: {} } })
+
+    await config.fetchConfig()
+
+    expect(config.isLoaded.value).toBe(true)
+    expect(config.languages.value).toEqual(['de', 'en'])
+    expect(api.get).toHaveBeenCalledTimes(4)
+  })
+
   it('should fetch config and health only once', async () => {
     const { api, config } = await load()
     vi.mocked(api.get)

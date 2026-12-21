@@ -30,6 +30,7 @@ compiles against, see [The Kernel](kernel.md).
 | `auth` | `users` | Login (password + emailed code), registration, verification, password reset, first-login setup | — |
 | `comments` | `users` | Comment system end to end (agent, public, moderation) | Comments |
 | `reactions` | `users` | Claps and Read Later gestures (public + browser) | Read later |
+| `assistant` | `users` | Admin assistant: conversational proposals (themes, drafts, comments, site brief) with confirm/undo | — |
 | `adminpanel` | `auth` | The admin SPA (embedded build) + the frozen extensions manifest API | — |
 | `posttypes-basic` | — | Post-type registry, `/roles`, `/user_fields` | — |
 | `media` | — | Media library, WebP pipeline, thumbnails, dedup | Media |
@@ -116,6 +117,31 @@ feeding a personal reading list). Requires `users`.
   disabled = ["reactions"]` unmounts the routes (404) and hides the admin
   Read later surface.
 
+### assistant
+
+An admin-only conversational assistant inside the admin panel — reached
+from the floating dock on every admin page (mounted only when
+`/api/health` reports `assistant` and the user is an administrator) or the
+full-page `/assistant` thread: it reads the site through
+`site`/`theme`/`plugin`/`module`/`content`/`comment` tools (including
+revision tools for generated themes, plugins, and modules) and proposes
+changes the owner confirms — nothing applies without a confirm, a
+follow-up click, or an undo click, and confirms re-check a fingerprint.
+Turns and applies are background jobs; events are stored per conversation
+(SSE resume + polling fallback). Requires `users`.
+
+- Realms: browser only (signed-in chain plus the module's own admin-role
+  gate via its `IsAdmin` seam). The API-key realm is deliberately not
+  opened — an agent key must not drive an agent.
+- Config: env-driven (`AI_ASSISTANT_*` falling back to the
+  text-generation key/model/URL, plus `ASSISTANT_ENABLED`,
+  `ASSISTANT_MAX_READ_ROUNDS`, `ASSISTANT_MAX_CONTEXT_MESSAGES`,
+  `ASSISTANT_DAILY_TOKENS`, `ASSISTANT_MAX_CONVERSATIONS_PER_USER`,
+  `ASSISTANT_SENDS_PER_MINUTE`; see [configuration.md](configuration.md)).
+  No key resolving, `ASSISTANT_ENABLED=false`, or
+  `[modules] disabled = ["assistant"]` leaves the module unwired (routes
+  404, `/api/health` reports `"assistant":false`).
+
 ### adminpanel
 
 Serves the single admin SPA — the embedded production build (dev-server
@@ -127,8 +153,15 @@ shell consumes. Requires `auth`.
 The content-type registry: config-declared post types with field schemas,
 served on authenticated `/post_types` and public `/post_types` endpoints,
 plus the transitional `GET /roles` and `GET /user_fields` endpoints (these
-transfer to the users module in a future release). Adopts the core
-capability resolver for route authorization. Leaf.
+transfer to the users module in a future release). Types created at
+runtime (API, admin page, assistant, MCP) persist in the `post_types`
+table and load after the config types at startup — a stored type wins
+over a config type with the same slug — while built-in, config, and
+module types stay read-only at runtime. The list and writes (`GET`/`POST`/
+`PUT`/`DELETE /api/v1/post_types…`) mount on both realms through the
+dual-auth mount (writes admin-only); the Post Types admin page
+(`/post-types`) manages them.
+Adopts the core capability resolver for route authorization. Leaf.
 
 ### media
 

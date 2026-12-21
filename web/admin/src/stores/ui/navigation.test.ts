@@ -18,6 +18,7 @@ const paymentsRef = ref<{ methods: string[]; gateway: boolean } | null>(null)
 const themeGenerationRef = ref(true)
 const pluginGenerationRef = ref(true)
 const moduleGenerationRef = ref(true)
+const assistantEnabledRef = ref(false)
 vi.mock('@/composables/useConfig', () => ({
   useConfig: vi.fn(() => ({
     commentsEnabled: ref(true),
@@ -27,6 +28,7 @@ vi.mock('@/composables/useConfig', () => ({
     themeGeneration: themeGenerationRef,
     pluginGeneration: pluginGenerationRef,
     moduleGeneration: moduleGenerationRef,
+    assistantEnabled: assistantEnabledRef,
   })),
 }))
 
@@ -86,6 +88,7 @@ describe('NavigationStore', () => {
     themeGenerationRef.value = true
     pluginGenerationRef.value = true
     moduleGenerationRef.value = true
+    assistantEnabledRef.value = false
     // Clear localStorage
     localStorage.clear()
   })
@@ -160,7 +163,7 @@ describe('NavigationStore', () => {
     it('should have all required navigation items', () => {
       const store = useNavigationStore()
 
-      expect(store.navigationItems).toHaveLength(15)
+      expect(store.navigationItems).toHaveLength(16)
       expect(store.navigationItems).toEqual([
         { path: '/dashboard', label: 'Dashboard', icon: 'chart-bars', permission: 'admin' },
         { path: '/comment', label: 'Comments', icon: 'chat-bubble', permission: 'commentator' },
@@ -179,6 +182,7 @@ describe('NavigationStore', () => {
         },
         { path: '/media', label: 'Media', icon: 'photo', permission: 'media' },
         { path: '/users', label: 'Users', icon: 'users', permission: 'admin' },
+        { path: '/post-types', label: 'Post Types', icon: 'document-text', permission: 'admin' },
         {
           path: '/theme-generator',
           label: 'Theme Generator',
@@ -226,6 +230,7 @@ describe('NavigationStore', () => {
         },
         { path: '/media', label: 'Media', icon: 'photo', permission: 'media' },
         { path: '/users', label: 'Users', icon: 'users', permission: 'admin' },
+        { path: '/post-types', label: 'Post Types', icon: 'document-text', permission: 'admin' },
         {
           path: '/theme-generator',
           label: 'Theme Generator',
@@ -361,6 +366,19 @@ describe('NavigationStore', () => {
       const paths = store.navigationItems.map((item) => item.path)
       expect(paths).not.toContain('/theme-generator')
       expect(paths).toContain('/themes')
+    })
+
+    it('should show the assistant entry only when the assistant is enabled', () => {
+      const store = useNavigationStore()
+      expect(store.navigationItems.map((item) => item.path)).not.toContain('/assistant')
+
+      assistantEnabledRef.value = true
+      expect(store.navigationItems).toContainEqual({
+        path: '/assistant',
+        label: 'Assistant',
+        icon: 'sparkles',
+        permission: 'admin',
+      })
     })
 
     it('should hide the plugin generator entry when plugin generation is disabled', () => {

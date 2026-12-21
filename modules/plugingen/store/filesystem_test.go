@@ -170,3 +170,43 @@ func TestStoreDeleteCascadesArtifacts(t *testing.T) {
 		})
 	}
 }
+
+func TestStoreBuilt(t *testing.T) {
+	tests := []struct {
+		name     string
+		artifact bool
+		want     bool
+		wantErr  bool
+	}{
+		{
+			name:     "success - built wasm artifact exists",
+			artifact: true,
+			want:     true,
+			wantErr:  false,
+		},
+		{
+			name:     "success - no built wasm artifact",
+			artifact: false,
+			want:     false,
+			wantErr:  false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			artifacts := t.TempDir()
+			s := store.NewStore(root, artifacts)
+			if tt.artifact {
+				require.NoError(t, os.WriteFile(filepath.Join(artifacts, "my-plugin.wasm"), []byte("wasm"), 0o644))
+			}
+			built, err := s.Built(context.Background(), "my-plugin")
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, built)
+		})
+	}
+}

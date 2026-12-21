@@ -324,6 +324,7 @@ github.com/aristorinjuang/lesstruct/kernel v1.12.0/go.mod h1:2w6A0lxkC2sF7AaYyvT
 github.com/aristorinjuang/lesstruct/kernel v1.15.0/go.mod h1:2w6A0lxkC2sF7AaYyvTReLheSwardpm5Sy7QL8Ltvfo=
 github.com/aristorinjuang/lesstruct/modules/adminpanel v1.12.0/go.mod h1:WKBz5vI2mEr/WjSVPcJcGAXPNxACJxXyiHNju0/Ot8I=
 github.com/aristorinjuang/lesstruct/modules/adminpanel v1.15.0/go.mod h1:x11eonPiZVzO8DBIlufjkaEKPkBpNS5IFQweYx4a5Bw=
+github.com/aristorinjuang/lesstruct/modules/assistant v1.15.0/go.mod h1:kDMOEf3yibZw4O3kSDSvlCQFtb23bHWsNQMiZrYOfmY=
 github.com/aristorinjuang/lesstruct/modules/auth v1.12.0/go.mod h1:4ECbDcc779UN4IdVRrrO+fCa9uHdAN7RywDeoarI9YA=
 github.com/aristorinjuang/lesstruct/modules/auth v1.15.0/go.mod h1:hIBsEVr6enSEAFPoOLsdG09RBVQi68QJ/PTMz59dWbc=
 github.com/aristorinjuang/lesstruct/modules/cart v1.12.0/go.mod h1:qJYSFBhbX06dj+VDZVlnYbxpzDsa5katN2ktLk6GcfA=

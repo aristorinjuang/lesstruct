@@ -1,15 +1,24 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
+
+const dockModule = vi.hoisted(() => ({ dockLoads: 0, role: 'Admin' }))
 
 // Mock useAuth composable BEFORE importing other modules
 vi.mock('@/composables/useAuth', () => ({
   useAuth: vi.fn(() => ({
-    role: ref('Admin'),
+    role: ref(dockModule.role),
   })),
 }))
+
+// The dock is a lazily fetched chunk: count module loads so a test
+// can prove the fetch happens after mount, for admins only.
+vi.mock('@/components/organisms/assistant/AssistantDock.vue', async (importOriginal) => {
+  dockModule.dockLoads += 1
+  return importOriginal<typeof import('@/components/organisms/assistant/AssistantDock.vue')>()
+})
 
 import NarrowLayout from './NarrowLayout.vue'
 import { useNavigationStore } from '@/stores/ui/navigation'
@@ -22,6 +31,7 @@ describe('NarrowLayout', () => {
     pinia = createPinia()
     setActivePinia(pinia)
     vi.clearAllMocks()
+    dockModule.role = 'Admin'
     localStorage.clear()
 
     // Create a new router for each test
@@ -43,6 +53,48 @@ describe('NarrowLayout', () => {
   })
 
   describe('rendering', () => {
+    it('should fetch the assistant dock chunk only after mount', async () => {
+      expect(dockModule.dockLoads).toBe(0)
+
+      const wrapper = mount(NarrowLayout, {
+        global: {
+          plugins: [router, pinia],
+          stubs: {
+            Sidebar: true,
+            Header: true,
+          },
+        },
+      })
+      await flushPromises()
+
+      expect(dockModule.dockLoads).toBeGreaterThan(0)
+      await vi.waitFor(
+        () => {
+          expect(wrapper.findComponent({ name: 'AssistantDock' }).exists()).toBe(true)
+        },
+        { timeout: 5000 },
+      )
+    })
+
+    it('should not fetch the assistant dock for a non-admin', async () => {
+      dockModule.role = 'Editor'
+      const loadsBefore = dockModule.dockLoads
+
+      const wrapper = mount(NarrowLayout, {
+        global: {
+          plugins: [router, pinia],
+          stubs: {
+            Sidebar: true,
+            Header: true,
+          },
+        },
+      })
+      await flushPromises()
+
+      expect(dockModule.dockLoads).toBe(loadsBefore)
+      expect(wrapper.findComponent({ name: 'AssistantDock' }).exists()).toBe(false)
+    })
+
     it('should render the layout structure', () => {
       const wrapper = mount(NarrowLayout, {
         global: {

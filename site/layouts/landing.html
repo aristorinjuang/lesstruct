@@ -31,13 +31,13 @@
 
 {{ define "main" }}
 <section class="landing-release">
-  <a href="#whats-new"><span class="landing-release-chip">v1.11</span> Generate AI images in any aspect ratio or exact custom size — from the admin panel, REST API, CLI, and MCP.&nbsp;&rarr;</a>
+  <a href="#whats-new"><span class="landing-release-chip">v1.16.0</span> Meet the assistant: ask for a change in plain language and confirm it as a proposal.&nbsp;&rarr;</a>
 </section>
 
 <section class="landing-hero">
   <div class="landing-hero-inner">
     <img class="landing-logo" src="/brand/lesstruct-320.webp" width="96" height="96" alt="Lesstruct logo">
-    <p class="landing-eyebrow">Open-source CMS powered by Go <a class="landing-version-chip" href="/docs/editions/">v1.11</a></p>
+    <p class="landing-eyebrow">Open-source CMS powered by Go <a class="landing-version-chip" href="/docs/editions/">v1.16.0</a></p>
     <h1>{{ .Title | default .Site.Title }}</h1>
     <p class="landing-tagline">{{ .Description | default .Site.Params.description }}</p>
     <div class="landing-cta">
@@ -46,32 +46,31 @@
       <a class="landing-btn" href="/tour/">See it in action</a>
       <a class="landing-btn" href="https://merch.lesstruct.dev" target="_blank" rel="noopener">Merch</a>
     </div>
-    {{ partial "screenshot.html" (dict "src" "admin-hero" "alt" "The Lesstruct admin panel: rich-text editor with custom fields and an SEO panel." "class" "hero" "eager" true "Page" .) }}
+    {{ partial "screenshot.html" (dict "src" "assistant-hero" "alt" "The Lesstruct assistant in the admin panel: a proposal to create a new theme, waiting for confirmation." "class" "hero" "eager" true "Page" .) }}
   </div>
 </section>
 
 <section class="landing-spotlight" id="whats-new">
-  <h2>What&rsquo;s new in v1.11</h2>
+  <h2>What&rsquo;s new in v1.16.0</h2>
   <p class="landing-section-lede">
-    AI image generation grows up: pick from seven aspect-ratio presets,
-    exact custom pixel sizes, or 1200&times;630 Open Graph previews — across
-    the admin panel, REST API, CLI, and MCP.
+    The Lesstruct Assistant works inside the admin panel. Say what you want,
+    read its proposal, and confirm it. Nothing on the site changes until you do.
   </p>
   <div class="landing-spotlight-grid">
-    <a class="spotlight-tile" href="/docs/features/#media-images">
-      <span class="spotlight-kicker">Pick any frame</span>
-      <h3>Presets &amp; custom sizes</h3>
-      <p>Seven aspect-ratio presets (<code>1:1</code>, <code>16:9</code>, <code>4:3</code>, <code>3:2</code>, <code>3:4</code>, <code>4:5</code>, <code>9:16</code>), exact 1200&times;630 Open Graph previews, or custom <code>W&times;H</code> pixels — mapped to each model&rsquo;s closest native ratio.</p>
+    <a class="spotlight-tile" href="/docs/assistant/">
+      <span class="spotlight-kicker">An assistant that proposes</span>
+      <h3>Nothing changes without you</h3>
+      <p>It looks at your site and proposes a theme, a draft, a post type or a comment reply. Each one is a card you confirm, undo or dismiss.</p>
     </a>
-    <a class="spotlight-tile" href="/docs/api-reference/#generate-media-ai-image">
-      <span class="spotlight-kicker">Every surface</span>
-      <h3>Admin, API, CLI &amp; MCP</h3>
-      <p>Generate images from the media library, editor, dual-realm <code>POST /api/v1/media/generate</code>, <code>lesstruct-cli media generate</code>, or the <code>media_generate</code> MCP tool — with uploaded or library references.</p>
+    <a class="spotlight-tile" href="/docs/theme-generation/">
+      <span class="spotlight-kicker">Revise what you generated</span>
+      <h3>Change a generated result</h3>
+      <p>Ask for a smaller header or an extra hook in a theme, plugin or module you generated. You get a new revision, and the earlier ones are kept.</p>
     </a>
-    <a class="spotlight-tile" href="/docs/configuration/#ai-image-generation-optional">
-      <span class="spotlight-kicker">Current models</span>
-      <h3>Nano Banana, GPT-Image &amp; Muse</h3>
-      <p>Built for active models — Google Gemini (Nano Banana), OpenAI GPT-Image 2+, and Meta Muse Image — with retired Imagen 4 removed and <code>gemini-3.1-flash-lite-image</code> as the new default.</p>
+    <a class="spotlight-tile" href="/docs/built-in-modules/#posttypes-basic">
+      <span class="spotlight-kicker">Post types at runtime</span>
+      <h3>No restart needed</h3>
+      <p>Create and edit post types from the panel, the API, the MCP tools or the assistant. Forms and the public site pick them up without a restart.</p>
     </a>
   </div>
 </section>
@@ -85,115 +84,130 @@
   </p>
   <div class="landing-feature-grid">
     <a class="feature-card" href="/docs/features/#deploy-run">
-      <span class="feature-glyph" aria-hidden="true">🚀</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "server-stack" }}</span>
       <h3>One binary, no Docker</h3>
       <p>A static Go binary plus embedded SQLite. No runtime, no container, no <code>node_modules</code> in production.</p>
     </a>
     <a class="feature-card" href="/docs/built-in-modules/">
-      <span class="feature-glyph" aria-hidden="true">🧩</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "squares-2x2" }}</span>
       <h3>Modular &amp; lean</h3>
-      <p>Twenty-two built-in modules with a declared graph — disable what you don't need and the binary stays one lean whole.</p>
+      <p>Twenty-three built-in modules with a declared graph — disable what you don't need and the binary stays one lean whole.</p>
     </a>
     <a class="feature-card" href="/docs/features/#deploy-run">
-      <span class="feature-glyph" aria-hidden="true">🔌</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "bolt-slash" }}</span>
       <h3>Headless mode</h3>
       <p>Flip <code>[headless] enabled = true</code> to serve only the admin panel and REST API — a pure headless CMS.</p>
     </a>
     <a class="feature-card" href="/docs/features/#content-authoring">
-      <span class="feature-glyph" aria-hidden="true">📝</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "document-text" }}</span>
       <h3>Custom post types &amp; fields</h3>
-      <p>Define post types and fields in <code>config.toml</code>. The admin form, storage, and queries all read from it.</p>
+      <p>Define post types and fields in <code>config.toml</code> — or create them at runtime from the panel, API, or assistant. The admin form, storage, and queries all read from the registry.</p>
     </a>
     <a class="feature-card" href="/docs/features/#engagement">
-      <span class="feature-glyph" aria-hidden="true">👏</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "hand-thumb-up" }}</span>
       <h3>Claps &amp; Read Later</h3>
       <p>Readers clap for the posts they love — capped per reader, counted publicly — and save posts for later in a private reading list.</p>
     </a>
     <a class="feature-card" href="/docs/features/#content-authoring">
-      <span class="feature-glyph" aria-hidden="true">🧰</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "adjustments-horizontal" }}</span>
       <h3>Custom fields &amp; arrays</h3>
       <p>Typed fields with <code>multiselect</code>, <code>list</code>, and <code>gallery</code> arrays — validated, edited in the admin form, and publicly queryable when allowlisted.</p>
     </a>
     <a class="feature-card" href="/docs/features/#content-authoring">
-      <span class="feature-glyph" aria-hidden="true">📦</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "pencil-square" }}</span>
+      <h3>Rich-text editor</h3>
+      <p>Tables, math with KaTeX, syntax-highlighted code, embeds and images, all first-class in the editor.</p>
+    </a>
+    <a class="feature-card" href="/docs/features/#content-authoring">
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "arrow-down-tray" }}</span>
       <h3>Importers &amp; Exporters</h3>
       <p>Migrate from WordPress (WXR) or Hugo — posts, custom fields, media, authors — via async jobs. Export everything as a Hugo-compatible archive and HTML static files.</p>
     </a>
     <a class="feature-card" href="/docs/features/#extensibility">
-      <span class="feature-glyph" aria-hidden="true">🪄</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "puzzle-piece" }}</span>
       <h3>WebAssembly plugins</h3>
       <p>Drop a <code>.wasm</code> into <code>plugins/</code> to hook <code>before_save</code>, <code>after_create</code>, <code>after_publish</code> — every host call checked against a capability manifest.</p>
     </a>
     <a class="feature-card" href="/docs/features/#media-images">
-      <span class="feature-glyph" aria-hidden="true">🖼️</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "photo" }}</span>
       <h3>Media &amp; WebP</h3>
       <p>A media library with automatic WebP conversion, configurable thumbnail variants, and dedup.</p>
     </a>
+    <a class="feature-card" href="/docs/assistant/">
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "chat-bubble" }}</span>
+      <h3>Assistant</h3>
+      <p>Chat with your site in plain language. The assistant looks things up and proposes theme, draft, post type and comment changes; nothing changes until you confirm.</p>
+    </a>
     <a class="feature-card" href="/docs/features/#ai">
-      <span class="feature-glyph" aria-hidden="true">🤖</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "sparkles" }}</span>
       <h3>AI built in</h3>
       <p>Generate images, enhance &amp; translate text, dictate content with your voice, and author on-brand HTML/CSS from a prompt — reusing your theme's design tokens. Bring your own key.</p>
     </a>
     <a class="feature-card" href="/docs/theme-generation/">
-      <span class="feature-glyph" aria-hidden="true">🎨</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "swatch" }}</span>
       <h3>AI Theme Generator</h3>
       <p>Describe a theme in plain language. The AI builds it from your edition&rsquo;s real sources, validates it, and installs it — with a snapshot on every card and a live preview.</p>
     </a>
     <a class="feature-card" href="/docs/plugin-generation/">
-      <span class="feature-glyph" aria-hidden="true">✨</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "code-bracket" }}</span>
       <h3>AI Plugin Generator</h3>
       <p>Describe a plugin in plain language. The AI writes the TinyGo source and validates it against the hook contract — then build and install it on the server in one click.</p>
     </a>
     <a class="feature-card" href="/docs/module-generation/">
-      <span class="feature-glyph" aria-hidden="true">🧱</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "cube" }}</span>
       <h3>AI Module Generator</h3>
       <p>Describe a module in plain language. The AI writes a validated Tier 1 Go project — then apply it to the checkout, wire the custom edition, and rebuild.</p>
     </a>
     <a class="feature-card" href="/docs/features/#content-authoring">
-      <span class="feature-glyph" aria-hidden="true">🛒</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "shopping-bag" }}</span>
       <h3>Commerce built in</h3>
       <p>Catalog products with pricing, variants, stock, and SKUs; token-keyed guest carts; first-class orders with checkout — the eCommerce edition ships the whole stack behind a storefront theme.</p>
     </a>
     <a class="feature-card" href="/docs/features/#internationalization">
-      <span class="feature-glyph" aria-hidden="true">🌍</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "language" }}</span>
       <h3>i18n by default</h3>
       <p>Multilingual content with translation groups and <code>hreflang</code> in the sitemap.</p>
     </a>
     <a class="feature-card" href="/docs/features/#engagement">
-      <span class="feature-glyph" aria-hidden="true">🔎</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "magnifying-glass" }}</span>
       <h3>Search &amp; dashboard</h3>
       <p>Public search across every published post type, plus a dashboard with content, media, and moderation stats at a glance.</p>
     </a>
     <a class="feature-card" href="/docs/features/#themes-rendering">
-      <span class="feature-glyph" aria-hidden="true">⚡</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "chart-bar" }}</span>
+      <h3>SEO built in</h3>
+      <p><code>sitemap.xml</code>, <code>robots.txt</code>, a JSON sitemap and <code>hreflang</code> are generated for you, with meta and OpenGraph fields on every post.</p>
+    </a>
+    <a class="feature-card" href="/docs/features/#themes-rendering">
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "bolt" }}</span>
       <h3>SSR, SSG &amp; AMP</h3>
       <p>Server-rendered and SEO-friendly. Generate a static site with AMP variants via the admin or <code>lesstruct-cli ssg</code>.</p>
     </a>
     <a class="feature-card" href="/docs/features/#api-automation">
-      <span class="feature-glyph" aria-hidden="true">🔗</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "link" }}</span>
       <h3>REST API, CLI &amp; MCP</h3>
       <p>A versioned <code>/api/v1</code> with API keys, plus <code>lesstruct-cli</code> for agents and terminals and <code>lesstruct-mcp</code> for MCP-native agents.</p>
     </a>
     <a class="feature-card" href="/docs/features/#users-roles-security">
-      <span class="feature-glyph" aria-hidden="true">🔐</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "lock-closed" }}</span>
       <h3>Roles &amp; security</h3>
       <p>Cookie sessions with mandatory email MFA, email-or-username sign-in, failed-login lockout, Argon2id, rate limits, and security headers.</p>
     </a>
     <a class="feature-card" href="/docs/features/#users-roles-security">
-      <span class="feature-glyph" aria-hidden="true">🎛️</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "identification" }}</span>
       <h3>Custom roles</h3>
       <p>Add custom roles or override the built-ins with <code>[[role]]</code> entries in <code>config.toml</code> — per-post-type manage, publish, media, and comment capabilities.</p>
     </a>
     <a class="feature-card" href="/docs/features/#users-roles-security">
-      <span class="feature-glyph" aria-hidden="true">🛡️</span>
+      <span class="feature-glyph" aria-hidden="true">{{ partial "icon.html" "shield-check" }}</span>
       <h3>Safe by default</h3>
-      <p>HTML sanitized on write <em>and</em> read, a configurable CSP, and safe-link policies — secure without a security degree.</p>
+      <p>HTML is sanitized on write and on read, with a configurable CSP and safe-link policies.</p>
     </a>
   </div>
 </section>
 
 <section class="landing-meta-ai" id="meta-ai">
-  <h2>Unlock the full potential of Lesstruct with Meta AI</h2>
+  <h2>Recommended Meta AI models</h2>
   <p class="landing-section-lede">
     AI features are opt-in and bring-your-own-key — any OpenAI-compatible
     endpoint works, but these are the Meta models Lesstruct recommends.
@@ -213,12 +227,12 @@
           <td>Extend Lesstruct further with the Lesstruct Module Development skill — optimized for Muse Code and Muse Wonder.</td>
         </tr>
         <tr>
-          <th scope="row">Muse Spark</th>
+          <th scope="row">Muse Ember</th>
           <td>Enhance your writing and translate content into any language you&rsquo;ve defined in <code>config.toml</code>.</td>
         </tr>
         <tr>
           <th scope="row">Muse Voice Transcribe</th>
-          <td>Speech-to-content: record your voice in the editor and Lesstruct turns it into publish-ready content — transcribed by Muse Voice Transcribe, then enhanced and formatted by Muse Spark.</td>
+          <td>Speech-to-content: record your voice in the editor and Lesstruct turns it into publish-ready content — transcribed by Muse Voice Transcribe, then enhanced and formatted by Muse Ember.</td>
         </tr>
         <tr>
           <th scope="row">Muse Image</th>
@@ -250,7 +264,7 @@
     </div>
     <div class="product-tile">
       <h3>lesstruct-mcp <span class="product-badge">mcp</span></h3>
-      <p>The MCP server for AI agents: the same API as 60 tools over stdio or, with <code>[mcp]</code> enabled, the network.</p>
+      <p>The MCP server for AI agents: the same API as 66 tools over stdio or, with <code>[mcp]</code> enabled, the network.</p>
     </div>
   </div>
 </section>

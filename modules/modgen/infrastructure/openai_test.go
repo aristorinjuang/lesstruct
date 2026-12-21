@@ -81,6 +81,72 @@ func TestOpenAIModuleServiceGenerate(t *testing.T) {
 	}
 }
 
+func TestOpenAIModuleServiceRevise(t *testing.T) {
+	tests := []struct {
+		name      string
+		responses []string
+		wantName  string
+		wantCalls int
+		wantErr   bool
+	}{
+		{
+			name: "success - revises project",
+			responses: []string{
+				`{"choices":[{"message":{"content":` + moduleEnvelopeContent("forum") + `}}]}`,
+			},
+			wantName:  "forum",
+			wantCalls: 1,
+		},
+		{
+			name: "success - malformed answer retried once",
+			responses: []string{
+				`{"choices":[{"message":{"content":"not json"}}]}`,
+				`{"choices":[{"message":{"content":` + moduleEnvelopeContent("forum") + `}}]}`,
+			},
+			wantName:  "forum",
+			wantCalls: 2,
+		},
+		{
+			name: "error - malformed twice fails",
+			responses: []string{
+				`{"choices":[{"message":{"content":"not json"}}]}`,
+				`{"choices":[{"message":{"content":"still not json"}}]}`,
+				`{"choices":[{"message":{"content":"still not json"}}]}`,
+			},
+			wantCalls: 3,
+			wantErr:   true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				index := calls
+				if index >= len(tt.responses) {
+					index = len(tt.responses) - 1
+				}
+				calls++
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tt.responses[index]))
+			}))
+			defer server.Close()
+			svc := infrastructure.NewOpenAIModuleService("key", server.URL, "model")
+			previous := modgendomain.NewProject("forum", []string{"routes"}, map[string]string{"module.go": "package forum"}, "")
+			brief := modgendomain.NewBrief("Revise forum", []string{"routes"})
+			project, err := svc.ReviseProject(context.Background(), brief, modgendomain.ModuleSources{}, previous, []string{"add a health route"})
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.Equal(t, tt.wantCalls, calls)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantName, project.Name)
+			assert.Equal(t, tt.wantCalls, calls)
+		})
+	}
+}
+
 func TestOpenAIModuleServiceGenerateRetrial(t *testing.T) {
 	tests := []struct {
 		name      string

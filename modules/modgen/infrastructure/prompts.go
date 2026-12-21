@@ -5,7 +5,9 @@
 package infrastructure
 
 import (
+	"slices"
 	"strings"
+	"unicode/utf8"
 
 	modgendomain "github.com/aristorinjuang/lesstruct/modules/modgen/domain"
 )
@@ -136,6 +138,48 @@ func BuildUserPrompt(brief modgendomain.Brief) string {
 	return b.String()
 }
 
+// BuildRevisePrompt asks the model to apply the owner's feedback to an
+// installed module and return the full envelope again. Files the changes
+// do not touch stay identical; the name never changes. The whole prompt
+// is bounded like the repair prompt's budget.
+func BuildRevisePrompt(brief modgendomain.Brief, previous modgendomain.Project, feedback []string) string {
+	var b strings.Builder
+	if len(brief.Surfaces) > 0 {
+		b.WriteString("Surfaces: ")
+		b.WriteString(strings.Join(brief.Surfaces, ", "))
+		b.WriteString("\n\n")
+	}
+	b.WriteString("The owner reviewed the generated module \"")
+	b.WriteString(previous.Name)
+	b.WriteString("\" and asks for these changes:\n")
+	for _, item := range feedback {
+		b.WriteString("- ")
+		b.WriteString(item)
+		b.WriteString("\n")
+	}
+	b.WriteString("\nApply exactly these changes and keep everything else as it is. Keep the name \"")
+	b.WriteString(previous.Name)
+	b.WriteString("\". Do not rename, move or remove files unless a change needs it. Leave every file the changes do not touch byte-identical. If a change cannot be made, leave that part as it is. Return the full corrected JSON envelope, in the same format as a new module.\n")
+	b.WriteString("\nPrevious files:\n")
+	paths := make([]string, 0, len(previous.Files))
+	for path := range previous.Files {
+		paths = append(paths, path)
+	}
+	slices.Sort(paths)
+	for _, path := range paths {
+		if utf8.RuneCountInString(b.String()) >= maxRepairPromptRunes {
+			b.WriteString("--- (remaining files omitted: prompt budget reached) ---\n")
+			break
+		}
+		b.WriteString("--- ")
+		b.WriteString(path)
+		b.WriteString(" ---\n")
+		b.WriteString(truncateRunes(previous.Files[path], maxRepairFileRunes))
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
 // BuildRepairPrompt feeds validation findings back to the model.
 func BuildRepairPrompt(brief modgendomain.Brief, moduleFiles map[string]string, problems []string) string {
 	var b strings.Builder
@@ -152,7 +196,7 @@ func BuildRepairPrompt(brief modgendomain.Brief, moduleFiles map[string]string, 
 	}
 	b.WriteString("\nPrevious files (fix these):\n")
 	for filepath, content := range moduleFiles {
-		if b.Len() >= maxRepairPromptRunes {
+		if utf8.RuneCountInString(b.String()) >= maxRepairPromptRunes {
 			b.WriteString("--- (remaining files omitted: prompt budget reached) ---\n")
 			break
 		}

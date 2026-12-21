@@ -4,11 +4,11 @@ use (
 	.
 	./kernel
 	./modules/adminpanel
+	./modules/assistant
 	./modules/auth
 	./modules/cart
 	./modules/catalog
 	./modules/comments
-	./modules/reactions
 	./modules/importers
 	./modules/media
 	./modules/modgen
@@ -17,6 +17,7 @@ use (
 	./modules/plugingen
 	./modules/posttypes-basic
 	./modules/privacy
+	./modules/reactions
 	./modules/seo
 	./modules/site-ssr
 	./modules/speech

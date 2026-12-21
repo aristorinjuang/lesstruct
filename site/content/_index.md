@@ -28,7 +28,7 @@ full command reference lives in the [API Reference](/docs/api-reference/).
 
 ## Connect your AI agent
 
-`lesstruct-mcp` exposes the same API as 60 MCP tools over stdio, so any
+`lesstruct-mcp` exposes the same API as 63 MCP tools over stdio, so any
 MCP-native agent (Muse Code, Claude Code, OpenCode, Cursor) can operate the
 site and the store with the same API key — no browser session needed.
 
@@ -58,7 +58,7 @@ Claude Code, OpenCode, and Cursor snippets live in the
 
 When the agent runs on another machine, enable `[mcp] enabled = true` in
 `config.toml` and point it at `https://your-site/mcp` with the same Bearer key:
-the server exposes the identical 60 tools over MCP Streamable HTTP. The
+the server exposes the identical 66 tools over MCP Streamable HTTP. The
 [MCP guide](/docs/mcp/) covers the host entry, protocol, and host-side limits.
 
 ## Where to go next

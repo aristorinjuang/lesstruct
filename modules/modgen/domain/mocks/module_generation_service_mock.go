@@ -202,3 +202,87 @@ func (_c *MockModuleGenerationService_RepairProject_Call) RunAndReturn(run func(
 	_c.Call.Return(run)
 	return _c
 }
+
+// ReviseProject provides a mock function for the type MockModuleGenerationService
+func (_mock *MockModuleGenerationService) ReviseProject(ctx context.Context, brief modgen.Brief, sources modgen.ModuleSources, previous modgen.Project, feedback []string) (modgen.Project, error) {
+	ret := _mock.Called(ctx, brief, sources, previous, feedback)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReviseProject")
+	}
+
+	var r0 modgen.Project
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, modgen.Brief, modgen.ModuleSources, modgen.Project, []string) (modgen.Project, error)); ok {
+		return returnFunc(ctx, brief, sources, previous, feedback)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, modgen.Brief, modgen.ModuleSources, modgen.Project, []string) modgen.Project); ok {
+		r0 = returnFunc(ctx, brief, sources, previous, feedback)
+	} else {
+		r0 = ret.Get(0).(modgen.Project)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, modgen.Brief, modgen.ModuleSources, modgen.Project, []string) error); ok {
+		r1 = returnFunc(ctx, brief, sources, previous, feedback)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockModuleGenerationService_ReviseProject_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReviseProject'
+type MockModuleGenerationService_ReviseProject_Call struct {
+	*mock.Call
+}
+
+// ReviseProject is a helper method to define mock.On call
+//   - ctx context.Context
+//   - brief modgen.Brief
+//   - sources modgen.ModuleSources
+//   - previous modgen.Project
+//   - feedback []string
+func (_e *MockModuleGenerationService_Expecter) ReviseProject(ctx any, brief any, sources any, previous any, feedback any) *MockModuleGenerationService_ReviseProject_Call {
+	return &MockModuleGenerationService_ReviseProject_Call{Call: _e.mock.On("ReviseProject", ctx, brief, sources, previous, feedback)}
+}
+
+func (_c *MockModuleGenerationService_ReviseProject_Call) Run(run func(ctx context.Context, brief modgen.Brief, sources modgen.ModuleSources, previous modgen.Project, feedback []string)) *MockModuleGenerationService_ReviseProject_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 modgen.Brief
+		if args[1] != nil {
+			arg1 = args[1].(modgen.Brief)
+		}
+		var arg2 modgen.ModuleSources
+		if args[2] != nil {
+			arg2 = args[2].(modgen.ModuleSources)
+		}
+		var arg3 modgen.Project
+		if args[3] != nil {
+			arg3 = args[3].(modgen.Project)
+		}
+		var arg4 []string
+		if args[4] != nil {
+			arg4 = args[4].([]string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockModuleGenerationService_ReviseProject_Call) Return(project modgen.Project, err error) *MockModuleGenerationService_ReviseProject_Call {
+	_c.Call.Return(project, err)
+	return _c
+}
+
+func (_c *MockModuleGenerationService_ReviseProject_Call) RunAndReturn(run func(ctx context.Context, brief modgen.Brief, sources modgen.ModuleSources, previous modgen.Project, feedback []string) (modgen.Project, error)) *MockModuleGenerationService_ReviseProject_Call {
+	_c.Call.Return(run)
+	return _c
+}

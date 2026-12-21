@@ -31,6 +31,10 @@ func (g stubBudgetGeneration) RepairTheme(context.Context, themegendomain.Brief,
 	return g.theme, nil
 }
 
+func (g stubBudgetGeneration) ReviseTheme(context.Context, themegendomain.Brief, themegendomain.ThemeSources, themegendomain.Theme, []string) (themegendomain.Theme, error) {
+	return g.theme, nil
+}
+
 func (g stubBudgetGeneration) GenerationBudget() time.Duration {
 	return g.budget
 }

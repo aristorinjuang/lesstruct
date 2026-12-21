@@ -12,6 +12,7 @@ import (
 type ModuleGenerationService interface {
 	GenerateProject(ctx context.Context, brief Brief, sources ModuleSources) (Project, error)
 	RepairProject(ctx context.Context, brief Brief, sources ModuleSources, project Project, problems []string) (Project, error)
+	ReviseProject(ctx context.Context, brief Brief, sources ModuleSources, previous Project, feedback []string) (Project, error)
 }
 
 // Finding is one validation result: a rule hit with severity and detail.
@@ -71,6 +72,9 @@ type ProjectStore interface {
 	Get(ctx context.Context, name string) (Project, error)
 	Delete(ctx context.Context, name string) error
 	Zip(ctx context.Context, name string) ([]byte, error)
+	Revise(ctx context.Context, project Project, feedback []string) (Revision, error)
+	Revisions(ctx context.Context, name string) ([]Revision, error)
+	RestoreRevision(ctx context.Context, name string, number int) (Revision, error)
 }
 
 // Applier stages a generated project into a source checkout: it copies the

@@ -208,3 +208,87 @@ func (_c *MockThemeGenerationService_RepairTheme_Call) RunAndReturn(run func(ctx
 	_c.Call.Return(run)
 	return _c
 }
+
+// ReviseTheme provides a mock function for the type MockThemeGenerationService
+func (_mock *MockThemeGenerationService) ReviseTheme(ctx context.Context, brief themegen.Brief, sources themegen.ThemeSources, previous themegen.Theme, feedback []string) (themegen.Theme, error) {
+	ret := _mock.Called(ctx, brief, sources, previous, feedback)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ReviseTheme")
+	}
+
+	var r0 themegen.Theme
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, themegen.Brief, themegen.ThemeSources, themegen.Theme, []string) (themegen.Theme, error)); ok {
+		return returnFunc(ctx, brief, sources, previous, feedback)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, themegen.Brief, themegen.ThemeSources, themegen.Theme, []string) themegen.Theme); ok {
+		r0 = returnFunc(ctx, brief, sources, previous, feedback)
+	} else {
+		r0 = ret.Get(0).(themegen.Theme)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, themegen.Brief, themegen.ThemeSources, themegen.Theme, []string) error); ok {
+		r1 = returnFunc(ctx, brief, sources, previous, feedback)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockThemeGenerationService_ReviseTheme_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ReviseTheme'
+type MockThemeGenerationService_ReviseTheme_Call struct {
+	*mock.Call
+}
+
+// ReviseTheme is a helper method to define mock.On call
+//   - ctx context.Context
+//   - brief themegen.Brief
+//   - sources themegen.ThemeSources
+//   - previous themegen.Theme
+//   - feedback []string
+func (_e *MockThemeGenerationService_Expecter) ReviseTheme(ctx any, brief any, sources any, previous any, feedback any) *MockThemeGenerationService_ReviseTheme_Call {
+	return &MockThemeGenerationService_ReviseTheme_Call{Call: _e.mock.On("ReviseTheme", ctx, brief, sources, previous, feedback)}
+}
+
+func (_c *MockThemeGenerationService_ReviseTheme_Call) Run(run func(ctx context.Context, brief themegen.Brief, sources themegen.ThemeSources, previous themegen.Theme, feedback []string)) *MockThemeGenerationService_ReviseTheme_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 themegen.Brief
+		if args[1] != nil {
+			arg1 = args[1].(themegen.Brief)
+		}
+		var arg2 themegen.ThemeSources
+		if args[2] != nil {
+			arg2 = args[2].(themegen.ThemeSources)
+		}
+		var arg3 themegen.Theme
+		if args[3] != nil {
+			arg3 = args[3].(themegen.Theme)
+		}
+		var arg4 []string
+		if args[4] != nil {
+			arg4 = args[4].([]string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *MockThemeGenerationService_ReviseTheme_Call) Return(theme themegen.Theme, err error) *MockThemeGenerationService_ReviseTheme_Call {
+	_c.Call.Return(theme, err)
+	return _c
+}
+
+func (_c *MockThemeGenerationService_ReviseTheme_Call) RunAndReturn(run func(ctx context.Context, brief themegen.Brief, sources themegen.ThemeSources, previous themegen.Theme, feedback []string) (themegen.Theme, error)) *MockThemeGenerationService_ReviseTheme_Call {
+	_c.Call.Return(run)
+	return _c
+}

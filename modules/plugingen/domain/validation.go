@@ -32,6 +32,10 @@ var (
 	ErrProjectExists = errors.New("project exists")
 	// ErrProjectNotFound reports a lookup for a missing project.
 	ErrProjectNotFound = errors.New("project not found")
+	// ErrProjectNotGenerated reports a revision of a project dir with
+	// no project.json manifest: only a generated (manifested) project
+	// can be revised.
+	ErrProjectNotGenerated = errors.New("project not generated")
 	// ErrGenerationUnavailable reports generation without an AI key.
 	ErrGenerationUnavailable = errors.New("generation unavailable")
 	// ErrInvalidHooks reports an empty or unknown hook list.
@@ -50,9 +54,27 @@ var (
 	ErrPluginInstalled = errors.New("plugin installed")
 	// ErrInvalidManifest reports a project that cannot render a manifest.
 	ErrInvalidManifest = errors.New("invalid manifest")
+	// ErrInvalidFeedback reports an empty, oversized, or over-long
+	// revision feedback list.
+	ErrInvalidFeedback = errors.New("invalid feedback")
+	// ErrRevisionNotFound reports a restore of a revision that was
+	// pruned or never existed.
+	ErrRevisionNotFound = errors.New("revision not found")
+	// ErrReviseTooLarge reports previous files too large to revise
+	// whole within the prompt budget.
+	ErrReviseTooLarge = errors.New("previous files too large to revise")
+	// ErrReviseGrantsChanged reports a revision whose envelope changed
+	// the hooks, capabilities, HTTP patterns, or DB permissions from
+	// the previous revision: a revision keeps its grants, so the
+	// change is refused before any repair spend instead of after it.
+	ErrReviseGrantsChanged = errors.New("revision changes hooks or capabilities")
 )
 
 const (
+	// MaxFeedbackItems caps one revision request's feedback list.
+	MaxFeedbackItems = 20
+	// MaxFeedbackItemRunes caps one feedback item at 500 characters.
+	MaxFeedbackItemRunes = 500
 	// maxProjectNameRunes bounds the slug length (2–50 runes).
 	maxProjectNameRunes = 50
 	// minProjectNameRunes is the minimum slug length.
@@ -187,15 +209,33 @@ func ValidateBrief(brief Brief) error {
 	}
 	for _, hook := range brief.Hooks {
 		if !IsKnownHook(strings.TrimSpace(hook)) {
-			return ErrInvalidHooks
+			return fmt.Errorf("%w: unknown hook %q", ErrInvalidHooks, hook)
 		}
 	}
 	for _, capability := range brief.Capabilities {
 		if !IsKnownCapability(strings.TrimSpace(capability)) {
-			return ErrInvalidCapabilities
+			return fmt.Errorf("%w: unknown capability %q", ErrInvalidCapabilities, capability)
 		}
 	}
 	return nil
+}
+
+// ValidateFeedback enforces the revision feedback contract: 1 to
+// MaxFeedbackItems items, each 1 to MaxFeedbackItemRunes characters once
+// trimmed. It returns the trimmed copy the model and the manifest see.
+func ValidateFeedback(feedback []string) ([]string, error) {
+	if len(feedback) == 0 || len(feedback) > MaxFeedbackItems {
+		return nil, ErrInvalidFeedback
+	}
+	trimmed := make([]string, 0, len(feedback))
+	for _, item := range feedback {
+		item = strings.TrimSpace(item)
+		if item == "" || len([]rune(item)) > MaxFeedbackItemRunes {
+			return nil, ErrInvalidFeedback
+		}
+		trimmed = append(trimmed, item)
+	}
+	return trimmed, nil
 }
 
 // ScanGeneratedProjectFiles flags content a generated project must not ship:

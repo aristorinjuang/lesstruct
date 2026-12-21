@@ -26,7 +26,15 @@ import (
 	"github.com/aristorinjuang/lesstruct/internal/modules"
 	"github.com/aristorinjuang/lesstruct/kernel"
 	"github.com/aristorinjuang/lesstruct/kernel/i18n"
+	"github.com/aristorinjuang/lesstruct/kernel/jobs"
 	"github.com/aristorinjuang/lesstruct/kernel/tiptap"
+	"github.com/aristorinjuang/lesstruct/modules/assistant"
+	assistantagent "github.com/aristorinjuang/lesstruct/modules/assistant/agent"
+	assistantapi "github.com/aristorinjuang/lesstruct/modules/assistant/api"
+	assistantdomain "github.com/aristorinjuang/lesstruct/modules/assistant/domain"
+	assistantinfra "github.com/aristorinjuang/lesstruct/modules/assistant/infrastructure"
+	assistantstore "github.com/aristorinjuang/lesstruct/modules/assistant/store"
+	assistanttools "github.com/aristorinjuang/lesstruct/modules/assistant/tools"
 	"github.com/aristorinjuang/lesstruct/modules/comments"
 	commentdomain "github.com/aristorinjuang/lesstruct/modules/comments/domain"
 	commentstore "github.com/aristorinjuang/lesstruct/modules/comments/store"
@@ -41,6 +49,8 @@ import (
 	plugingendomain "github.com/aristorinjuang/lesstruct/modules/plugingen/domain"
 	plugingeninfra "github.com/aristorinjuang/lesstruct/modules/plugingen/infrastructure"
 	plugingenstore "github.com/aristorinjuang/lesstruct/modules/plugingen/store"
+	posttype "github.com/aristorinjuang/lesstruct/modules/posttypes-basic/domain"
+	posttypestore "github.com/aristorinjuang/lesstruct/modules/posttypes-basic/store"
 	"github.com/aristorinjuang/lesstruct/modules/reactions"
 	reactiondomain "github.com/aristorinjuang/lesstruct/modules/reactions/domain"
 	reactionstore "github.com/aristorinjuang/lesstruct/modules/reactions/store"
@@ -159,6 +169,8 @@ type state struct {
 	commentService *commentdomain.Service
 
 	commentsModule   *comments.Module
+	postTypeCounter  *postTypeContentCounter
+	assistantService *assistantdomain.Service
 	reactionsService *reactiondomain.Service
 	reactionsConfig  config.ReactionsConfig
 	seoModule        *seo.Module
@@ -227,6 +239,10 @@ func (s *state) wire(core *app.Core) error {
 	core.Candidates = append(core.Candidates, s.commentsModule)
 	hs.CommentBrowser = s.commentsModule.BrowserHandler()
 	hs.CommentAgent = s.commentsModule.AgentHandler()
+
+	if err := s.wirePostTypes(core); err != nil {
+		return err
+	}
 
 	if err := s.wireReactions(core); err != nil {
 		return err
@@ -552,6 +568,95 @@ func (s *state) wire(core *app.Core) error {
 	hs.WordPress = s.importersModule.WordPressHandler()
 	hs.Hugo = s.importersModule.HugoHandler()
 
+	if err := s.wireAssistant(core); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// wirePostTypes turns runtime post types on for the platform registry:
+// the SQL store becomes the service's repository and the content counter
+// backs the delete and field-removal guards. A reference checker built
+// from the startup configuration ([[role]] post_types and [reactions]
+// post_types) backs the delete guard, so a type configuration still
+// names cannot be deleted out from under the next start. The adopted
+// service is shared with the module handler and the content engine, so
+// the switch applies everywhere at once. Stored rows are loaded in
+// Mount, after the module migrations have run. When the
+// posttypes-basic module is disabled in config its migrations never
+// run, so wiring (and the Mount load) is skipped entirely: the
+// registry keeps its pre-runtime in-memory behaviour.
+func (s *state) wirePostTypes(core *app.Core) error {
+	if core.Cfg != nil {
+		modulesCfg, err := config.LoadModules(core.Cfg)
+		if err != nil {
+			return fmt.Errorf("loading modules config for post types: %w", err)
+		}
+		if modulesCfg.IsDisabled("posttypes-basic") {
+			return nil
+		}
+	}
+	if core.PostTypeService == nil {
+		return fmt.Errorf("post type service is not built")
+	}
+	reactionsCfg := config.ReactionsConfig{}
+	if core.Cfg != nil {
+		var err error
+		reactionsCfg, err = config.LoadReactions(core.Cfg)
+		if err != nil {
+			return fmt.Errorf("loading reactions config for post type references: %w", err)
+		}
+	}
+	refsBySlug := map[string][]string{}
+	if core.RoleService != nil {
+		for _, r := range core.RoleService.GetAll() {
+			for _, slug := range r.PostTypes {
+				refsBySlug[slug] = append(refsBySlug[slug], fmt.Sprintf("[[role]] %q", r.Name))
+			}
+		}
+	}
+	for _, slug := range reactionsCfg.PostTypes {
+		refsBySlug[slug] = append(refsBySlug[slug], "[reactions]")
+	}
+	for slug := range refsBySlug {
+		slices.Sort(refsBySlug[slug])
+	}
+	checker := func(slug string) ([]string, error) {
+		refs := refsBySlug[slug]
+		if len(refs) == 0 {
+			return nil, nil
+		}
+		return slices.Clone(refs), nil
+	}
+	posttype.WithRepository(posttypestore.New(core.DB, core.Dialect))(core.PostTypeService)
+	posttype.WithLogger(modules.NewLogger(core.Logger))(core.PostTypeService)
+	s.postTypeCounter = NewPostTypeContentCounter(core.ContentService, core.DB, core.Dialect)
+	posttype.WithContentCounter(s.postTypeCounter)(core.PostTypeService)
+	posttype.WithReferenceChecker(checker)(core.PostTypeService)
+	return nil
+}
+
+// loadStoredPostTypes registers the persisted runtime types into the
+// platform registry (stored rows win over config types) and refreshes
+// the slug snapshot the edition mounts its templates from. Mount calls
+// it first: module migrations have run by then, so the table exists.
+func (s *state) loadStoredPostTypes(core *app.Core) error {
+	if core.PostTypeService == nil {
+		return nil
+	}
+	if _, err := core.PostTypeService.LoadStored(); err != nil {
+		return err
+	}
+	seen := make(map[string]bool, len(core.PostTypeSlugs))
+	for _, slug := range core.PostTypeSlugs {
+		seen[slug] = true
+	}
+	for _, pt := range core.PostTypeService.GetAll() {
+		if !seen[pt.Slug] {
+			core.PostTypeSlugs = append(core.PostTypeSlugs, pt.Slug)
+		}
+	}
 	return nil
 }
 
@@ -604,6 +709,111 @@ func (s *state) wireReactions(core *app.Core) error {
 	return nil
 }
 
+// wireAssistant builds the assistant module when a chat key resolves and
+// the gate is open: store, tool catalog over the platform ports, the
+// streaming client, the agent loop, and the jobs adapter. It runs after
+// the generators so the theme port can adopt the themegen service. A
+// disabled gate (or no key) skips registration entirely; core.AssistantReady
+// stays false and /api/health reports the assistant off.
+func (s *state) wireAssistant(core *app.Core) error {
+	cfg := core.Cfg
+	if !cfg.IsAssistantEnabled() {
+		return nil
+	}
+	repo := assistantstore.New(core.DB, core.Dialect)
+	apiKey := cfg.AIAssistantAPIKey
+	if apiKey == "" {
+		apiKey = cfg.AITextGenerationAPIKey
+	}
+	client := assistantinfra.NewOpenAIChatService(
+		apiKey,
+		cfg.EffectiveAssistantBaseURL(),
+		cfg.EffectiveAssistantModel(),
+		assistantinfra.WithReasoningEffort(cfg.EffectiveAssistantReasoningEffort()),
+		assistantinfra.WithMaxCompletionTokens(cfg.EffectiveAssistantMaxCompletionTokens()),
+	)
+	edition := themegendomain.EditionBlog
+	if s.themeProvider != nil && s.themeProvider.Name() == "theme-storefront" {
+		edition = themegendomain.EditionStorefront
+	}
+	themeService := s.themegenModule.Service()
+	catalog := assistanttools.NewCatalog(assistanttools.Deps{
+		Site: NewAssistantSitePort(
+			NewThemeActivation(cfg),
+			repo,
+			core.PostTypeService,
+			core.CommentsEnabled,
+			core.HeadlessEnabled,
+			core.PrimaryLanguage,
+		),
+		Themes: NewAssistantThemePort(
+			themeService,
+			NewThemeActivation(cfg),
+			edition,
+			s.Reload,
+		),
+		Content:   NewAssistantContentPort(core.ContentService),
+		Comments:  NewAssistantCommentPort(s.commentService),
+		Plugins:   NewAssistantPluginPort(s.plugingenModule.Service()),
+		Modules:   NewAssistantModulePort(s.modgenModule.Service()),
+		PostTypes: NewAssistantPostTypePort(core.PostTypeService, s.postTypeCounter),
+	})
+	// Core leaves the host hooks empty; a host edition fills them for
+	// plan gating and prompt sources (design §13).
+	hooks := assistantapi.Hooks{}
+	loop := assistantagent.NewAgent(
+		client,
+		catalog,
+		assistantagent.WithMaxReadRounds(cfg.AssistantMaxReadRounds),
+		assistantagent.WithSources(hooks.AssistantSources),
+	)
+	hub := assistantapi.NewHub()
+	service := assistantdomain.NewService(
+		repo,
+		assistantdomain.WithTurnRunner(loop),
+		assistantdomain.WithCatalog(catalog),
+		assistantdomain.WithPublisher(hub),
+		assistantdomain.WithLogger(modules.NewLogger(core.Logger)),
+		assistantdomain.WithConfig(assistantdomain.Config{
+			Enabled:                 true,
+			MaxReadRounds:           cfg.AssistantMaxReadRounds,
+			MaxContextMessages:      cfg.AssistantMaxContextMessages,
+			DailyTokens:             cfg.AssistantDailyTokens,
+			MaxConversationsPerUser: cfg.AssistantMaxConversationsPerUser,
+			SendsPerMinute:          cfg.AssistantSendsPerMinute,
+		}),
+	)
+	turnBudget := (cfg.AssistantMaxReadRounds + 2) * int(client.CallWindow().Seconds())
+	applyBudget := 600
+	budget := max(
+		themeService.GenerationBudget(),
+		themeService.ReviseBudget(),
+		s.plugingenModule.Service().GenerationBudget(),
+		s.plugingenModule.Service().ReviseBudget(),
+		s.modgenModule.Service().GenerationBudget(),
+		s.modgenModule.Service().ReviseBudget(),
+	)
+	if budget > 0 {
+		applyBudget = int(budget.Seconds())
+	}
+	runner := jobs.NewRunner(jobs.NewMemoryStore(), jobs.WithLogger(modules.NewLogger(core.Logger)))
+	module := assistant.New(
+		assistant.WithService(service),
+		assistant.WithRepository(repo),
+		assistant.WithAgent(loop),
+		assistant.WithTools(catalog),
+		assistant.WithJobs(NewAssistantJobs(runner, service, turnBudget, applyBudget)),
+		assistant.WithIsAdmin(core.RoleService),
+		assistant.WithPublisher(hub),
+		assistant.WithHooks(hooks),
+		assistant.WithSendLimit(cfg.AssistantSendsPerMinute),
+	)
+	s.assistantService = service
+	core.Candidates = append(core.Candidates, module)
+	core.AssistantReady = true
+	return nil
+}
+
 // mount builds the SSR surface after InitAll: templates, renderer, the
 // content-page handler, static files, alias redirects, and the static-site
 // generator. It needs the post-cascade comments flag, the public-field
@@ -611,6 +821,24 @@ func (s *state) wireReactions(core *app.Core) error {
 func (s *state) mount(core *app.Core) error {
 	hs := core.Handlers()
 	cfg := core.Cfg
+
+	// Mount runs after module migrations, so the post_types table
+	// exists: register the stored runtime types before anything reads
+	// the slug snapshot below. A load failure here is fatal — running
+	// without the stored types would let a create with the same slug
+	// silently overwrite the stored row.
+	if err := s.loadStoredPostTypes(core); err != nil {
+		return fmt.Errorf("loading stored post types: %w", err)
+	}
+
+	// Mount runs after module migrations, so the assistant tables exist:
+	// fail any turn or apply a restart stranded in the in-memory job
+	// store instead of leaving it pending/applying forever.
+	if s.assistantService != nil {
+		if err := s.assistantService.SweepStuck(context.Background()); err != nil {
+			log.Printf("Warning: failed to sweep interrupted assistant work: %v", err)
+		}
+	}
 
 	uiCatalog := loadUICatalog(core.Languages)
 	s.snapshotCatalog = uiCatalog

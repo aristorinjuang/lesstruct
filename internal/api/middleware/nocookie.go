@@ -55,6 +55,12 @@ func (w *noCookieResponseWriter) stripCookies() {
 	}
 }
 
+// Unwrap returns the wrapped writer so http.ResponseController features
+// (write deadlines for long-lived streams) reach the real connection.
+func (w *noCookieResponseWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
 func (w *noCookieResponseWriter) WriteHeader(code int) {
 	w.stripCookies()
 	w.ResponseWriter.WriteHeader(code)

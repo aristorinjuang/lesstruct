@@ -146,6 +146,44 @@ func TestServiceBuildNoStore(t *testing.T) {
 	}
 }
 
+func TestServiceBuilt(t *testing.T) {
+	tests := []struct {
+		name    string
+		setup   func(store *fakeStore)
+		want    bool
+		wantErr bool
+	}{
+		{
+			name: "success - store reports a built artifact",
+			setup: func(store *fakeStore) {
+				store.built = true
+			},
+			want: true,
+		},
+		{
+			name:    "success - store reports no built artifact",
+			setup:   func(_ *fakeStore) {},
+			want:    false,
+			wantErr: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := newFakeStore()
+			tt.setup(store)
+			svc := plugingen.NewService(nil, plugingen.NewValidator(), store, nil)
+			built, err := svc.Built(context.Background(), "my-plugin")
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, built)
+		})
+	}
+}
+
 func TestServiceBuildPassesStoredGrants(t *testing.T) {
 	tests := []struct {
 		name    string

@@ -34,12 +34,26 @@ func (s stubGeneration) RepairTheme(_ context.Context, _ themegendomain.Brief, _
 	return theme, nil
 }
 
+func (s stubGeneration) ReviseTheme(_ context.Context, _ themegendomain.Brief, _ themegendomain.ThemeSources, theme themegendomain.Theme, _ []string) (themegendomain.Theme, error) {
+	if s.err != nil {
+		return themegendomain.Theme{}, s.err
+	}
+	return theme, nil
+}
+
 type stubStore struct {
-	themes map[string]themegendomain.Theme
+	themes      map[string]themegendomain.Theme
+	snapshots   map[string]map[int]themegendomain.Theme
+	revisedWith []string
+	active      string
+	sources     map[string]string
 }
 
 func newStubStore() *stubStore {
-	return &stubStore{themes: map[string]themegendomain.Theme{}}
+	return &stubStore{
+		themes:    map[string]themegendomain.Theme{},
+		snapshots: map[string]map[int]themegendomain.Theme{},
+	}
 }
 
 func (s *stubStore) Install(_ context.Context, theme themegendomain.Theme) error {
@@ -53,7 +67,13 @@ func (s *stubStore) Install(_ context.Context, theme themegendomain.Theme) error
 func (s *stubStore) List(_ context.Context) ([]themegendomain.InstalledTheme, error) {
 	result := make([]themegendomain.InstalledTheme, 0, len(s.themes))
 	for _, theme := range s.themes {
-		result = append(result, themegendomain.NewInstalledTheme(theme.Name, theme.Edition, now(), false, "generated"))
+		source := "generated"
+		if listed, ok := s.sources[theme.Name]; ok {
+			source = listed
+		}
+		installed := themegendomain.NewInstalledTheme(theme.Name, theme.Edition, now(), theme.Name == s.active, source)
+		installed.Revision = max(1, theme.Revision)
+		result = append(result, installed)
 	}
 	return result, nil
 }
@@ -79,6 +99,52 @@ func (s *stubStore) Zip(_ context.Context, name string) ([]byte, error) {
 		return nil, themegendomain.ErrThemeNotFound
 	}
 	return []byte("zip"), nil
+}
+
+func (s *stubStore) Revise(_ context.Context, theme themegendomain.Theme, feedback []string) (themegendomain.Revision, error) {
+	current, ok := s.themes[theme.Name]
+	if !ok {
+		return themegendomain.Revision{}, themegendomain.ErrThemeNotFound
+	}
+	if s.snapshots[theme.Name] == nil {
+		s.snapshots[theme.Name] = map[int]themegendomain.Theme{}
+	}
+	s.snapshots[theme.Name][current.Revision] = current
+	next := max(2, current.Revision+1)
+	theme.Revision = next
+	s.themes[theme.Name] = theme
+	s.revisedWith = feedback
+	return themegendomain.NewRevision(next, now(), feedback), nil
+}
+
+func (s *stubStore) Revisions(_ context.Context, name string) ([]themegendomain.Revision, error) {
+	if _, ok := s.themes[name]; !ok {
+		return nil, themegendomain.ErrThemeNotFound
+	}
+	result := make([]themegendomain.Revision, 0, len(s.snapshots[name]))
+	for number := range s.snapshots[name] {
+		result = append(result, themegendomain.NewRevision(number, now(), nil))
+	}
+	return result, nil
+}
+
+func (s *stubStore) RestoreRevision(_ context.Context, name string, number int) (themegendomain.Revision, error) {
+	current, ok := s.themes[name]
+	if !ok {
+		return themegendomain.Revision{}, themegendomain.ErrThemeNotFound
+	}
+	snapshot, ok := s.snapshots[name][number]
+	if !ok {
+		return themegendomain.Revision{}, themegendomain.ErrRevisionNotFound
+	}
+	if s.snapshots[name] == nil {
+		s.snapshots[name] = map[int]themegendomain.Theme{}
+	}
+	s.snapshots[name][current.Revision] = current
+	restored := snapshot
+	restored.Revision = current.Revision + 1
+	s.themes[name] = restored
+	return themegendomain.NewRevision(restored.Revision, now(), nil), nil
 }
 
 func TestServiceGenerate(t *testing.T) {
@@ -136,6 +202,10 @@ type scriptedGeneration struct {
 	repairErr   error
 	repairCalls int
 	problems    [][]string
+	revised     themegendomain.Theme
+	reviseErr   error
+	reviseCalls int
+	feedback    []string
 }
 
 func (s *scriptedGeneration) GenerateTheme(_ context.Context, _ themegendomain.Brief, edition themegendomain.Edition, _ themegendomain.ThemeSources) (themegendomain.Theme, error) {
@@ -147,6 +217,18 @@ func (s *scriptedGeneration) GenerateTheme(_ context.Context, _ themegendomain.B
 		theme.Edition = edition
 	}
 	return theme, nil
+}
+
+func (s *scriptedGeneration) ReviseTheme(_ context.Context, _ themegendomain.Brief, _ themegendomain.ThemeSources, previous themegendomain.Theme, feedback []string) (themegendomain.Theme, error) {
+	s.reviseCalls++
+	s.feedback = feedback
+	if s.reviseErr != nil {
+		return themegendomain.Theme{}, s.reviseErr
+	}
+	if s.revised.Name == "" && len(s.revised.Files) == 0 {
+		return previous, nil
+	}
+	return s.revised, nil
 }
 
 func (s *scriptedGeneration) RepairTheme(_ context.Context, _ themegendomain.Brief, _ themegendomain.ThemeSources, theme themegendomain.Theme, problems []string) (themegendomain.Theme, error) {
@@ -275,6 +357,82 @@ func TestServiceGenerateRepair(t *testing.T) {
 				require.NotEmpty(t, problems)
 				assert.Contains(t, problems[0], tt.wantProblem)
 			}
+		})
+	}
+}
+
+func TestServiceGeneratePinnedName(t *testing.T) {
+	validTheme := func(name string) themegendomain.Theme {
+		return themegendomain.NewTheme(name, themegendomain.EditionBlog, map[string]string{
+			"static/base.css": ":root{}",
+		}, "")
+	}
+	brokenTheme := func(name string) themegendomain.Theme {
+		return themegendomain.NewTheme(name, themegendomain.EditionBlog, map[string]string{
+			"static/base.css": ":root{",
+		}, "")
+	}
+
+	tests := []struct {
+		name          string
+		briefName     string
+		scripted      *scriptedGeneration
+		wantErr       bool
+		wantThemeName string
+		wantInstalled int
+	}{
+		{
+			name:          "success - pinned name overrides the generated name",
+			briefName:     "candle-shop",
+			scripted:      &scriptedGeneration{generated: validTheme("model-picked")},
+			wantThemeName: "candle-shop",
+			wantInstalled: 1,
+		},
+		{
+			name:          "success - pinned name overrides the slugified fallback",
+			briefName:     "candle-shop",
+			scripted:      &scriptedGeneration{generated: validTheme("Not A Slug!")},
+			wantThemeName: "candle-shop",
+			wantInstalled: 1,
+		},
+		{
+			name:          "success - pinned name survives a repair round",
+			briefName:     "candle-shop",
+			scripted:      &scriptedGeneration{generated: brokenTheme("model-picked"), repairs: []themegendomain.Theme{validTheme("repaired-name")}},
+			wantThemeName: "candle-shop",
+			wantInstalled: 1,
+		},
+		{
+			name:          "success - empty pinned name keeps the generated name",
+			briefName:     "",
+			scripted:      &scriptedGeneration{generated: validTheme("model-picked")},
+			wantThemeName: "model-picked",
+			wantInstalled: 1,
+		},
+		{
+			name:      "error - invalid pinned name fails before generation",
+			briefName: "Not A Slug!",
+			scripted:  &scriptedGeneration{generated: validTheme("model-picked")},
+			wantErr:   true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := newStubStore()
+			svc := themegendomain.NewService(tt.scripted, nil, store, nil, themegendomain.EditionBlog)
+			brief := themegendomain.NewBrief("A warm candle shop", "warm", false)
+			brief.Name = tt.briefName
+			theme, _, err := svc.Generate(context.Background(), brief, themegendomain.EditionBlog)
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.Len(t, store.themes, 0)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantThemeName, theme.Name)
+			assert.Len(t, store.themes, tt.wantInstalled)
+			assert.Contains(t, store.themes, tt.wantThemeName)
 		})
 	}
 }

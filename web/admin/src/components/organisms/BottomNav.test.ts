@@ -71,12 +71,12 @@ describe('BottomNav', () => {
   }
 
   describe('rendering', () => {
-    it('should render bottom navigation with 15 items', async () => {
+    it('should render bottom navigation with 16 items', async () => {
       const wrapper = mountBottomNav()
       await wrapper.vm.$nextTick()
 
       const navItems = wrapper.findAll('.bottom-nav__item')
-      expect(navItems).toHaveLength(15)
+      expect(navItems).toHaveLength(16)
     })
 
     it('should have correct navigation items', async () => {
@@ -105,7 +105,7 @@ describe('BottomNav', () => {
       await wrapper.vm.$nextTick()
 
       const icons = wrapper.findAll('.bottom-nav__icon')
-      expect(icons).toHaveLength(15)
+      expect(icons).toHaveLength(16)
     })
   })
 

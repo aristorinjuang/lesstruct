@@ -65,6 +65,16 @@ type Project struct {
 	DBPermissions []string
 	Files         map[string]string
 	Rationale     string
+	// Revision is the installed revision number (1 for a fresh
+	// install); RevisedAt is when that revision was installed.
+	Revision  int
+	RevisedAt time.Time
+	// ManifestMissing marks a project dir the store read with no
+	// project.json manifest (a hand-placed tree). A revision must
+	// refuse it rather than invent a manifest for it; the zero value
+	// (a generated project, or one a store built in memory) reads as
+	// manifested.
+	ManifestMissing bool
 }
 
 // NewProject assembles a project from its validated parts.
@@ -93,6 +103,11 @@ type InstalledProject struct {
 	Hooks     []string
 	CreatedAt time.Time
 	Source    string
+	// Revision is the installed revision number (1 for a fresh
+	// install or a pre-revision manifest); RevisedAt is when that
+	// revision was installed (zero for a fresh install).
+	Revision  int
+	RevisedAt time.Time
 }
 
 // NewInstalledProject assembles an installed-project projection.
@@ -108,5 +123,23 @@ func NewInstalledProject(
 		Hooks:     hooks,
 		CreatedAt: createdAt,
 		Source:    source,
+	}
+}
+
+// Revision is one kept version of an installed project: its number, when
+// it became current, and the feedback that produced it (empty for the
+// original install).
+type Revision struct {
+	Number    int
+	RevisedAt time.Time
+	Feedback  []string
+}
+
+// NewRevision assembles a revision record.
+func NewRevision(number int, revisedAt time.Time, feedback []string) Revision {
+	return Revision{
+		Number:    number,
+		RevisedAt: revisedAt,
+		Feedback:  feedback,
 	}
 }

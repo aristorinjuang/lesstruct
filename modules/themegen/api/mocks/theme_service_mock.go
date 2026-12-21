@@ -310,6 +310,96 @@ func (_c *MockThemeService_List_Call) RunAndReturn(run func(ctx context.Context)
 	return _c
 }
 
+// Revise provides a mock function for the type MockThemeService
+func (_mock *MockThemeService) Revise(ctx context.Context, name string, feedback []string, edition themegen.Edition) (themegen.Theme, themegen.ValidationReport, themegen.Revision, error) {
+	ret := _mock.Called(ctx, name, feedback, edition)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Revise")
+	}
+
+	var r0 themegen.Theme
+	var r1 themegen.ValidationReport
+	var r2 themegen.Revision
+	var r3 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, []string, themegen.Edition) (themegen.Theme, themegen.ValidationReport, themegen.Revision, error)); ok {
+		return returnFunc(ctx, name, feedback, edition)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, []string, themegen.Edition) themegen.Theme); ok {
+		r0 = returnFunc(ctx, name, feedback, edition)
+	} else {
+		r0 = ret.Get(0).(themegen.Theme)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, []string, themegen.Edition) themegen.ValidationReport); ok {
+		r1 = returnFunc(ctx, name, feedback, edition)
+	} else {
+		r1 = ret.Get(1).(themegen.ValidationReport)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, string, []string, themegen.Edition) themegen.Revision); ok {
+		r2 = returnFunc(ctx, name, feedback, edition)
+	} else {
+		r2 = ret.Get(2).(themegen.Revision)
+	}
+	if returnFunc, ok := ret.Get(3).(func(context.Context, string, []string, themegen.Edition) error); ok {
+		r3 = returnFunc(ctx, name, feedback, edition)
+	} else {
+		r3 = ret.Error(3)
+	}
+	return r0, r1, r2, r3
+}
+
+// MockThemeService_Revise_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Revise'
+type MockThemeService_Revise_Call struct {
+	*mock.Call
+}
+
+// Revise is a helper method to define mock.On call
+//   - ctx context.Context
+//   - name string
+//   - feedback []string
+//   - edition themegen.Edition
+func (_e *MockThemeService_Expecter) Revise(ctx any, name any, feedback any, edition any) *MockThemeService_Revise_Call {
+	return &MockThemeService_Revise_Call{Call: _e.mock.On("Revise", ctx, name, feedback, edition)}
+}
+
+func (_c *MockThemeService_Revise_Call) Run(run func(ctx context.Context, name string, feedback []string, edition themegen.Edition)) *MockThemeService_Revise_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 []string
+		if args[2] != nil {
+			arg2 = args[2].([]string)
+		}
+		var arg3 themegen.Edition
+		if args[3] != nil {
+			arg3 = args[3].(themegen.Edition)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *MockThemeService_Revise_Call) Return(theme themegen.Theme, validationReport themegen.ValidationReport, revision themegen.Revision, err error) *MockThemeService_Revise_Call {
+	_c.Call.Return(theme, validationReport, revision, err)
+	return _c
+}
+
+func (_c *MockThemeService_Revise_Call) RunAndReturn(run func(ctx context.Context, name string, feedback []string, edition themegen.Edition) (themegen.Theme, themegen.ValidationReport, themegen.Revision, error)) *MockThemeService_Revise_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Validate provides a mock function for the type MockThemeService
 func (_mock *MockThemeService) Validate(ctx context.Context, theme themegen.Theme) themegen.ValidationReport {
 	ret := _mock.Called(ctx, theme)

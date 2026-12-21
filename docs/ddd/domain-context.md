@@ -107,6 +107,7 @@ adapter, where cross-context wiring belongs.
 | **Privacy** | `modules/privacy` | Supporting | SAM 3.1 redaction: scan media and profile pictures, blur faces/plates/nudity fail-closed before storage. |
 | **AI Assist** | `modules/textgen` | Supporting | Enhance/translate content and generate HTML through a provider port. |
 | **Theme Generation** | `modules/themegen` | Supporting | Generate validated themes from a brief through a provider port — stylesheet-only by default, opt-in page templates — with a bounded repair loop; install/activate via `THEMES_DIR` and `[theme] active`. |
+| **Assistant** | `modules/assistant` | Supporting | Admin conversations where a model proposes changes (read tools run freely; change tools become owner-confirmed proposals with fingerprint checks, follow-ups, and undo) over narrow ports to themes, plugins, modules, content, comments, post types, and the site brief. |
 | **Platform** | `internal/domain/plugin`, `internal/domain/dashboard`, `internal/storage`, `internal/repository`, `internal/config`, `internal/email` | Generic | WASM plugin runtime, dashboard reporting, storage backends, database drivers, configuration, email delivery. |
 | **Presentation** | `modules/site-ssr`, `modules/theme-default`, `modules/theme-storefront`, `web/admin/`, `cmd/lesstruct-cli/` | — (consumer) | HTTP/HTML/CLI surfaces over the contexts above. Not a domain; owns no business invariants. |
 
@@ -193,6 +194,7 @@ binary cannot boot.
 | Payment | `payments.Payment` | — | `Method`, `Status`, `OrderRef` | append-only history, pending-only decisions, amount snapshot, verification delegates the paid flip to the order lifecycle |
 | Media file | `media.Media` | `MediaVariant` | hash, thumbnail spec | supported signature, pixel budget, dedup, cleanup on partial save |
 | User | `users.User` | — | role, capabilities | unique email/username, verified-before-login policy, admin-approval policy |
+| Conversation | `assistant.Conversation` | `Message`, `Proposal`, `Event` (stored stream) | `SiteBrief`, `Actor`, proposal/message states, risk | one active turn per conversation, owner-only reads, confirm re-checks the proposal fingerprint, nothing applies without confirm/follow-up/undo |
 
 ### Money
 

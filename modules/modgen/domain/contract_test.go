@@ -83,6 +83,7 @@ var contractReservedNames = []string{
 	"default",
 	"modgen",
 	"adminpanel",
+	"assistant",
 	"auth",
 	"cart",
 	"catalog",

@@ -33,6 +33,11 @@ const (
 	// repairs. Each round can be two calls (first attempt plus the
 	// doubled-budget retry), and each call gets its own window.
 	generationRounds = 4
+	// reviseRounds budgets one more round than generation: a revision
+	// spends its first call plus one malformed-response re-ask before
+	// the same two bounded repairs, so the revise job budget carries
+	// an extra round of headroom over the generation budget.
+	reviseRounds = generationRounds + 1
 	// maxCallWindow caps one call window (and the configured floor) so
 	// extreme token budgets or floors cannot overflow time.Duration
 	// arithmetic in callWindow or GenerationBudget.
@@ -217,6 +222,15 @@ func (s *OpenAIPluginService) GenerationBudget() time.Duration {
 	return generationRounds * (s.callWindow(budget) + s.callWindow(retryMaxCompletionTokens(budget)))
 }
 
+// ReviseBudget returns the total time budget for one revision: the sum
+// of the windows of every call it may make (reviseRounds rounds, each a
+// first attempt plus a doubled-budget retry). The handler adopts it as
+// the revise job budget so a worst-case revision fits inside it.
+func (s *OpenAIPluginService) ReviseBudget() time.Duration {
+	budget := s.effectiveMaxCompletionTokens()
+	return reviseRounds * (s.callWindow(budget) + s.callWindow(retryMaxCompletionTokens(budget)))
+}
+
 // requestChat runs one chat completion at the given output budget and returns
 // the content, the finish reason, and the provider-reported token usage. A
 // provider that omits total_tokens gets prompt + completion instead.
@@ -353,6 +367,39 @@ func (s *OpenAIPluginService) RepairProject(
 	}
 	repaired, err := plugingendomain.ParseProjectEnvelope(responseText)
 	if err != nil {
+		return plugingendomain.Project{}, err
+	}
+	return repaired, nil
+}
+
+// ReviseProject asks the model to apply the owner's feedback to the
+// installed project (the caller bounds validation repairs). The system
+// prompt matches the generation one so the contract stays identical. A
+// malformed envelope is re-asked once through the repair prompt, like a
+// malformed generation.
+func (s *OpenAIPluginService) ReviseProject(
+	ctx context.Context,
+	brief plugingendomain.Brief,
+	sources plugingendomain.PluginSources,
+	previous plugingendomain.Project,
+	feedback []string,
+) (plugingendomain.Project, error) {
+	systemPrompt := BuildSystemPrompt(sources)
+	userPrompt := BuildRevisePrompt(brief, previous, feedback)
+	responseText, err := s.completeChat(ctx, systemPrompt, userPrompt)
+	if err != nil {
+		return plugingendomain.Project{}, err
+	}
+	project, err := plugingendomain.ParseProjectEnvelope(responseText)
+	if err == nil {
+		return project, nil
+	}
+	problems := append([]string{"previous response was not valid plugin JSON: " + firstLine(err.Error())}, feedback...)
+	repaired, repairErr := s.RepairProject(ctx, brief, sources, previous, problems)
+	if repairErr != nil {
+		if errors.Is(repairErr, context.Canceled) || errors.Is(repairErr, plugingendomain.ErrGenerationTimeout) || errors.Is(repairErr, plugingendomain.ErrOutputBudgetExhausted) {
+			return plugingendomain.Project{}, repairErr
+		}
 		return plugingendomain.Project{}, err
 	}
 	return repaired, nil

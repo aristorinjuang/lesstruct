@@ -106,10 +106,12 @@ raw payload including the full validation report and file map. See
 
 ## From MCP
 
-Five tools, all admin only: `plugin_generate` (returns name, rationale,
+Six tools, all admin only: `plugin_generate` (returns name, rationale,
 validation, hooks, capabilities, and file paths — contents stay out of the
 payload so hosts do not truncate them), `plugin_build` (needs a
-build-enabled server), `plugin_projects`,
+build-enabled server), `plugin_revise` (applies owner feedback to an
+installed project as a new revision via
+`POST /api/v1/plugingen/projects/{name}/revise`), `plugin_projects`,
 `plugin_status`, and `plugin_delete` (requires `confirm: true`). Gate
 failures surface the first error finding as the tool error. The generate
 and build tools poll the asynchronous job until it ends, so a tool call
@@ -134,6 +136,14 @@ out — downloads are binary. See [mcp.md](mcp.md) for the tool catalog.
   malformed model response is re-asked once before that); the response
   `details` (CLI `--output json`, MCP error text) carry the final
   findings.
+- `422 revise_too_large` — a revision refuses before any model call when
+  a previous file exceeds 16,000 runes or the previous files exceed
+  about 200,000 runes in total (feedback and prompt framing included), because the prompt could
+  not carry them whole; generate a new plugin instead.
+- `422 revise_grants_changed` — a revision keeps its hooks, capabilities,
+  HTTP patterns and DB permissions exactly as the previous revision, so
+  feedback that changes them is refused before repair spend; generate
+  a new plugin for different grants.
 - `500 output_budget_exhausted` — the model used its whole output budget
   on reasoning and returned no content (the server already retried once
   at twice the `AI_PLUGGEN_MAX_COMPLETION_TOKENS` budget — 65536 by

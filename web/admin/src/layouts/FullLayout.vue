@@ -1,16 +1,33 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, RouterView } from 'vue-router'
 import { useNavigation } from '@/composables/useNavigation'
+import { useAuth } from '@/composables/useAuth'
+import { useRoleStore } from '@/stores/domain/role'
 import Sidebar from '@/components/organisms/Sidebar.vue'
 import Header from '@/components/organisms/Header.vue'
 import BottomNav from '@/components/organisms/BottomNav.vue'
+
+// The dock (and the whole assistant surface) loads as its own chunk
+// after first paint instead of weighing down the entry bundle.
+const AssistantDock = defineAsyncComponent(
+  () => import('@/components/organisms/assistant/AssistantDock.vue'),
+)
 import { useContentStore } from '@/stores/domain/content'
 import { useGenerationJobsStore } from '@/stores/ui/generationJobs'
 
 const route = useRoute()
 const { updateActiveItem, closeMobileMenu, sidebarCollapsed } = useNavigation()
 const contentStore = useContentStore()
+const { role } = useAuth()
+const roleStore = useRoleStore()
+
+// The dock serves administrators only; mounting it is what fetches
+// its chunk, so the gate lives here, before the async component.
+const isAdmin = computed(() => {
+  if (roleStore.me) return roleStore.me.isAdmin
+  return role.value?.toLowerCase() === 'admin'
+})
 
 // Update active navigation item when route changes
 watch(
@@ -64,6 +81,9 @@ onUnmounted(() => {
 
     <!-- Bottom navigation for mobile -->
     <BottomNav />
+
+    <!-- Assistant dock: mounts (and downloads its chunk) only for administrators -->
+    <AssistantDock v-if="isAdmin" />
   </div>
 </template>
 

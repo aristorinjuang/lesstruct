@@ -1,0 +1,21 @@
+info:
+  name: Revise Theme
+  type: http
+  seq: 10
+
+http:
+  method: POST
+  url: "{{BASE_URL}}/api/v1/themegen/themes/midnight-serif/revise"
+  body:
+    type: json
+    data: |-
+      {
+        "feedback": ["make the header smaller", "use amber accents"]
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

@@ -45,6 +45,11 @@ type Brief struct {
 	Description       string
 	Style             string
 	TemplateOverrides bool
+	// Name, when non-empty, is the slug the generated theme must be
+	// installed under: the service overrides whatever name the model
+	// returns (and the slugified fallback). Empty keeps the model's
+	// name, which is how the themegen endpoint behaves.
+	Name string
 }
 
 // NewBrief assembles a generation brief from its parts.
@@ -63,6 +68,10 @@ type Theme struct {
 	Edition   Edition
 	Files     map[string]string
 	Rationale string
+	// Revision is the installed revision number (1 for a fresh
+	// install); RevisedAt is when that revision was installed.
+	Revision  int
+	RevisedAt time.Time
 }
 
 // NewTheme assembles a theme from its validated parts.
@@ -88,6 +97,11 @@ type InstalledTheme struct {
 	CreatedAt time.Time
 	Active    bool
 	Source    string
+	// Revision is the installed revision number (1 for a fresh
+	// install or a pre-revision manifest); RevisedAt is when that
+	// revision was installed (zero for a fresh install).
+	Revision  int
+	RevisedAt time.Time
 }
 
 // NewInstalledTheme assembles an installed-theme projection.
@@ -104,5 +118,23 @@ func NewInstalledTheme(
 		CreatedAt: createdAt,
 		Active:    active,
 		Source:    source,
+	}
+}
+
+// Revision is one kept version of an installed theme: its number, when it
+// became current, and the feedback that produced it (empty for the
+// original install).
+type Revision struct {
+	Number    int
+	RevisedAt time.Time
+	Feedback  []string
+}
+
+// NewRevision assembles a revision record.
+func NewRevision(number int, revisedAt time.Time, feedback []string) Revision {
+	return Revision{
+		Number:    number,
+		RevisedAt: revisedAt,
+		Feedback:  feedback,
 	}
 }

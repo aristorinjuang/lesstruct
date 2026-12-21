@@ -1,0 +1,21 @@
+info:
+  name: Revise Module
+  type: http
+  seq: 17
+
+http:
+  method: POST
+  url: "{{BASE_URL}}/api/v1/modgen/projects/forum/revise"
+  body:
+    type: json
+    data: |-
+      {
+        "feedback": ["add a health route", "keep the routes surface"]
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

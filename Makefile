@@ -40,7 +40,7 @@ GOTOOLCHAIN_VERSION := go1.27.5
 # SUBMODULES lists every nested Go module covered by the test/lint gates
 # alongside the root module. Add each new modules/<name> here on creation.
 # `make release` derives the per-release tag list from it as well.
-SUBMODULES := kernel modules/posttypes-basic modules/cart modules/catalog modules/orders modules/payments modules/media modules/comments modules/reactions modules/seo modules/theme-default modules/theme-storefront modules/site-ssr modules/textgen modules/themegen modules/plugingen modules/modgen modules/speech modules/importers modules/adminpanel modules/users modules/auth modules/privacy
+SUBMODULES := kernel modules/posttypes-basic modules/cart modules/catalog modules/orders modules/payments modules/media modules/comments modules/reactions modules/seo modules/theme-default modules/theme-storefront modules/site-ssr modules/textgen modules/themegen modules/plugingen modules/modgen modules/speech modules/importers modules/adminpanel modules/users modules/auth modules/privacy modules/assistant
 
 # WORKTREE_SYNC lists the untracked agent/tooling state that a fresh linked
 # worktree misses (`git worktree add` checks out tracked files only; these
@@ -201,7 +201,8 @@ release:
 		-require=github.com/aristorinjuang/lesstruct/modules/modgen@$(VERSION) \
 		-require=github.com/aristorinjuang/lesstruct/modules/theme-default@$(VERSION) \
 		-require=github.com/aristorinjuang/lesstruct/modules/theme-storefront@$(VERSION) \
-		-require=github.com/aristorinjuang/lesstruct/modules/users@$(VERSION)); \
+		-require=github.com/aristorinjuang/lesstruct/modules/users@$(VERSION) \
+		-require=github.com/aristorinjuang/lesstruct/modules/assistant@$(VERSION)); \
 	edge() { m="$$1"; shift; a=""; for s in "$$@"; do a="$$a -require=$$LP/$$s@$(VERSION)"; done; (cd "modules/$$m" && go mod edit $$a); }; \
 	edge adminpanel kernel; \
 	edge auth kernel modules/users; \
@@ -224,7 +225,8 @@ release:
 	edge modgen kernel; \
 	edge theme-default kernel; \
 	edge theme-storefront kernel; \
-	edge users kernel modules/media
+	edge users kernel modules/media; \
+	edge assistant kernel
 	@tmp=$$(mktemp -d); \
 	proxy_copy() { for m in . $(SUBMODULES); do \
 		mod=$$(head -1 $$m/go.mod | awk '{print $$2}'); \

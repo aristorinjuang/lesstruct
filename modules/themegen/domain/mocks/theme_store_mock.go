@@ -289,6 +289,218 @@ func (_c *MockThemeStore_List_Call) RunAndReturn(run func(ctx context.Context) (
 	return _c
 }
 
+// RestoreRevision provides a mock function for the type MockThemeStore
+func (_mock *MockThemeStore) RestoreRevision(ctx context.Context, name string, number int) (themegen.Revision, error) {
+	ret := _mock.Called(ctx, name, number)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RestoreRevision")
+	}
+
+	var r0 themegen.Revision
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int) (themegen.Revision, error)); ok {
+		return returnFunc(ctx, name, number)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int) themegen.Revision); ok {
+		r0 = returnFunc(ctx, name, number)
+	} else {
+		r0 = ret.Get(0).(themegen.Revision)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, int) error); ok {
+		r1 = returnFunc(ctx, name, number)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockThemeStore_RestoreRevision_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RestoreRevision'
+type MockThemeStore_RestoreRevision_Call struct {
+	*mock.Call
+}
+
+// RestoreRevision is a helper method to define mock.On call
+//   - ctx context.Context
+//   - name string
+//   - number int
+func (_e *MockThemeStore_Expecter) RestoreRevision(ctx any, name any, number any) *MockThemeStore_RestoreRevision_Call {
+	return &MockThemeStore_RestoreRevision_Call{Call: _e.mock.On("RestoreRevision", ctx, name, number)}
+}
+
+func (_c *MockThemeStore_RestoreRevision_Call) Run(run func(ctx context.Context, name string, number int)) *MockThemeStore_RestoreRevision_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 int
+		if args[2] != nil {
+			arg2 = args[2].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockThemeStore_RestoreRevision_Call) Return(revision themegen.Revision, err error) *MockThemeStore_RestoreRevision_Call {
+	_c.Call.Return(revision, err)
+	return _c
+}
+
+func (_c *MockThemeStore_RestoreRevision_Call) RunAndReturn(run func(ctx context.Context, name string, number int) (themegen.Revision, error)) *MockThemeStore_RestoreRevision_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Revise provides a mock function for the type MockThemeStore
+func (_mock *MockThemeStore) Revise(ctx context.Context, theme themegen.Theme, feedback []string) (themegen.Revision, error) {
+	ret := _mock.Called(ctx, theme, feedback)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Revise")
+	}
+
+	var r0 themegen.Revision
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, themegen.Theme, []string) (themegen.Revision, error)); ok {
+		return returnFunc(ctx, theme, feedback)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, themegen.Theme, []string) themegen.Revision); ok {
+		r0 = returnFunc(ctx, theme, feedback)
+	} else {
+		r0 = ret.Get(0).(themegen.Revision)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, themegen.Theme, []string) error); ok {
+		r1 = returnFunc(ctx, theme, feedback)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockThemeStore_Revise_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Revise'
+type MockThemeStore_Revise_Call struct {
+	*mock.Call
+}
+
+// Revise is a helper method to define mock.On call
+//   - ctx context.Context
+//   - theme themegen.Theme
+//   - feedback []string
+func (_e *MockThemeStore_Expecter) Revise(ctx any, theme any, feedback any) *MockThemeStore_Revise_Call {
+	return &MockThemeStore_Revise_Call{Call: _e.mock.On("Revise", ctx, theme, feedback)}
+}
+
+func (_c *MockThemeStore_Revise_Call) Run(run func(ctx context.Context, theme themegen.Theme, feedback []string)) *MockThemeStore_Revise_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 themegen.Theme
+		if args[1] != nil {
+			arg1 = args[1].(themegen.Theme)
+		}
+		var arg2 []string
+		if args[2] != nil {
+			arg2 = args[2].([]string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockThemeStore_Revise_Call) Return(revision themegen.Revision, err error) *MockThemeStore_Revise_Call {
+	_c.Call.Return(revision, err)
+	return _c
+}
+
+func (_c *MockThemeStore_Revise_Call) RunAndReturn(run func(ctx context.Context, theme themegen.Theme, feedback []string) (themegen.Revision, error)) *MockThemeStore_Revise_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// Revisions provides a mock function for the type MockThemeStore
+func (_mock *MockThemeStore) Revisions(ctx context.Context, name string) ([]themegen.Revision, error) {
+	ret := _mock.Called(ctx, name)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Revisions")
+	}
+
+	var r0 []themegen.Revision
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) ([]themegen.Revision, error)); ok {
+		return returnFunc(ctx, name)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) []themegen.Revision); ok {
+		r0 = returnFunc(ctx, name)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]themegen.Revision)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
+		r1 = returnFunc(ctx, name)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockThemeStore_Revisions_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Revisions'
+type MockThemeStore_Revisions_Call struct {
+	*mock.Call
+}
+
+// Revisions is a helper method to define mock.On call
+//   - ctx context.Context
+//   - name string
+func (_e *MockThemeStore_Expecter) Revisions(ctx any, name any) *MockThemeStore_Revisions_Call {
+	return &MockThemeStore_Revisions_Call{Call: _e.mock.On("Revisions", ctx, name)}
+}
+
+func (_c *MockThemeStore_Revisions_Call) Run(run func(ctx context.Context, name string)) *MockThemeStore_Revisions_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockThemeStore_Revisions_Call) Return(revisions []themegen.Revision, err error) *MockThemeStore_Revisions_Call {
+	_c.Call.Return(revisions, err)
+	return _c
+}
+
+func (_c *MockThemeStore_Revisions_Call) RunAndReturn(run func(ctx context.Context, name string) ([]themegen.Revision, error)) *MockThemeStore_Revisions_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Zip provides a mock function for the type MockThemeStore
 func (_mock *MockThemeStore) Zip(ctx context.Context, name string) ([]byte, error) {
 	ret := _mock.Called(ctx, name)

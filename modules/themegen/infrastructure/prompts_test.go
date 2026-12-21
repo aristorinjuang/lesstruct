@@ -104,6 +104,33 @@ func TestBuildUserPrompt(t *testing.T) {
 	}
 }
 
+func TestBuildRevisePrompt(t *testing.T) {
+	tests := []struct {
+		name         string
+		brief        themegendomain.Brief
+		previous     themegendomain.Theme
+		feedback     []string
+		wantContains []string
+	}{
+		{
+			name:         "success - lists feedback and pins the name",
+			brief:        themegendomain.NewBrief("A dark theme", "", false),
+			previous:     themegendomain.NewTheme("candle-shop", themegendomain.EditionBlog, map[string]string{"static/base.css": ":root{}"}, ""),
+			feedback:     []string{"make the header smaller", "use amber accents"},
+			wantContains: []string{`"candle-shop"`, "make the header smaller", "use amber accents", "byte-identical", "static/base.css", "full corrected JSON envelope"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := infrastructure.BuildRevisePrompt(tt.brief, tt.previous, tt.feedback)
+			for _, want := range tt.wantContains {
+				assert.Contains(t, got, want)
+			}
+		})
+	}
+}
+
 func TestBuildRepairPrompt(t *testing.T) {
 	tests := []struct {
 		name         string

@@ -12,7 +12,9 @@ import (
 func TestManifest(t *testing.T) {
 	manifest := admin.Manifest()
 
-	assert.Empty(t, manifest.MenuEntries)
+	require.Len(t, manifest.MenuEntries, 1)
+	assert.Equal(t, "Post Types", manifest.MenuEntries[0].Label)
+	assert.Equal(t, "/post-types", manifest.MenuEntries[0].Path)
 	assert.Empty(t, manifest.SettingsSections)
 	assert.Empty(t, manifest.EditorExtensions)
 	require.NoError(t, manifest.Validate())

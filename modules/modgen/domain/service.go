@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/aristorinjuang/lesstruct/kernel/jobs"
 )
@@ -17,6 +18,22 @@ const (
 	// maxRepairAttempts caps how many times a failing module is sent back to
 	// the model with its validation findings before generation gives up.
 	maxRepairAttempts = 2
+	// maxReviseFileRunes caps one previous file echoed into a revise
+	// prompt, mirroring the infrastructure prompt builder.
+	maxReviseFileRunes = 16000
+	// maxRevisePromptRunes caps the previous files echoed into a revise
+	// prompt in total, mirroring the prompt builder's budget: past it
+	// the remaining files are omitted and the model revises blind.
+	maxRevisePromptRunes = 200000
+	// revisePromptOverheadRunes reserves the prompt builder's header
+	// (instruction, module name, surfaces line) on top of the echoed
+	// files and feedback, so a files-only total under the budget
+	// cannot still push the builder past it and omit files.
+	revisePromptOverheadRunes = 1000
+	// surfaceFreezePrefix opens every surface-freeze finding's message, so
+	// onlySurfaceFindings can tell a freeze error from the validator's
+	// unknown-surface error, which shares the module-surfaces rule.
+	surfaceFreezePrefix = "surfaces must stay exactly as the previous revision"
 )
 
 var (
@@ -122,6 +139,86 @@ func renameProjectForCollision(project Project, name string) (Project, bool) {
 		renamed.Files[path] = updated
 	}
 	return renamed, true
+}
+
+// reviseBrief derives the generation brief for a revision: the stored
+// rationale when the artifact carries one, otherwise a short text built
+// from the owner's feedback. Surfaces ride along from the installed
+// project so validation compares against the same request the original
+// generation used.
+func reviseBrief(previous Project, feedback []string) Brief {
+	description := strings.TrimSpace(previous.Rationale)
+	if description == "" {
+		description = "Revise " + previous.Name + ": " + strings.Join(feedback, "; ")
+	}
+	return NewBrief(description, slices.Clone(previous.Surfaces))
+}
+
+// validateReviseFiles refuses a revision whose previous files the
+// prompt builder would truncate or omit: the model would revise a cut
+// copy and fail validation after paid repair calls. Failing here costs
+// no model call.
+func validateReviseFiles(files map[string]string, feedback []string) error {
+	total := revisePromptOverheadRunes
+	for _, item := range feedback {
+		total += utf8.RuneCountInString(item) + 2
+	}
+	for path, content := range files {
+		runes := utf8.RuneCountInString(content)
+		if runes > maxReviseFileRunes {
+			return fmt.Errorf("%w: %w: previous file %q exceeds %d runes and cannot be revised whole", ErrReviseTooLarge, ErrGenerationFailed, path, maxReviseFileRunes)
+		}
+		// The builder frames each file as "--- <path> ---\n<content>\n".
+		total += runes + utf8.RuneCountInString(path) + 10
+	}
+	if total > maxRevisePromptRunes {
+		return fmt.Errorf("%w: %w: previous files exceed %d runes in total and cannot be revised whole", ErrReviseTooLarge, ErrGenerationFailed, maxRevisePromptRunes)
+	}
+	return nil
+}
+
+// sameSurfaceList reports whether two declared-surface lists hold the
+// same entries, regardless of order.
+func sameSurfaceList(a, b []string) bool {
+	left := slices.Clone(a)
+	right := slices.Clone(b)
+	slices.Sort(left)
+	slices.Sort(right)
+	return slices.Equal(left, right)
+}
+
+// surfaceFindings reports a revision that changed the declared surfaces
+// from the previous revision: surfaces must stay exactly as they were.
+// An envelope that omits the list is normalized to the previous list
+// before this runs, so it reads as unchanged here.
+func surfaceFindings(previous, project Project) []Finding {
+	if sameSurfaceList(previous.Surfaces, project.Surfaces) {
+		return nil
+	}
+	expected := strings.Join(previous.Surfaces, ", ")
+	if expected == "" {
+		expected = "empty"
+	}
+	return []Finding{NewFinding("module-surfaces", FindingSeverityError, fmt.Sprintf("%s (%s); a revision cannot add, remove or change declared surfaces", surfaceFreezePrefix, expected))}
+}
+
+// onlySurfaceFindings reports whether every error finding in report is
+// the surface-freeze finding (and it is present): the envelope is
+// otherwise valid, so the revision only asked to change surfaces —
+// repair rounds would burn model calls asking it to take them back.
+func onlySurfaceFindings(report ValidationReport) bool {
+	found := false
+	for _, finding := range report.Findings {
+		if finding.Severity != FindingSeverityError {
+			continue
+		}
+		if finding.Rule == "module-surfaces" && strings.HasPrefix(finding.Message, surfaceFreezePrefix) {
+			found = true
+			continue
+		}
+		return false
+	}
+	return found
 }
 
 // Service orchestrates module generation: brief validation, AI generation,
@@ -237,6 +334,112 @@ func (s *Service) Generate(
 	return project, report, nil
 }
 
+// Revise loads an installed project, asks the model to apply the owner's
+// feedback while keeping everything else, runs the same validation gate
+// and bounded repair loop as Generate (the repair problems carry the
+// owner's feedback alongside the findings), and installs the result as a
+// new revision.
+func (s *Service) Revise(
+	ctx context.Context,
+	name string,
+	feedback []string,
+) (Project, ValidationReport, Revision, error) {
+	feedback, err := ValidateFeedback(feedback)
+	if err != nil {
+		return Project{}, ValidationReport{}, Revision{}, err
+	}
+	if s.store == nil {
+		return Project{}, ValidationReport{}, Revision{}, ErrProjectNotFound
+	}
+	previous, err := s.store.Get(ctx, name)
+	if err != nil {
+		return Project{}, ValidationReport{}, Revision{}, err
+	}
+	// A hand-placed tree with no manifest was never generated here:
+	// refuse it like the theme generator refuses manual themes,
+	// instead of revising it and inventing a manifest on install.
+	if previous.ManifestMissing {
+		return Project{}, ValidationReport{}, Revision{}, fmt.Errorf("%w: only generated modules can be revised", ErrProjectNotGenerated)
+	}
+	if s.generation == nil {
+		return Project{}, ValidationReport{}, Revision{}, ErrGenerationUnavailable
+	}
+	if err := validateReviseFiles(previous.Files, feedback); err != nil {
+		return Project{}, ValidationReport{}, Revision{}, err
+	}
+	sources := s.moduleSources(ctx)
+	brief := reviseBrief(previous, feedback)
+	jobs.Report(ctx, jobs.StageDrafting, 0)
+	project, err := s.generation.ReviseProject(ctx, brief, sources, previous, feedback)
+	if err != nil {
+		return Project{}, ValidationReport{}, Revision{}, err
+	}
+	project.Name = previous.Name
+	if len(project.Surfaces) == 0 {
+		project.Surfaces = previous.Surfaces
+	}
+	jobs.Report(ctx, jobs.StageValidating, 0)
+	report := s.validateGenerated(ctx, brief, project)
+	report = NewFindingsReport(append(report.Findings, surfaceFindings(previous, project)...))
+	attempts := 0
+	for !report.Valid {
+		if onlySurfaceFindings(report) {
+			return Project{}, report, Revision{}, fmt.Errorf("%w: %w: a revision keeps its declared surfaces; generate a new module instead", ErrReviseSurfacesChanged, ErrGenerationFailed)
+		}
+		if attempts >= maxRepairAttempts {
+			break
+		}
+		jobs.Report(ctx, jobs.StageRepairing, attempts+1)
+		problems := append(errorProblems(report), feedback...)
+		repaired, err := s.generation.RepairProject(ctx, brief, sources, project, problems)
+		if err != nil {
+			return Project{}, report, Revision{}, err
+		}
+		repaired.Name = previous.Name
+		if len(repaired.Surfaces) == 0 {
+			repaired.Surfaces = project.Surfaces
+		}
+		project = repaired
+		attempts++
+		jobs.Report(ctx, jobs.StageValidating, attempts)
+		report = s.validateGenerated(ctx, brief, project)
+		report = NewFindingsReport(append(report.Findings, surfaceFindings(previous, project)...))
+	}
+	if !report.Valid {
+		return Project{}, report, Revision{}, fmt.Errorf("%w: project failed validation after %d repair attempts", ErrGenerationFailed, maxRepairAttempts)
+	}
+	// The surface check passed as a set; install the previous list
+	// itself so a revision keeps its declared surfaces byte-for-byte.
+	project.Surfaces = slices.Clone(previous.Surfaces)
+	jobs.Report(ctx, jobs.StageInstalling, attempts)
+	revision, err := s.store.Revise(ctx, project, feedback)
+	if err != nil {
+		return Project{}, report, Revision{}, err
+	}
+	project.Revision = revision.Number
+	project.RevisedAt = revision.RevisedAt
+	return project, report, revision, nil
+}
+
+// Revisions returns the kept earlier revisions of one installed project,
+// oldest first.
+func (s *Service) Revisions(ctx context.Context, name string) ([]Revision, error) {
+	if s.store == nil {
+		return nil, ErrProjectNotFound
+	}
+	return s.store.Revisions(ctx, name)
+}
+
+// RestoreRevision brings a kept earlier revision back as the installed
+// project (as a new revision, so the displaced current one stays
+// restorable) and returns the new revision record.
+func (s *Service) RestoreRevision(ctx context.Context, name string, number int) (Revision, error) {
+	if s.store == nil {
+		return Revision{}, ErrProjectNotFound
+	}
+	return s.store.RestoreRevision(ctx, name, number)
+}
+
 // GenerationBudget returns the total time budget for one generation as
 // reported by the generation backend (the sum of its per-call windows), or
 // 0 when the backend does not report one.
@@ -246,6 +449,17 @@ func (s *Service) GenerationBudget() time.Duration {
 		return 0
 	}
 	return provider.GenerationBudget()
+}
+
+// ReviseBudget returns the total time budget for one revision as
+// reported by the generation backend (the sum of its per-call windows),
+// or 0 when the backend does not report one.
+func (s *Service) ReviseBudget() time.Duration {
+	provider, ok := s.generation.(interface{ ReviseBudget() time.Duration })
+	if !ok {
+		return 0
+	}
+	return provider.ReviseBudget()
 }
 
 // List returns the installed-project projections, marking each project the

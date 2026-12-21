@@ -11,11 +11,15 @@ import (
 )
 
 type fakeGeneration struct {
-	project   plugingen.Project
-	err       error
-	repair    plugingen.Project
-	repairErr error
-	calls     int
+	project     plugingen.Project
+	err         error
+	repair      plugingen.Project
+	repairErr   error
+	calls       int
+	revised     plugingen.Project
+	reviseErr   error
+	reviseCalls int
+	problems    []string
 }
 
 func (f *fakeGeneration) GenerateProject(_ context.Context, _ plugingen.Brief, _ plugingen.PluginSources) (plugingen.Project, error) {
@@ -29,8 +33,9 @@ func (f *fakeGeneration) GenerateProject2(_ context.Context, _ plugingen.Brief, 
 	return f.project, nil
 }
 
-func (f *fakeGeneration) RepairProject(_ context.Context, _ plugingen.Brief, _ plugingen.PluginSources, _ plugingen.Project, _ []string) (plugingen.Project, error) {
+func (f *fakeGeneration) RepairProject(_ context.Context, _ plugingen.Brief, _ plugingen.PluginSources, _ plugingen.Project, problems []string) (plugingen.Project, error) {
 	f.calls++
+	f.problems = problems
 	if f.repairErr != nil {
 		return plugingen.Project{}, f.repairErr
 	}
@@ -38,6 +43,17 @@ func (f *fakeGeneration) RepairProject(_ context.Context, _ plugingen.Brief, _ p
 		return f.repair, nil
 	}
 	return f.project, nil
+}
+
+func (f *fakeGeneration) ReviseProject(_ context.Context, _ plugingen.Brief, _ plugingen.PluginSources, previous plugingen.Project, _ []string) (plugingen.Project, error) {
+	f.reviseCalls++
+	if f.reviseErr != nil {
+		return plugingen.Project{}, f.reviseErr
+	}
+	if f.revised.Name != "" || len(f.revised.Files) > 0 {
+		return f.revised, nil
+	}
+	return previous, nil
 }
 
 // adapter to satisfy the interface without name clash
@@ -53,14 +69,23 @@ func (g *genAdapter) RepairProject(ctx context.Context, brief plugingen.Brief, s
 	return g.inner.RepairProject(ctx, brief, sources, project, problems)
 }
 
+func (g *genAdapter) ReviseProject(ctx context.Context, brief plugingen.Brief, sources plugingen.PluginSources, previous plugingen.Project, feedback []string) (plugingen.Project, error) {
+	return g.inner.ReviseProject(ctx, brief, sources, previous, feedback)
+}
+
 type fakeStore struct {
 	projects   map[string]plugingen.Project
+	snapshots  map[string]map[int]plugingen.Project
 	installErr error
 	listErr    error
+	built      bool
 }
 
 func newFakeStore() *fakeStore {
-	return &fakeStore{projects: map[string]plugingen.Project{}}
+	return &fakeStore{
+		projects:  map[string]plugingen.Project{},
+		snapshots: map[string]map[int]plugingen.Project{},
+	}
 }
 
 func (f *fakeStore) Install(_ context.Context, project plugingen.Project) error {
@@ -88,6 +113,10 @@ func (f *fakeStore) Get(_ context.Context, name string) (plugingen.Project, erro
 	return plugingen.Project{}, plugingen.ErrProjectNotFound
 }
 
+func (f *fakeStore) Built(_ context.Context, _ string) (bool, error) {
+	return f.built, nil
+}
+
 func (f *fakeStore) Delete(_ context.Context, name string) error {
 	delete(f.projects, name)
 	return nil
@@ -98,6 +127,51 @@ func (f *fakeStore) Zip(_ context.Context, name string) ([]byte, error) {
 		return nil, plugingen.ErrProjectNotFound
 	}
 	return []byte("zip"), nil
+}
+
+func (f *fakeStore) Revise(_ context.Context, project plugingen.Project, feedback []string) (plugingen.Revision, error) {
+	current, ok := f.projects[project.Name]
+	if !ok {
+		return plugingen.Revision{}, plugingen.ErrProjectNotFound
+	}
+	if f.snapshots[project.Name] == nil {
+		f.snapshots[project.Name] = map[int]plugingen.Project{}
+	}
+	f.snapshots[project.Name][current.Revision] = current
+	next := max(2, current.Revision+1)
+	project.Revision = next
+	f.projects[project.Name] = project
+	return plugingen.NewRevision(next, current.RevisedAt, feedback), nil
+}
+
+func (f *fakeStore) Revisions(_ context.Context, name string) ([]plugingen.Revision, error) {
+	if _, ok := f.projects[name]; !ok {
+		return nil, plugingen.ErrProjectNotFound
+	}
+	result := make([]plugingen.Revision, 0, len(f.snapshots[name]))
+	for number := range f.snapshots[name] {
+		result = append(result, plugingen.NewRevision(number, f.projects[name].RevisedAt, nil))
+	}
+	return result, nil
+}
+
+func (f *fakeStore) RestoreRevision(_ context.Context, name string, number int) (plugingen.Revision, error) {
+	current, ok := f.projects[name]
+	if !ok {
+		return plugingen.Revision{}, plugingen.ErrProjectNotFound
+	}
+	snapshot, ok := f.snapshots[name][number]
+	if !ok {
+		return plugingen.Revision{}, plugingen.ErrRevisionNotFound
+	}
+	if f.snapshots[name] == nil {
+		f.snapshots[name] = map[int]plugingen.Project{}
+	}
+	f.snapshots[name][current.Revision] = current
+	restored := snapshot
+	restored.Revision = current.Revision + 1
+	f.projects[name] = restored
+	return plugingen.NewRevision(restored.Revision, current.RevisedAt, nil), nil
 }
 
 func validProject() plugingen.Project {

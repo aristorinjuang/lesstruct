@@ -81,7 +81,7 @@ func TestHandler_InitializeAndListTools(t *testing.T) {
 
 	tools, err := session.ListTools(context.Background(), nil)
 	require.NoError(t, err)
-	assert.Len(t, tools.Tools, 60)
+	assert.Len(t, tools.Tools, 66)
 }
 
 func TestHandler_ToolCallUsesRequestKey(t *testing.T) {
@@ -155,6 +155,14 @@ func TestHandler_ToolCallUsesRequestKey(t *testing.T) {
 			tool:       "module_unapply",
 			args:       map[string]any{"name": "forum", "confirm": true},
 			wantPath:   "/api/v1/modgen/projects/forum/unapply",
+			wantMethod: http.MethodPost,
+		},
+		{
+			name:       "success - post_type_create traverses the in-process router",
+			token:      "lesstruct_key_posttype",
+			tool:       "post_type_create",
+			args:       map[string]any{"name": "Recipe", "slug": "recipe", "supports": []any{"title"}},
+			wantPath:   "/api/v1/post_types",
 			wantMethod: http.MethodPost,
 		},
 	}

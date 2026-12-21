@@ -21,10 +21,12 @@ const reactionsState: {
 } = {
   value: { enabled: true, clap: true, readLater: true, maxClaps: 20, showCounts: true },
 }
+const assistantState: { value: boolean } = { value: true }
 vi.mock('@/composables/useConfig', () => ({
   useConfig: () => ({
     commentsEnabled: { value: true },
     reactions: reactionsState,
+    assistantEnabled: assistantState,
     fetchConfig: vi.fn().mockResolvedValue(undefined),
   }),
 }))
@@ -62,6 +64,7 @@ describe('router boot guard', () => {
     const auth = await import('@/composables/useAuth')
     refreshSession = vi.mocked(auth.refreshSession)
     refreshSession.mockReset()
+    assistantState.value = true
     sessionStorage.clear()
     // Skip the first-login bootstrap check: it is orthogonal to the boot guard.
     sessionStorage.setItem('first_login_complete', 'true')
@@ -155,5 +158,24 @@ describe('router boot guard', () => {
     await router.push('/content/2')
 
     expect(router.currentRoute.value.path).toBe('/login')
+  })
+
+  it('redirects an admin away from the assistant when it is disabled', async () => {
+    assistantState.value = false
+    refreshSession.mockResolvedValue(adminSession)
+
+    await router.push('/assistant')
+
+    expect(router.currentRoute.value.path).toBe('/dashboard')
+  })
+
+  it('redirects a non-admin away from the assistant conversation', async () => {
+    assistantState.value = true
+    refreshSession.mockResolvedValue({ id: '2', username: 'ed', role: 'Contributor' })
+
+    await router.push('/assistant/1')
+
+    expect(router.currentRoute.value.path).toBe('/content')
+    expect(router.currentRoute.value.query.type).toBe('post')
   })
 })

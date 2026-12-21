@@ -1,0 +1,28 @@
+info:
+  name: Update Site Brief
+  type: http
+  seq: 18
+
+http:
+  method: PUT
+  url: "{BASE_URL}/api/v1/assistant/site-brief"
+  body:
+    type: json
+    # Sending {} clears the saved brief: an empty brief deletes it, and
+    # the new-site greeting comes back.
+    data: |-
+      {
+        "business": "A candle shop",
+        "audience": "Home decorators",
+        "tone": "warm",
+        "look": "amber and cream",
+        "mustHave": "One-click theme activation",
+        "avoid": "Popups"
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

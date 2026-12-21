@@ -268,6 +268,47 @@ func TestOpenAIPluginServiceGenerationBudget(t *testing.T) {
 	}
 }
 
+func TestOpenAIPluginServiceReviseBudget(t *testing.T) {
+	tests := []struct {
+		name     string
+		opts     []infrastructure.Option
+		expected time.Duration
+		wantErr  bool
+	}{
+		{
+			name:     "success - defaults size five rounds at 100 tokens per second",
+			opts:     nil,
+			expected: 9825 * time.Second,
+			wantErr:  false,
+		},
+		{
+			name: "success - the window floor dominates small budgets",
+			opts: []infrastructure.Option{
+				infrastructure.WithMaxCompletionTokens(1024),
+			},
+			expected: 600 * time.Second,
+			wantErr:  false,
+		},
+		{
+			name: "success - a configured floor grows the windows",
+			opts: []infrastructure.Option{
+				infrastructure.WithMaxCompletionTokens(65536),
+				infrastructure.WithWindowFloor(700 * time.Second),
+			},
+			expected: 10050 * time.Second,
+			wantErr:  false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := infrastructure.NewOpenAIPluginService("key", "http://127.0.0.1:1", "model", tt.opts...)
+			require.Equal(t, tt.wantErr, false)
+			assert.Equal(t, tt.expected, svc.ReviseBudget())
+		})
+	}
+}
+
 func TestOpenAIPluginServiceCanceledNotTimeout(t *testing.T) {
 	validResponse := `{"choices":[{"message":{"role":"assistant","content":"{\"name\":\"my-plugin\",\"language\":\"go\",\"hooks\":[\"before_save\"],\"rationale\":\"R.\",\"files\":{\"main.go\":\"package main\\nfunc main() {}\",\"go.mod\":\"module x\"}}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":11,"completion_tokens":40,"total_tokens":51}}`
 

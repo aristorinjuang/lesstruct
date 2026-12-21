@@ -268,6 +268,47 @@ func TestOpenAIModuleServiceGenerationBudget(t *testing.T) {
 	}
 }
 
+func TestOpenAIModuleServiceReviseBudget(t *testing.T) {
+	tests := []struct {
+		name     string
+		opts     []infrastructure.Option
+		expected time.Duration
+		wantErr  bool
+	}{
+		{
+			name:     "success - defaults size eight rounds at 100 tokens per second",
+			opts:     nil,
+			expected: 15720 * time.Second,
+			wantErr:  false,
+		},
+		{
+			name: "success - the window floor dominates small budgets",
+			opts: []infrastructure.Option{
+				infrastructure.WithMaxCompletionTokens(1024),
+			},
+			expected: 960 * time.Second,
+			wantErr:  false,
+		},
+		{
+			name: "success - a configured floor grows the windows",
+			opts: []infrastructure.Option{
+				infrastructure.WithMaxCompletionTokens(65536),
+				infrastructure.WithWindowFloor(700 * time.Second),
+			},
+			expected: 16080 * time.Second,
+			wantErr:  false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := infrastructure.NewOpenAIModuleService("key", "http://127.0.0.1:1", "model", tt.opts...)
+			require.Equal(t, tt.wantErr, false)
+			assert.Equal(t, tt.expected, svc.ReviseBudget())
+		})
+	}
+}
+
 func TestOpenAIModuleServiceRepairProjectCallWindows(t *testing.T) {
 	validResponse := `{"choices":[{"message":{"role":"assistant","content":` + moduleEnvelopeContent("forum") + `},"finish_reason":"stop"}],"usage":{"prompt_tokens":11,"completion_tokens":40,"total_tokens":51,"completion_tokens_details":{"reasoning_tokens":9}}}`
 	truncatedResponse := `{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"length"}],"usage":{"prompt_tokens":10,"completion_tokens":1024,"total_tokens":1034,"completion_tokens_details":{"reasoning_tokens":1024}}}`

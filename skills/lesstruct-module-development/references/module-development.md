@@ -74,8 +74,7 @@ typed accessors (`UserManagementHandler()`, …) expose them for explicit
 mounting. `Requires()` declares hard dependencies — it is not documentation:
 the registry topologically sorts on it, and the operator-facing
 `[modules] disabled` cascade drops transitive dependents from it
-(`auth` requires `users`; `comments` requires `users`; `reactions` requires `users`; `adminpanel`
-requires `auth`). Design `Requires()` as the disable cascade you want
+(`auth` requires `users`; `comments` requires `users`; `reactions` requires `users`; `assistant` requires `users`; `adminpanel` requires `auth`). Design `Requires()` as the disable cascade you want
 operators to get. `Init` validates presence; real wiring happens in `New`.
 
 Register new modules in the `SUBMODULES` list in the root `Makefile` so the
@@ -130,6 +129,12 @@ for async work), `content`, `customfield`, `database` (Driver/Dialect),
 - **Envelopes are byte contracts.** All handlers write through
   `kernel/httpx`; the compat suite diffs both writers, so any drift fails a
   test before a client ever sees it.
+- **Code-registered post types are read-only at runtime.** A type a module
+  registers in code (source `module`) — like the built-ins and the
+  config-file types — cannot be edited or deleted through the runtime
+  post-type API, the admin page, or the assistant; only types created at
+  runtime (source `runtime`, persisted in `post_types`) change in place.
+  Ship definition changes in code or config and restart, as before.
 - **Manifests validate centrally.** `Manifest()` returns your data;
   `AdminExtensionManifest.Validate()` (labels present, paths absolute, no
   duplicate paths) is the shared check — never copy it per module.

@@ -276,6 +276,52 @@ func (_c *MockThemGenSurface_Generate_Call) RunAndReturn(run func(responseWriter
 	return _c
 }
 
+// GenerateStatus provides a mock function for the type MockThemGenSurface
+func (_mock *MockThemGenSurface) GenerateStatus(responseWriter http.ResponseWriter, request *http.Request) {
+	_mock.Called(responseWriter, request)
+	return
+}
+
+// MockThemGenSurface_GenerateStatus_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GenerateStatus'
+type MockThemGenSurface_GenerateStatus_Call struct {
+	*mock.Call
+}
+
+// GenerateStatus is a helper method to define mock.On call
+//   - responseWriter http.ResponseWriter
+//   - request *http.Request
+func (_e *MockThemGenSurface_Expecter) GenerateStatus(responseWriter any, request any) *MockThemGenSurface_GenerateStatus_Call {
+	return &MockThemGenSurface_GenerateStatus_Call{Call: _e.mock.On("GenerateStatus", responseWriter, request)}
+}
+
+func (_c *MockThemGenSurface_GenerateStatus_Call) Run(run func(responseWriter http.ResponseWriter, request *http.Request)) *MockThemGenSurface_GenerateStatus_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 http.ResponseWriter
+		if args[0] != nil {
+			arg0 = args[0].(http.ResponseWriter)
+		}
+		var arg1 *http.Request
+		if args[1] != nil {
+			arg1 = args[1].(*http.Request)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockThemGenSurface_GenerateStatus_Call) Return() *MockThemGenSurface_GenerateStatus_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *MockThemGenSurface_GenerateStatus_Call) RunAndReturn(run func(responseWriter http.ResponseWriter, request *http.Request)) *MockThemGenSurface_GenerateStatus_Call {
+	_c.Run(run)
+	return _c
+}
+
 // List provides a mock function for the type MockThemGenSurface
 func (_mock *MockThemGenSurface) List(responseWriter http.ResponseWriter, request *http.Request) {
 	_mock.Called(responseWriter, request)
@@ -410,6 +456,52 @@ func (_c *MockThemGenSurface_PreviewStatus_Call) Return() *MockThemGenSurface_Pr
 }
 
 func (_c *MockThemGenSurface_PreviewStatus_Call) RunAndReturn(run func(responseWriter http.ResponseWriter, request *http.Request)) *MockThemGenSurface_PreviewStatus_Call {
+	_c.Run(run)
+	return _c
+}
+
+// Revise provides a mock function for the type MockThemGenSurface
+func (_mock *MockThemGenSurface) Revise(responseWriter http.ResponseWriter, request *http.Request) {
+	_mock.Called(responseWriter, request)
+	return
+}
+
+// MockThemGenSurface_Revise_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Revise'
+type MockThemGenSurface_Revise_Call struct {
+	*mock.Call
+}
+
+// Revise is a helper method to define mock.On call
+//   - responseWriter http.ResponseWriter
+//   - request *http.Request
+func (_e *MockThemGenSurface_Expecter) Revise(responseWriter any, request any) *MockThemGenSurface_Revise_Call {
+	return &MockThemGenSurface_Revise_Call{Call: _e.mock.On("Revise", responseWriter, request)}
+}
+
+func (_c *MockThemGenSurface_Revise_Call) Run(run func(responseWriter http.ResponseWriter, request *http.Request)) *MockThemGenSurface_Revise_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 http.ResponseWriter
+		if args[0] != nil {
+			arg0 = args[0].(http.ResponseWriter)
+		}
+		var arg1 *http.Request
+		if args[1] != nil {
+			arg1 = args[1].(*http.Request)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockThemGenSurface_Revise_Call) Return() *MockThemGenSurface_Revise_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *MockThemGenSurface_Revise_Call) RunAndReturn(run func(responseWriter http.ResponseWriter, request *http.Request)) *MockThemGenSurface_Revise_Call {
 	_c.Run(run)
 	return _c
 }

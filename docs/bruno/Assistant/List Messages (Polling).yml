@@ -1,0 +1,15 @@
+info:
+  name: List Messages (Polling)
+  type: http
+  seq: 9
+
+http:
+  method: GET
+  url: "{BASE_URL}/api/v1/assistant/conversations/{{ASSISTANT_CONVERSATION_ID}}/messages?after=0"
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

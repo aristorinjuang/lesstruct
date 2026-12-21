@@ -397,6 +397,90 @@ func (_c *MockModuleService_List_Call) RunAndReturn(run func(ctx context.Context
 	return _c
 }
 
+// Revise provides a mock function for the type MockModuleService
+func (_mock *MockModuleService) Revise(ctx context.Context, name string, feedback []string) (modgen.Project, modgen.ValidationReport, modgen.Revision, error) {
+	ret := _mock.Called(ctx, name, feedback)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Revise")
+	}
+
+	var r0 modgen.Project
+	var r1 modgen.ValidationReport
+	var r2 modgen.Revision
+	var r3 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, []string) (modgen.Project, modgen.ValidationReport, modgen.Revision, error)); ok {
+		return returnFunc(ctx, name, feedback)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, []string) modgen.Project); ok {
+		r0 = returnFunc(ctx, name, feedback)
+	} else {
+		r0 = ret.Get(0).(modgen.Project)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, []string) modgen.ValidationReport); ok {
+		r1 = returnFunc(ctx, name, feedback)
+	} else {
+		r1 = ret.Get(1).(modgen.ValidationReport)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, string, []string) modgen.Revision); ok {
+		r2 = returnFunc(ctx, name, feedback)
+	} else {
+		r2 = ret.Get(2).(modgen.Revision)
+	}
+	if returnFunc, ok := ret.Get(3).(func(context.Context, string, []string) error); ok {
+		r3 = returnFunc(ctx, name, feedback)
+	} else {
+		r3 = ret.Error(3)
+	}
+	return r0, r1, r2, r3
+}
+
+// MockModuleService_Revise_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Revise'
+type MockModuleService_Revise_Call struct {
+	*mock.Call
+}
+
+// Revise is a helper method to define mock.On call
+//   - ctx context.Context
+//   - name string
+//   - feedback []string
+func (_e *MockModuleService_Expecter) Revise(ctx any, name any, feedback any) *MockModuleService_Revise_Call {
+	return &MockModuleService_Revise_Call{Call: _e.mock.On("Revise", ctx, name, feedback)}
+}
+
+func (_c *MockModuleService_Revise_Call) Run(run func(ctx context.Context, name string, feedback []string)) *MockModuleService_Revise_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 []string
+		if args[2] != nil {
+			arg2 = args[2].([]string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockModuleService_Revise_Call) Return(project modgen.Project, validationReport modgen.ValidationReport, revision modgen.Revision, err error) *MockModuleService_Revise_Call {
+	_c.Call.Return(project, validationReport, revision, err)
+	return _c
+}
+
+func (_c *MockModuleService_Revise_Call) RunAndReturn(run func(ctx context.Context, name string, feedback []string) (modgen.Project, modgen.ValidationReport, modgen.Revision, error)) *MockModuleService_Revise_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // Unapply provides a mock function for the type MockModuleService
 func (_mock *MockModuleService) Unapply(ctx context.Context, name string, confirm bool) (modgen.UnapplyResult, error) {
 	ret := _mock.Called(ctx, name, confirm)

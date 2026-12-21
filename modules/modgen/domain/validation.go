@@ -1,6 +1,7 @@
 package modgen
 
 import (
+	"fmt"
 	"maps"
 	"path"
 	"regexp"
@@ -20,7 +21,7 @@ var (
 func isReservedProjectName(name string) bool {
 	switch name {
 	case "kernel", "main", "test", "example", "default", "modgen",
-		"adminpanel", "auth", "cart", "catalog", "comments", "importers",
+		"adminpanel", "assistant", "auth", "cart", "catalog", "comments", "importers",
 		"media", "orders", "payments", "plugingen", "privacy", "reactions",
 		"seo", "sitessr", "speech", "textgen", "themedefault",
 		"themestorefront", "themegen", "users", "posttypesbasic":
@@ -239,10 +240,28 @@ func ValidateBrief(brief Brief) error {
 	}
 	for _, surface := range brief.Surfaces {
 		if !IsKnownSurface(strings.TrimSpace(surface)) {
-			return ErrInvalidSurfaces
+			return fmt.Errorf("%w: unknown surface %q", ErrInvalidSurfaces, surface)
 		}
 	}
 	return nil
+}
+
+// ValidateFeedback enforces the revision feedback contract: 1 to
+// MaxFeedbackItems items, each 1 to MaxFeedbackItemRunes characters once
+// trimmed. It returns the trimmed copy the model and the manifest see.
+func ValidateFeedback(feedback []string) ([]string, error) {
+	if len(feedback) == 0 || len(feedback) > MaxFeedbackItems {
+		return nil, ErrInvalidFeedback
+	}
+	trimmed := make([]string, 0, len(feedback))
+	for _, item := range feedback {
+		item = strings.TrimSpace(item)
+		if item == "" || len([]rune(item)) > MaxFeedbackItemRunes {
+			return nil, ErrInvalidFeedback
+		}
+		trimmed = append(trimmed, item)
+	}
+	return trimmed, nil
 }
 
 // ScanGeneratedProjectFiles flags content a generated module must not ship

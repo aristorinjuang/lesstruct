@@ -1,0 +1,30 @@
+info:
+  name: Create Post Type
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{BASE_URL}}/api/v1/post_types"
+  body:
+    type: json
+    data: |-
+      {
+        "name": "Recipe",
+        "slug": "recipe",
+        "description": "Cooked things",
+        "supports": ["title", "content"],
+        "fields": [
+          {"name": "Price", "slug": "price", "type": "number", "required": true},
+          {"name": "Category", "slug": "category", "type": "select", "options": ["Pastry", "Bread"]}
+        ]
+      }
+  auth:
+    type: bearer
+    token: "{{API_KEY}}"
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

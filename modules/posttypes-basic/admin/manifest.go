@@ -6,11 +6,12 @@ import (
 	"github.com/aristorinjuang/lesstruct/kernel"
 )
 
-// Manifest returns this module's admin-shell extensions. Post types surface
-// in the admin UI data-driven — content tabs and the editor type dropdown
-// read the post-types API — so the module declares no menu entries, settings
-// sections, or editor extensions. The empty manifest still validates, which
-// is the contract the shell checks.
+// Manifest returns this module's admin-shell extensions: the Post Types
+// navigation entry. The panel page owns the shell route it points at.
 func Manifest() kernel.AdminExtensionManifest {
-	return kernel.AdminExtensionManifest{}
+	return kernel.AdminExtensionManifest{
+		MenuEntries: []kernel.AdminMenuEntry{
+			{Label: "Post Types", Path: "/post-types", Icon: "document-text"},
+		},
+	}
 }

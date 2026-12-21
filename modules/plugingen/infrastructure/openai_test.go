@@ -60,6 +60,70 @@ func TestOpenAIPluginServiceGenerate(t *testing.T) {
 	}
 }
 
+func TestOpenAIPluginServiceRevise(t *testing.T) {
+	validResponse := `{"choices":[{"message":{"content":"{\"name\":\"my-plugin\",\"language\":\"go\",\"hooks\":[\"before_save\"],\"rationale\":\"R.\",\"files\":{\"main.go\":\"package main\\nfunc main() {}\",\"go.mod\":\"module x\"}}"}}]}`
+	malformed := `{"choices":[{"message":{"content":"not json"}}]}`
+
+	tests := []struct {
+		name      string
+		responses []string
+		wantName  string
+		wantCalls int
+		wantErr   bool
+	}{
+		{
+			name:      "success - revises project",
+			responses: []string{validResponse},
+			wantName:  "my-plugin",
+			wantCalls: 1,
+		},
+		{
+			name:      "success - malformed answer retried once",
+			responses: []string{malformed, validResponse},
+			wantName:  "my-plugin",
+			wantCalls: 2,
+		},
+		{
+			name:      "error - malformed twice fails",
+			responses: []string{malformed, malformed},
+			wantCalls: 2,
+			wantErr:   true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var mu sync.Mutex
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				index := calls
+				calls++
+				mu.Unlock()
+				if index >= len(tt.responses) {
+					index = len(tt.responses) - 1
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(tt.responses[index]))
+			}))
+			defer server.Close()
+			svc := infrastructure.NewOpenAIPluginService("key", server.URL, "model")
+			previous := plugingendomain.NewProject("my-plugin", "go", []string{"before_save"}, nil, map[string]string{"main.go": "package main\nfunc main() {}", "go.mod": "module x"}, "")
+			brief := plugingendomain.NewBrief("Revise my-plugin", "go", []string{"before_save"}, nil)
+			project, err := svc.ReviseProject(context.Background(), brief, plugingendomain.PluginSources{}, previous, []string{"shorter log"})
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.Equal(t, tt.wantCalls, calls)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantName, project.Name)
+			assert.Equal(t, tt.wantCalls, calls)
+		})
+	}
+}
+
 func TestOpenAIPluginServiceGenerateRetrial(t *testing.T) {
 	envelopeJSON, err := json.Marshal(map[string]any{
 		"name":      "my-plugin",

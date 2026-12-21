@@ -27,6 +27,13 @@ type themeNameArgs struct {
 	Name string `json:"name" jsonschema:"installed theme name"`
 }
 
+// themeReviseArgs carries the `theme_revise` payload: the theme plus the
+// owner's feedback list.
+type themeReviseArgs struct {
+	Name     string   `json:"name" jsonschema:"installed theme name"`
+	Feedback []string `json:"feedback" jsonschema:"owner feedback items to apply (1-20, each max 500 chars)"`
+}
+
 // themeDeleteArgs carries the `theme_delete` payload. Deletion is refused
 // without confirm:true, mirroring the destructive user decisions.
 type themeDeleteArgs struct {
@@ -45,6 +52,7 @@ type themeGenerated struct {
 	Valid     bool     `json:"valid"`
 	Findings  []string `json:"findings,omitempty"`
 	FileNames []string `json:"fileNames"`
+	Revision  int      `json:"revision,omitempty"`
 }
 
 // registerThemeTools adds the AI theme generation tools to ms. Generation can
@@ -56,6 +64,10 @@ func registerThemeTools(ms *mcp.Server, c *client.Client) {
 		Name:        "theme_generate",
 		Description: "Generate a validated theme from a natural-language brief (admin only, can take minutes). Stylesheet-only by default; templateOverrides also generates page templates. Auto-installs inactive — theme_activate applies it. Returns name, rationale, validation, and file paths (not contents).",
 	}, makeThemeGenerateHandler(c))
+	mcp.AddTool(ms, &mcp.Tool{
+		Name:        "theme_revise",
+		Description: "Revise an installed theme from owner feedback (admin only, can take minutes). Applies exactly the feedback and keeps everything else, installing a new revision; earlier revisions are kept on disk (no HTTP restore endpoint — only the assistant undo restores one, and the live theme cannot be revised). Returns name, rationale, validation, revision, and file paths (not contents).",
+	}, makeThemeReviseHandler(c))
 	mcp.AddTool(ms, &mcp.Tool{
 		Name:        "theme_list",
 		Description: "List installed themes with active markers and edition.",
@@ -148,6 +160,71 @@ func makeThemeGenerateHandler(
 			Edition:   payload.Theme.Edition,
 			Rationale: payload.Theme.Rationale,
 			Valid:     payload.Validation.Valid,
+		}
+		for _, finding := range payload.Validation.Findings {
+			generated.Findings = append(generated.Findings, finding.Severity+": "+finding.Message)
+		}
+		for name := range payload.Theme.Files {
+			generated.FileNames = append(generated.FileNames, name)
+		}
+		slices.Sort(generated.FileNames)
+		return toolJSON(generated), nil, nil
+	}
+}
+
+// makeThemeReviseHandler returns the `theme_revise` handler.
+func makeThemeReviseHandler(
+	c *client.Client,
+) func(context.Context, *mcp.CallToolRequest, themeReviseArgs) (*mcp.CallToolResult, any, error) {
+	return func(
+		ctx context.Context,
+		_ *mcp.CallToolRequest,
+		args themeReviseArgs,
+	) (*mcp.CallToolResult, any, error) {
+		if strings.TrimSpace(args.Name) == "" {
+			return toolError(fmt.Errorf("INVALID_NAME: theme name is required")), nil, nil
+		}
+		if len(args.Feedback) == 0 {
+			return toolError(fmt.Errorf("VALIDATION_ERROR: feedback is required")), nil, nil
+		}
+		data, _, err := c.ReviseTheme(ctx, strings.TrimSpace(args.Name), client.ReviseThemeRequest{
+			Feedback: args.Feedback,
+		})
+		if err != nil {
+			var apiErr *client.APIError
+			if errors.As(err, &apiErr) {
+				if reason := firstErrorFinding(apiErr.Details); reason != "" {
+					return toolError(fmt.Errorf("GENERATION_FAILED: %s", reason)), nil, nil
+				}
+			}
+			return toolError(err), nil, nil
+		}
+		var payload struct {
+			Theme struct {
+				Name      string            `json:"name"`
+				Edition   string            `json:"edition"`
+				Rationale string            `json:"rationale"`
+				Files     map[string]string `json:"files"`
+			} `json:"theme"`
+			Validation struct {
+				Valid    bool `json:"valid"`
+				Findings []struct {
+					Rule     string `json:"rule"`
+					Severity string `json:"severity"`
+					Message  string `json:"message"`
+				} `json:"findings"`
+			} `json:"validation"`
+			Revision int `json:"revision"`
+		}
+		if err := json.Unmarshal(data, &payload); err != nil {
+			return toolError(fmt.Errorf("INTERNAL_ERROR: server returned an undecodable theme: %w", err)), nil, nil
+		}
+		generated := themeGenerated{
+			Name:      payload.Theme.Name,
+			Edition:   payload.Theme.Edition,
+			Rationale: payload.Theme.Rationale,
+			Valid:     payload.Validation.Valid,
+			Revision:  payload.Revision,
 		}
 		for _, finding := range payload.Validation.Findings {
 			generated.Findings = append(generated.Findings, finding.Severity+": "+finding.Message)

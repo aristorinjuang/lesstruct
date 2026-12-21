@@ -32,6 +32,7 @@ interface HealthData {
     pluginGeneration?: boolean
     moduleGeneration?: boolean
     moduleApply?: boolean
+    assistant?: boolean
   }
 }
 
@@ -46,12 +47,28 @@ const themeGeneration = ref<boolean>(true)
 const pluginGeneration = ref<boolean>(true)
 const moduleGeneration = ref<boolean>(true)
 const moduleApply = ref<boolean>(false)
+const assistantEnabled = ref<boolean>(false)
 const isLoaded = ref(false)
+
+let inFlight: Promise<string[]> | null = null
 
 export function useConfig() {
   async function fetchConfig(): Promise<string[]> {
     if (isLoaded.value) return languages.value
+    // Concurrent callers (the bootstrap and a router guard racing the
+    // first navigation) share one load, so nobody reads the health
+    // flags before the probe that sets them has finished.
+    if (inFlight) return inFlight
+    inFlight = loadConfig()
+    try {
+      return await inFlight
+    } finally {
+      inFlight = null
+    }
+  }
 
+  async function loadConfig(): Promise<string[]> {
+    let configLoaded = false
     try {
       const response = await api.get<{ data: ConfigData }>('/api/v1/config')
       languages.value = response.data.data.languages
@@ -61,7 +78,7 @@ export function useConfig() {
       orders.value = response.data.data.orders ?? null
       payments.value = response.data.data.payments ?? null
       reactions.value = response.data.data.reactions ?? null
-      isLoaded.value = true
+      configLoaded = true
     } catch {
       languages.value = ['en']
     }
@@ -79,10 +96,18 @@ export function useConfig() {
       // a module into the checkout is the one generator action with
       // source-tree side effects.
       moduleApply.value = response.data.features?.moduleApply === true
+      // The assistant is opt-in: only an explicit true from the health
+      // probe surfaces it (the module itself also refuses non-admins).
+      assistantEnabled.value = response.data.features?.assistant === true
     } catch {
       // Keep the defaults (visible); the generator views gate themselves.
     }
 
+    // Only a successful config load completes the load: a transient
+    // /config failure must not pin the fallback languages for the
+    // session. Earlier callers share the in-flight promise instead of
+    // reading half-loaded flags.
+    if (configLoaded) isLoaded.value = true
     return languages.value
   }
 
@@ -102,6 +127,7 @@ export function useConfig() {
     pluginGeneration,
     moduleGeneration,
     moduleApply,
+    assistantEnabled,
     isLoaded,
     fetchConfig,
     primaryLanguage,

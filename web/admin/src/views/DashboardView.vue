@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import { onMounted, computed } from 'vue'
+import { onMounted, computed, ref } from 'vue'
 import { useDashboardStore } from '@/stores/domain/dashboard'
 import { useNotificationStore } from '@/stores/ui/notifications'
+import { useConfig } from '@/composables/useConfig'
+import { useAuth } from '@/composables/useAuth'
+import { useAssistantStore, lastOpenedKey } from '@/stores/domain/assistant'
+import { useRoleStore } from '@/stores/domain/role'
+import { assistantStrings } from '@/utils/assistantStrings'
 import StatCard from '@/components/organisms/StatCard.vue'
 import Button from '@/components/atoms/Button.vue'
 import PendingRegistrationsAlert from '@/components/organisms/PendingRegistrationsAlert.vue'
@@ -9,6 +14,61 @@ import PendingRegistrationsAlert from '@/components/organisms/PendingRegistratio
 // Stores
 const dashboardStore = useDashboardStore()
 const notificationStore = useNotificationStore()
+const { assistantEnabled } = useConfig()
+const { userId, role } = useAuth()
+const assistantStore = useAssistantStore()
+const roleStore = useRoleStore()
+
+// The assistant surface is admin-only (design §11), so the welcome
+// card follows the same gate as the dock, not just the feature flag.
+const isAdmin = computed(() => {
+  if (roleStore.me) return roleStore.me.isAdmin
+  return role.value?.toLowerCase() === 'admin'
+})
+
+// The welcome card shows once, until the assistant is first opened
+// (the store remembers the last opened thread per user) or dismissed
+// (remembered here, per user like the store's own keys).
+const welcomeDismissedKey = `lesstruct_assistant_welcome_dismissed:${userId.value ?? 'anon'}`
+const welcomeDismissed = ref(false)
+try {
+  welcomeDismissed.value = localStorage.getItem(welcomeDismissedKey) !== null
+} catch {
+  // Storage unavailable: the card simply shows again next visit.
+}
+
+function hasOpenedAssistant(): boolean {
+  try {
+    return localStorage.getItem(lastOpenedKey(userId.value)) !== null
+  } catch {
+    return false
+  }
+}
+
+// Read once at setup into a ref: reading localStorage inside the
+// computed never re-evaluates when the dock records an open, so the
+// card would survive its own Open click. Open/dismiss update the ref.
+// Reading at setup (not on mount) keeps the first render from
+// flashing the card to an owner who already opened the assistant.
+const assistantOpened = ref(hasOpenedAssistant())
+
+const showWelcome = computed(
+  () => assistantEnabled.value && isAdmin.value && !welcomeDismissed.value && !assistantOpened.value,
+)
+
+function dismissWelcome() {
+  welcomeDismissed.value = true
+  try {
+    localStorage.setItem(welcomeDismissedKey, '1')
+  } catch {
+    // Storage unavailable: the card stays dismissed for this visit.
+  }
+}
+
+function openWelcome() {
+  assistantOpened.value = true
+  assistantStore.requestAssistantDock()
+}
 
 // Fetch data on mount
 onMounted(async () => {
@@ -89,6 +149,25 @@ const contentByTypeCards = computed(() => {
       <h1 class="page-title">Dashboard</h1>
     </div>
 
+    <section
+      v-if="showWelcome"
+      class="dashboard-welcome"
+      :aria-label="assistantStrings.welcomeTitle"
+    >
+      <div class="dashboard-welcome__text">
+        <h2 class="dashboard-welcome__title">{{ assistantStrings.welcomeTitle }}</h2>
+        <p class="dashboard-welcome__body">{{ assistantStrings.welcomeText }}</p>
+      </div>
+      <div class="dashboard-welcome__actions">
+        <Button type="button" variant="primary" @click="openWelcome">
+          {{ assistantStrings.welcomeOpen }}
+        </Button>
+        <Button type="button" variant="ghost" @click="dismissWelcome">
+          {{ assistantStrings.welcomeDismiss }}
+        </Button>
+      </div>
+    </section>
+
     <!-- Loading state -->
     <div v-if="dashboardStore.isLoading && !dashboardStore.stats" class="state-loading">
       <div class="dashboard-view__spinner" aria-hidden="true"></div>
@@ -154,6 +233,37 @@ const contentByTypeCards = computed(() => {
 </template>
 
 <style scoped>
+/* Assistant welcome card */
+.dashboard-welcome {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 1rem 1.25rem;
+  margin-bottom: 1.5rem;
+  background-color: var(--brand-light-1);
+  border: 1px solid var(--brand-light-2);
+  border-radius: 0.5rem;
+}
+
+.dashboard-welcome__title {
+  font-size: 1.125rem;
+  margin: 0 0 0.25rem 0;
+  color: var(--brand-dark-1);
+}
+
+.dashboard-welcome__body {
+  margin: 0;
+  color: var(--brand-dark-2);
+}
+
+.dashboard-welcome__actions {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
 /* Loading state */
 .state-loading {
   display: flex;

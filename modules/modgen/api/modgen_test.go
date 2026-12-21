@@ -45,6 +45,13 @@ func (f *fakeService) Generate(ctx context.Context, _ modgendomain.Brief) (modge
 	return f.project, modgendomain.NewValidationReport(true, nil), nil
 }
 
+func (f *fakeService) Revise(_ context.Context, _ string, _ []string) (modgendomain.Project, modgendomain.ValidationReport, modgendomain.Revision, error) {
+	if f.err != nil {
+		return modgendomain.Project{}, modgendomain.ValidationReport{}, modgendomain.Revision{}, f.err
+	}
+	return f.project, modgendomain.NewValidationReport(true, nil), modgendomain.NewRevision(2, f.project.RevisedAt, nil), nil
+}
+
 func (f *fakeService) Apply(_ context.Context, name string, replace, confirm bool) (modgendomain.Project, modgendomain.ApplyResult, error) {
 	f.gotName = name
 	f.gotReplace = replace

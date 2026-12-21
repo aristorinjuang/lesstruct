@@ -1,0 +1,21 @@
+info:
+  name: Revise Plugin
+  type: http
+  seq: 11
+
+http:
+  method: POST
+  url: "{{BASE_URL}}/api/v1/plugingen/projects/my-plugin/revise"
+  body:
+    type: json
+    data: |-
+      {
+        "feedback": ["log a shorter message", "keep the before_save hook"]
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

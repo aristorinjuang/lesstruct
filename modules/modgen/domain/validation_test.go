@@ -387,6 +387,7 @@ func TestValidateBrief(t *testing.T) {
 	tests := []struct {
 		name    string
 		input   modgen.Brief
+		wantMsg string
 		wantErr bool
 	}{
 		{
@@ -417,6 +418,7 @@ func TestValidateBrief(t *testing.T) {
 		{
 			name:    "error - unknown surface",
 			input:   modgen.NewBrief("Something", []string{"hooks"}),
+			wantMsg: `unknown surface "hooks"`,
 			wantErr: true,
 		},
 	}
@@ -426,6 +428,9 @@ func TestValidateBrief(t *testing.T) {
 			err := modgen.ValidateBrief(tt.input)
 			if tt.wantErr {
 				require.Error(t, err)
+				if tt.wantMsg != "" {
+					assert.Contains(t, err.Error(), tt.wantMsg)
+				}
 				return
 			}
 			require.NoError(t, err)

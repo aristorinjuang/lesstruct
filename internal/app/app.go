@@ -57,6 +57,7 @@ import (
 	mediastore "github.com/aristorinjuang/lesstruct/modules/media/store"
 	posttypesbasic "github.com/aristorinjuang/lesstruct/modules/posttypes-basic"
 	posttype "github.com/aristorinjuang/lesstruct/modules/posttypes-basic/domain"
+	posttypestore "github.com/aristorinjuang/lesstruct/modules/posttypes-basic/store"
 	privacymodule "github.com/aristorinjuang/lesstruct/modules/privacy"
 	privacydomain "github.com/aristorinjuang/lesstruct/modules/privacy/domain"
 	privacyinfra "github.com/aristorinjuang/lesstruct/modules/privacy/infrastructure"
@@ -247,6 +248,75 @@ func newMediaRepo(driver string, db *sql.DB) mediadomain.Repository {
 	return mediastore.New(db, drv.Dialect())
 }
 
+func newPostTypeRepo(driver string, db *sql.DB) posttype.PostTypeRepository {
+	drivers, err := appdatabase.Drivers()
+	if err != nil {
+		log.Fatalf("Failed to resolve database drivers: %v", err)
+	}
+	drv, err := drivers.Get(driver)
+	if err != nil {
+		log.Fatalf("Failed to resolve database driver %q: %v", driver, err)
+	}
+	return posttypestore.New(db, drv.Dialect())
+}
+
+// postTypesTableExists reports whether the runtime post_types table is
+// present on db under driver. One cheap metadata query per driver; on a
+// fresh install the module migrations have not run yet, so the table (and
+// its schema_migrations_posttypes_basic tracking table) is absent.
+func postTypesTableExists(ctx context.Context, db *sql.DB, driver string) (bool, error) {
+	switch {
+	case isPostgres(driver):
+		var exists bool
+		if err := db.QueryRowContext(ctx, `SELECT to_regclass($1) IS NOT NULL`, "post_types").Scan(&exists); err != nil {
+			return false, fmt.Errorf("checking post_types table: %w", err)
+		}
+		return exists, nil
+	case isMySQL(driver):
+		var count int
+		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?`, "post_types").Scan(&count); err != nil {
+			return false, fmt.Errorf("checking post_types table: %w", err)
+		}
+		return count > 0, nil
+	default:
+		var count int
+		if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, "post_types").Scan(&count); err != nil {
+			return false, fmt.Errorf("checking post_types table: %w", err)
+		}
+		return count > 0, nil
+	}
+}
+
+// loadStoredPostTypesBestEffort attaches the runtime post type store and
+// registers the stored types before config validation reads the slug list,
+// so [[role]] and [reactions] entries may name a runtime-created type. On
+// a fresh install the post_types table does not exist yet (module
+// migrations run at Mount), so the load is skipped silently instead of
+// warning on every first boot; any other load failure here is logged and
+// ignored, and the edition Mount load after the migrations is
+// authoritative and fails startup on error. The repository is detached
+// again afterwards: only an edition that also attaches a content counter
+// (blog's wirePostTypes) may serve runtime writes — without the counter
+// the delete and field-value guards are skipped, so other editions must
+// keep answering ErrPostTypeRuntimeDisabled.
+func loadStoredPostTypesBestEffort(service *posttype.Service, repository posttype.PostTypeRepository, db *sql.DB, driver string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	exists, err := postTypesTableExists(ctx, db, driver)
+	cancel()
+	if err != nil {
+		log.Printf("Warning: Failed to check stored post types table before role validation, retrying at mount: %v", err)
+		return
+	}
+	if !exists {
+		return
+	}
+	posttype.WithRepository(repository)(service)
+	if _, err := service.LoadStored(); err != nil {
+		log.Printf("Warning: Failed to load stored post types before role validation, retrying at mount: %v", err)
+	}
+	posttype.WithRepository(nil)(service)
+}
+
 // newStorage builds the file storage backend selected by STORAGE_DRIVER.
 // keyPrefix is the object key prefix / folder for the resource ("media/" or
 // "profile_pictures/"); localDir and localURLPrefix apply to the local driver.
@@ -375,6 +445,7 @@ func startServer(
 	storageDriver string,
 	authorize kernel.CapabilityResolver,
 	moduleRegistry *kernel.Registry,
+	assistantEnabled bool,
 ) *http.Server {
 	// Setup HTTP router
 	router := routes.Setup(
@@ -431,6 +502,7 @@ func startServer(
 		storageDriver,
 		authorize,
 		moduleRegistry,
+		assistantEnabled,
 	)
 
 	// Create HTTP server with timeouts. ReadHeaderTimeout guards against	// Slowloris while ReadTimeout and WriteTimeout are zero (off) by default
@@ -749,6 +821,7 @@ func Run(edition Edition) {
 		log.Printf("Warning: Failed to load post types config, using defaults: %v", err)
 		postTypeService = posttype.NewService()
 	}
+	loadStoredPostTypesBestEffort(postTypeService, newPostTypeRepo(cfg.DBDriver, db.DB()), db.DB(), cfg.DBDriver)
 
 	// Initialize the config-driven role registry (Story: roles). Custom
 	// [[role]] entries may only reference registered post types, so the slug
@@ -1263,6 +1336,15 @@ func Run(edition Edition) {
 	)
 	exportHandler := handlers.NewExportHandler(exporter, utilLogger)
 
+	// The assistant health flag follows the post-cascade registry: a
+	// module the operator disabled reports off even though the edition
+	// wired it. The name is a literal so editions without the assistant
+	// module do not link it through the shared composition core.
+	assistantEnabled := core.AssistantReady
+	if _, ok := moduleRegistry.Get("assistant"); !ok {
+		assistantEnabled = false
+	}
+
 	// Start HTTP server
 	server := startServer(
 		cfg,
@@ -1320,6 +1402,7 @@ func Run(edition Edition) {
 		cfg.StorageDriver,
 		authorize,
 		moduleRegistry,
+		assistantEnabled,
 	)
 
 	// Wait for interrupt signal for graceful shutdown

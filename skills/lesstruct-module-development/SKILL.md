@@ -68,7 +68,7 @@ Do **not** use this skill when the user wants:
    checkout.
 5. Model routing is by role, switched manually at phase boundaries.
    Suggested lanes: Plan and Diff Review on the frontier model (e.g.
-   Muse Wonder), Build on the cost-effective model (e.g. Muse Spark).
+   Muse Wonder), Build on the cost-effective model (e.g. Muse Ember).
    Emit a switch prompt at each boundary (`Plan approved — switch to
    <build model> for implementation, or continue here`); never assume
    the host can switch models itself. On hosts without an explicit Plan

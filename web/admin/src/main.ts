@@ -1,4 +1,6 @@
 import './assets/main.css'
+// Assistant styles ship with the assistant chunks (the dock and the
+// /assistant views import them), not with the entry bundle.
 
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
