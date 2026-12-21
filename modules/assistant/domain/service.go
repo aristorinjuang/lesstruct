@@ -146,6 +146,8 @@ type Service struct {
 	turnLocks   map[int64]*sync.Mutex
 }
 
+var _ kernel.UserCleaner = (*Service)(nil)
+
 func (s *Service) logError(format string, args ...any) {
 	if s.logger != nil {
 		s.logger.Error(format, args...)
@@ -1632,8 +1634,8 @@ func (s *Service) SweepStuck(ctx context.Context) error {
 }
 
 // DeleteByUserID removes a user's conversations with everything in them.
-// Nothing calls it yet: Core has no account-deletion hook that reaches
-// modules (design §11). It is tested and ready for a cleaner hook.
+// It is the kernel.UserCleaner the account-deletion hook calls when an
+// account is erased.
 func (s *Service) DeleteByUserID(ctx context.Context, userID int) error {
 	if err := s.repo.DeleteByUserID(ctx, userID); err != nil {
 		return fmt.Errorf("failed to delete assistant data by user: %w", err)

@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"context"
 	"fmt"
 	"html/template"
 	"io/fs"
@@ -179,4 +180,15 @@ type ThemePageProvider interface {
 type RoleProvider interface {
 	Module
 	Capabilities() []string
+}
+
+// UserCleaner is the account-erasure capability a module offers when it
+// owns rows keyed by user id: DeleteByUserID removes every such row.
+// The users module's account deletion calls every registered cleaner
+// after the account's own rows are gone, so erasing an account erases
+// the person's data in comments, reactions, conversations and any
+// other module that registers one. A cleaner's failure is logged and
+// never blocks the account deletion or the remaining cleaners.
+type UserCleaner interface {
+	DeleteByUserID(ctx context.Context, userID int) error
 }

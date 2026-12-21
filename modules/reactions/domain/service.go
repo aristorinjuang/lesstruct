@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/aristorinjuang/lesstruct/kernel"
 )
 
 func defaultConfig() Config {
@@ -69,6 +71,8 @@ type Service struct {
 	projector ContentProjector
 	config    Config
 }
+
+var _ kernel.UserCleaner = (*Service)(nil)
 
 func (s *Service) lookupContent(
 	ctx context.Context,

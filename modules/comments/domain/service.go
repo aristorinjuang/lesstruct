@@ -41,6 +41,8 @@ type Service struct {
 	allowComments AllowCommentsChecker
 }
 
+var _ kernel.UserCleaner = (*Service)(nil)
+
 // SubmitComment validates the text, enforces the target's AllowComments gate,
 // and persists the comment in the pending moderation status.
 func (s *Service) SubmitComment(ctx context.Context, contentID int, principal kernel.Principal, req CreateCommentRequest) (*Comment, error) {
@@ -188,13 +190,20 @@ func (s *Service) DeleteOwnComment(ctx context.Context, commentID int, principal
 	return nil
 }
 
-// DeleteCommentsByUserID removes every comment owned by the given user.
-func (s *Service) DeleteCommentsByUserID(ctx context.Context, userID int) error {
+// DeleteByUserID removes every comment owned by the given user. It is
+// the kernel.UserCleaner the account-deletion hook calls when an
+// account is erased.
+func (s *Service) DeleteByUserID(ctx context.Context, userID int) error {
 	if err := s.repo.DeleteByUserID(ctx, userID); err != nil {
 		return fmt.Errorf("failed to delete comments by user: %w", err)
 	}
 
 	return nil
+}
+
+// DeleteCommentsByUserID removes every comment owned by the given user.
+func (s *Service) DeleteCommentsByUserID(ctx context.Context, userID int) error {
+	return s.DeleteByUserID(ctx, userID)
 }
 
 // GetComment returns a single comment by ID.

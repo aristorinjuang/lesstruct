@@ -8,7 +8,7 @@ export const assistantStrings = {
   openFullPageShort: 'Full page',
   newConversation: 'New conversation',
   close: 'Close',
-  assistantName: 'Assistant',
+  assistantName: 'AI assistant',
   assistantMessageLabel: 'Assistant message',
   messageAssistantLabel: 'Message the assistant',
   removePageContext: 'Remove page context',
@@ -164,7 +164,7 @@ export const assistantStrings = {
   yes: 'Yes',
   no: 'No',
   greeting:
-    "Hi! I'm the Lesstruct assistant. I can set up your site with you: themes, post types, drafts and comment replies. Every change waits for you to confirm it. To make my suggestions fit, tell me in a sentence or two what this site is about.",
+    "Hi! I'm the Lesstruct AI assistant. I can set up your site with you: themes, post types, drafts and comment replies. Every change waits for you to confirm it. To make my suggestions fit, tell me in a sentence or two what this site is about.",
   suggestionsDefault: ['Set up my site'],
   suggestionsThemes: ['Make the header smaller'],
   suggestionsContent: ['Write a welcome post'],

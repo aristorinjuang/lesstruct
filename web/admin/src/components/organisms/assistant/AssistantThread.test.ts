@@ -529,10 +529,10 @@ describe('AssistantThread', () => {
     store.briefLoaded = false
     const wrapper = mountThread(store)
     await flushPromises()
-    expect(wrapper.text()).not.toContain('the Lesstruct assistant. I can set up your site')
+    expect(wrapper.text()).not.toContain('the Lesstruct AI assistant. I can set up your site')
     store.briefLoaded = true
     await nextTick()
-    expect(wrapper.text()).toContain('the Lesstruct assistant. I can set up your site')
+    expect(wrapper.text()).toContain('the Lesstruct AI assistant. I can set up your site')
   })
 
   it('exposes the thread as a polite log and each card as a labelled group', async () => {

@@ -58,6 +58,17 @@ export function parseSseBlock(block: string): SseEvent | null {
   return { seq: id, type: type || 'message', payload }
 }
 
+/** Whether an SSE block is only comments (the server's `: heartbeat`):
+ *  proof the endpoint really is the event stream, unlike an SPA
+ *  fallback or captive-portal page that also answers 200. */
+export function isCommentBlock(block: string): boolean {
+  const lines = block.split('\n')
+  return (
+    lines.some((line) => line.startsWith(':')) &&
+    lines.every((line) => line === '' || line.startsWith(':'))
+  )
+}
+
 /**
  * Live stream for one conversation. Uses `fetch` with the browser
  * session cookie (like `request.ts`) instead of `EventSource`, so a
@@ -256,6 +267,13 @@ export function useAssistantStream(conversationId: Ref<number | null>) {
             delivered = true
             failures = 0
             store.applyEvent(id, event)
+          } else if (isCommentBlock(block)) {
+            // A heartbeat chunk is not an event, but it proves the
+            // real stream is talking — count it delivered so the
+            // server's clean ten-minute close reconnects promptly
+            // instead of counting as a failure.
+            delivered = true
+            failures = 0
           }
           boundary = buffer.indexOf('\n\n')
         }

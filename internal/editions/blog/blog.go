@@ -22,6 +22,7 @@ import (
 	"github.com/aristorinjuang/lesstruct/internal/api/handlers"
 	"github.com/aristorinjuang/lesstruct/internal/app"
 	"github.com/aristorinjuang/lesstruct/internal/config"
+	mdconv "github.com/aristorinjuang/lesstruct/internal/content/markdown"
 	ssg "github.com/aristorinjuang/lesstruct/internal/content/ssg"
 	"github.com/aristorinjuang/lesstruct/internal/modules"
 	"github.com/aristorinjuang/lesstruct/kernel"
@@ -34,7 +35,6 @@ import (
 	assistantdomain "github.com/aristorinjuang/lesstruct/modules/assistant/domain"
 	assistantinfra "github.com/aristorinjuang/lesstruct/modules/assistant/infrastructure"
 	assistantstore "github.com/aristorinjuang/lesstruct/modules/assistant/store"
-	assistanttools "github.com/aristorinjuang/lesstruct/modules/assistant/tools"
 	"github.com/aristorinjuang/lesstruct/modules/comments"
 	commentdomain "github.com/aristorinjuang/lesstruct/modules/comments/domain"
 	commentstore "github.com/aristorinjuang/lesstruct/modules/comments/store"
@@ -67,6 +67,7 @@ import (
 	themenapi "github.com/aristorinjuang/lesstruct/modules/themegen/api"
 	themegendomain "github.com/aristorinjuang/lesstruct/modules/themegen/domain"
 	themenstore "github.com/aristorinjuang/lesstruct/modules/themegen/store"
+	"github.com/aristorinjuang/lesstruct/pkg/assistantwire"
 )
 
 // loadUICatalog loads the embedded UI translation catalog for the
@@ -227,6 +228,7 @@ func (s *state) wire(core *app.Core) error {
 		commentRepo,
 		commentdomain.WithAllowCommentsChecker(NewAllowCommentsChecker(core.ContentService)),
 	)
+	core.UserCleaners = append(core.UserCleaners, s.commentService)
 
 	s.commentsModule = comments.New(
 		comments.WithService(s.commentService),
@@ -694,6 +696,7 @@ func (s *state) wireReactions(core *app.Core) error {
 		}),
 	)
 	s.reactionsService = service
+	core.UserCleaners = append(core.UserCleaners, service)
 	hs := core.Handlers()
 	previous := hs.ConfigExtras
 	blocks := reactionsConfigBlocks(core.Registry, cfg)
@@ -737,26 +740,32 @@ func (s *state) wireAssistant(core *app.Core) error {
 		edition = themegendomain.EditionStorefront
 	}
 	themeService := s.themegenModule.Service()
-	catalog := assistanttools.NewCatalog(assistanttools.Deps{
-		Site: NewAssistantSitePort(
-			NewThemeActivation(cfg),
-			repo,
-			core.PostTypeService,
-			core.CommentsEnabled,
-			core.HeadlessEnabled,
-			core.PrimaryLanguage,
-		),
-		Themes: NewAssistantThemePort(
-			themeService,
-			NewThemeActivation(cfg),
-			edition,
-			s.Reload,
-		),
-		Content:   NewAssistantContentPort(core.ContentService),
-		Comments:  NewAssistantCommentPort(s.commentService),
-		Plugins:   NewAssistantPluginPort(s.plugingenModule.Service()),
-		Modules:   NewAssistantModulePort(s.modgenModule.Service()),
-		PostTypes: NewAssistantPostTypePort(core.PostTypeService, s.postTypeCounter),
+	// One implementation, two hosts: the ports live in pkg/assistantwire
+	// so a host outside this module composes the same catalog. The
+	// edition passes its own collaborators behind the package's seams;
+	// the counter stays a true nil interface when the posttypes module
+	// is disabled, so the port answers "not available" instead of
+	// dereferencing a typed nil.
+	var counter assistantwire.PostTypeContentCounter
+	if s.postTypeCounter != nil {
+		counter = s.postTypeCounter
+	}
+	catalog := assistantwire.NewCatalog(assistantwire.Deps{
+		Activation:        NewThemeActivation(cfg),
+		Briefs:            repo,
+		PostTypes:         core.PostTypeService,
+		PostTypeCounter:   counter,
+		CommentsEnabled:   core.CommentsEnabled,
+		HeadlessEnabled:   core.HeadlessEnabled,
+		PrimaryLanguage:   core.PrimaryLanguage,
+		ThemeService:      themeService,
+		ThemeEdition:      edition,
+		ThemeReloader:     s.Reload,
+		Content:           core.ContentService,
+		MarkdownConverter: mdconv.Convert,
+		CommentService:    s.commentService,
+		PluginService:     s.plugingenModule.Service(),
+		ModuleService:     s.modgenModule.Service(),
 	})
 	// Core leaves the host hooks empty; a host edition fills them for
 	// plan gating and prompt sources (design §13).
@@ -802,13 +811,14 @@ func (s *state) wireAssistant(core *app.Core) error {
 		assistant.WithRepository(repo),
 		assistant.WithAgent(loop),
 		assistant.WithTools(catalog),
-		assistant.WithJobs(NewAssistantJobs(runner, service, turnBudget, applyBudget)),
+		assistant.WithJobs(assistantwire.NewAssistantJobs(runner, service, turnBudget, applyBudget)),
 		assistant.WithIsAdmin(core.RoleService),
 		assistant.WithPublisher(hub),
 		assistant.WithHooks(hooks),
 		assistant.WithSendLimit(cfg.AssistantSendsPerMinute),
 	)
 	s.assistantService = service
+	core.UserCleaners = append(core.UserCleaners, service)
 	core.Candidates = append(core.Candidates, module)
 	core.AssistantReady = true
 	return nil

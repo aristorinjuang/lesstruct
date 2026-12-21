@@ -22,6 +22,11 @@ const DRAFTS_KEY = 'lesstruct_assistant_drafts'
 const QUEUE_KEY = 'lesstruct_assistant_queue'
 const LAST_OPENED_KEY = 'lesstruct_assistant_last_opened'
 const MAX_MESSAGE_CHARS = 8000
+/** Delay before a rate-limited (429) queued send flushes itself: one
+ *  send window (the server limits sends per minute), so a refused send
+ *  retries on its own instead of waiting for a poll, a reconnect or
+ *  the owner's next message — none of which may ever come. */
+export const QUEUED_FLUSH_DELAY_MS = 60000
 
 export type ConnectionState = 'idle' | 'connecting' | 'live' | 'reconnecting' | 'polling' | 'offline'
 
@@ -99,10 +104,16 @@ let localMessageSeq = 0
  * Progress rank of a proposal state. Only terminal states rank above
  * proposed/applying: the server legitimately moves applying back to
  * proposed when the apply job cannot be enqueued, and that revert must
- * land instead of leaving the card applying forever. The one way back
- * from failed is a retry: its streamed/polled applying must replace
- * failed (see upsertProposal), or the card keeps live Retry/Dismiss
- * buttons answering 400/409 until the outcome lands.
+ * land instead of leaving the card applying forever. The way back
+ * from failed is a retry: PrepareRetry publishes applying before the
+ * follow-up answers, so streamed/polled applying replaces failed (or
+ * the card keeps live Retry/Dismiss buttons answering 400/409 for the
+ * whole retried run). The one snapshot that must NOT regress a
+ * terminal state is the confirm 202: it carries the applying snapshot
+ * from enqueue time, and when the job already failed fast (its event
+ * consumed) letting it land parks the starting tab on
+ * applying-with-no-stage ("Queued") forever — confirmProposal passes
+ * strictRank to refuse exactly that.
  */
 function proposalStateRank(state: string): number {
   switch (state) {
@@ -184,6 +195,8 @@ export const useAssistantStore = defineStore('assistant', () => {
   // that posts through sendMessage would otherwise re-enter and post
   // the items it just re-queued for the next turn.
   let flushingOfflineQueue = false
+  // The pending timer that re-flushes a queue a 429 left behind.
+  let queueFlushTimer: ReturnType<typeof setTimeout> | null = null
   const brief = ref<SiteBrief>({})
   const briefExists = ref(false)
   const briefLoaded = ref(false)
@@ -452,18 +465,26 @@ export const useAssistantStore = defineStore('assistant', () => {
     thread.messages = [...thread.messages, message]
   }
 
-  function upsertProposal(thread: ThreadState, proposal: Proposal, opts: { allowRegress?: boolean } = {}) {
+  function upsertProposal(
+    thread: ThreadState,
+    proposal: Proposal,
+    opts: { allowRegress?: boolean; strictRank?: boolean } = {},
+  ) {
     const index = thread.proposals.findIndex((p) => p.id === proposal.id)
     if (index >= 0) {
-      // As with messages, a slow confirm response must not regress a
-      // proposal that already applied over the stream. A failed
-      // proposal is the exception: a retry moves it back to applying,
-      // and that streamed/polled applying must land (see the rank note).
+      // As with messages, a slow response must not regress a proposal
+      // that already reached a terminal state: applied always sticks,
+      // and failed sticks too — except for a retry's applying, which
+      // the server publishes before its 202 (see the rank note). The
+      // confirm 202 (strictRank) is the one snapshot refused that
+      // exception: it is stale by construction.
       const existingState = thread.proposals[index]?.state ?? ''
+      const retryApplying =
+        !opts.strictRank && existingState === 'failed' && proposal.state === 'applying'
       if (
         !opts.allowRegress &&
-        proposalStateRank(proposal.state) < proposalStateRank(existingState) &&
-        !(existingState === 'failed' && proposal.state === 'applying')
+        !retryApplying &&
+        proposalStateRank(proposal.state) < proposalStateRank(existingState)
       ) {
         return
       }
@@ -871,9 +892,18 @@ export const useAssistantStore = defineStore('assistant', () => {
       return data
     } catch (err) {
       const statusCode = (err as { statusCode?: number })?.statusCode
-      if (!statusCode) {
-        // Network failure: queue for the next successful send. The
-        // bubble says queued, not failed, because it will send itself.
+      const code = (err as { code?: string })?.code
+      // The per-minute limiter (429 rate_limited) queues and retries
+      // after the window; the daily token cap is also a 429
+      // (daily_token_limit) but must NOT queue — it stays spent until
+      // tomorrow, and a queued bubble retrying every minute with a
+      // toast each time only makes noise.
+      const rateLimited = statusCode === 429 && code !== 'daily_token_limit'
+      if (!statusCode || rateLimited) {
+        // Network failure or rate limiting: queue it, and arm the
+        // flush timer so it sends itself once the send window rolls
+        // over. The bubble says queued, not failed, because it will
+        // send itself.
         markQueued(conversationId, clientMessageId)
         // The entry is persisted below, so the draft goes with it (see
         // the offline path); a kept copy would queue a duplicate.
@@ -886,6 +916,7 @@ export const useAssistantStore = defineStore('assistant', () => {
         if (draftFor(conversationId) === trimmed) {
           setDraft(conversationId, '')
         }
+        if (statusCode === 429) scheduleQueueFlush()
       } else {
         markLocalFailed(conversationId, clientMessageId)
       }
@@ -893,9 +924,28 @@ export const useAssistantStore = defineStore('assistant', () => {
     }
   }
 
+  /** Arm (or re-arm) the timer that flushes a 429-limited queue once
+   *  the send window rolls over — the only flush trigger a rate-limited
+   *  send can rely on when the panel sits idle on a live stream. */
+  function scheduleQueueFlush() {
+    if (queueFlushTimer !== null) clearTimeout(queueFlushTimer)
+    queueFlushTimer = setTimeout(() => {
+      queueFlushTimer = null
+      void flushOfflineQueue().catch(() => undefined)
+    }, QUEUED_FLUSH_DELAY_MS)
+  }
+
+  function clearQueueFlushTimer() {
+    if (queueFlushTimer !== null) {
+      clearTimeout(queueFlushTimer)
+      queueFlushTimer = null
+    }
+  }
+
   async function flushOfflineQueue(): Promise<void> {
     if (flushingOfflineQueue || offlineQueue.value.length === 0) return
     flushingOfflineQueue = true
+    clearQueueFlushTimer()
     try {
       // Entries leave the persisted queue one at a time, as each send
       // settles: clearing up front would leave the rest existing only
@@ -942,13 +992,22 @@ export const useAssistantStore = defineStore('assistant', () => {
           // draft below instead of retrying on its own.
           const statusCode = (err as { statusCode?: number })?.statusCode
           const code = (err as { code?: string })?.code
+          // As in sendMessage: the daily token cap (429
+          // daily_token_limit) is a hard refusal, not a queue — it
+          // drops to the draft-restore branch below instead of
+          // retrying every minute until midnight.
+          const rateLimited = statusCode === 429 && code !== 'daily_token_limit'
           if (
             statusCode === undefined ||
-            statusCode === 429 ||
+            rateLimited ||
             statusCode === 409 ||
             code === 'turn_in_progress'
           ) {
             markQueued(item.conversationId, item.clientMessageId)
+            // A rate-limited flush re-arms itself: without a timer the
+            // entry would wait for a poll/reconnect/next send that may
+            // never come while the panel sits idle.
+            if (rateLimited) scheduleQueueFlush()
           } else {
             removeQueued(item.clientMessageId)
             // The queue entry owned the only copy of the text (the
@@ -986,7 +1045,10 @@ export const useAssistantStore = defineStore('assistant', () => {
         {},
       )
       const proposal = response.data.data.proposal
-      if (thread && proposal) upsertProposal(thread, proposal)
+      // strictRank: this snapshot was taken at enqueue time. If the
+      // job already failed (or applied) over the stream, the 202 must
+      // not regress the card — see the rank note in upsertProposal.
+      if (thread && proposal) upsertProposal(thread, proposal, { strictRank: true })
       await loadStatus()
       return proposal
     } catch (err) {

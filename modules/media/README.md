@@ -27,6 +27,34 @@ three body-limit groups plus the dual-auth dispatch, which a single
 `MediaBrowserHandler`/`MediaAgentHandler` interfaces in `routes.go`, so
 routes stay module-agnostic and paths never drift.
 
+## Provenance marks on generated images
+
+AI Act Article 50 requires generated images to carry a machine-readable
+mark. Finding (2026-12): the configured providers return PNG bytes
+carrying no usable XMP packet (Gemini marks pixels invisibly instead),
+and the old pipeline stripped what metadata there was — so nothing
+reached the library at all. Two mechanisms now cover the mark:
+
+- **Preservation, rebuilt allowlist-only.** A source packet (WebP
+  chunk, PNG tEXt/iTXt/zTXt, JPEG APP1) is never kept whole: only its
+  AI provenance nodes survive — an `iptc:DigitalSourceType` whose
+  value is `trainedAlgorithmicMedia` (or a composite built with one)
+  and whole C2PA-namespace elements — rebuilt into a fresh minimal
+  packet. The field name alone proves nothing: current editors write
+  `digitalCapture` packets carrying GPS and creator history on
+  ordinary photos, and those are stripped whole like EXIF/ICC. The
+  rebuilt packet rides every re-encode (ConvertToWebP, Resize
+  thumbnails, crops) and the VP8X XMP feature bit is set so strict
+  readers see it.
+- **Stamping.** `GenerateFromBytes` (the generation path) stamps its
+  own minimal `trainedAlgorithmicMedia` packet when conversion
+  produced none, so generated images are marked regardless of what
+  the provider embedded.
+
+A C2PA manifest itself is deliberately not carried: it binds to the
+original asset bytes, so after a transcode it would fail verification
+rather than prove provenance — only its XMP references survive.
+
 ## Migrations
 
 Each module versions independently in its own `schema_migrations_<module>`

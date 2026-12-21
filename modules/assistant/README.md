@@ -27,9 +27,11 @@ way a change tool runs, and every run is recorded with who clicked.
   transactionally on the conversation row). The SSE stream replays after
   `Last-Event-ID`/`?after=`, follows the in-memory hub live, heartbeats,
   and closes after 10 minutes; polling endpoints mirror it.
-- `DeleteByUserID` removes a user's data. Nothing calls it yet — Core has
-  no account-deletion hook that reaches modules (see
-  `docs/ddd/domain-context.md`); it is tested and ready for one.
+- `DeleteByUserID` removes a user's data. It implements
+  `kernel.UserCleaner`: the users module's account deletion calls every
+  registered cleaner after the account's own rows are gone, and the
+  edition registers this service, so erasing an account erases the
+  deleted owner's conversations too.
 
 ## Seams
 

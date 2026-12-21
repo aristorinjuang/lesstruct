@@ -7,6 +7,9 @@
 > (see [configuration.md](configuration.md) for the `AI_ASSISTANT_*`
 > settings).
 
+You are talking to an AI: it can be wrong, and nothing changes without
+your confirmation.
+
 ## Talking to the assistant
 
 The dashboard shows a one-time **Meet the assistant** card until
@@ -81,6 +84,20 @@ The brief shapes every later suggestion so they fit your site.
 (The greeting itself is written by the panel in every empty
 brief-less thread, not stored by the server after the first
 conversation.)
+
+## For embedders: wiring and metering
+
+A host that embeds Lesstruct composes the assistant from
+`pkg/assistantwire` alone (`NewCatalog` over `assistantwire.Deps`, plus
+`NewAssistantJobs`); see
+[module-development.md](module-development.md#wiring-the-assistant-from-pkgassistantwire).
+The jobs adapter attaches a usage recorder to every turn and apply
+job's context and hands the job's total provider-reported token usage
+to an optional `UsageSink` (`WithUsageSink`) when the job ends —
+success and failure alike — so a host meters assistant work (including
+generators an apply drives, which receive the job's context) from the
+provider's count instead of an estimate. Core's own edition leaves the
+sink unset.
 
 ## Reliability
 

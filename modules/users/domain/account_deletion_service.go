@@ -32,12 +32,27 @@ type userDeletionStore interface {
 	DeleteAllUserData(ctx context.Context, userID int) error
 }
 
+// AccountDeletionOption configures an AccountDeletionService.
+type AccountDeletionOption func(*AccountDeletionService)
+
+// WithUserCleaners registers the module cleaners account deletion
+// calls after the account's own rows are removed (kernel.UserCleaner:
+// comments, reactions, the assistant, …). Each cleaner erases one
+// module's rows for the user; a failure is logged and never blocks the
+// deletion or the remaining cleaners.
+func WithUserCleaners(cleaners ...kernel.UserCleaner) AccountDeletionOption {
+	return func(s *AccountDeletionService) {
+		s.cleaners = append(s.cleaners, cleaners...)
+	}
+}
+
 // AccountDeletionService handles account deletion operations
 type AccountDeletionService struct {
 	userRepo     deletionUserStore
 	deletionRepo userDeletionStore
 	emailService Mailer
 	logger       kernel.Logger
+	cleaners     []kernel.UserCleaner
 }
 
 // ValidateConfirmationString validates that the confirmation string is exactly "DELETE"
@@ -91,6 +106,19 @@ func (s *AccountDeletionService) DeleteAccount(ctx context.Context, principal ke
 		return fmt.Errorf("failed to delete user data: %w", err)
 	}
 
+	// Erase the person's rows in every module that registered a
+	// cleaner. A cleaner's failure is logged and skipped: the account
+	// is already deleted, and one module's storage problem must not
+	// strand the rest.
+	for _, cleaner := range s.cleaners {
+		if cleaner == nil {
+			continue
+		}
+		if err := cleaner.DeleteByUserID(ctx, userID); err != nil {
+			s.logger.Error("failed to delete user data from a module cleaner: %v", err)
+		}
+	}
+
 	// Send deletion notification email (non-blocking)
 	if err := s.emailService.SendAccountDeletedNotification(ctx, userEmail, username); err != nil {
 		// Log error but don't fail the operation
@@ -108,14 +136,19 @@ func NewAccountDeletionService(
 	deletionRepo userDeletionStore,
 	emailService Mailer,
 	logger kernel.Logger,
+	opts ...AccountDeletionOption,
 ) *AccountDeletionService {
 	if logger == nil {
 		logger = discardLogger{}
 	}
-	return &AccountDeletionService{
+	s := &AccountDeletionService{
 		userRepo:     userRepo,
 		deletionRepo: deletionRepo,
 		emailService: emailService,
 		logger:       logger,
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }

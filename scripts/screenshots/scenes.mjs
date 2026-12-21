@@ -54,6 +54,17 @@ export const scenes = [
   },
 
   {
+    name: 'assistant-hero',
+    kind: 'admin',
+    viewport: ADMIN_VIEWPORT,
+    fullPage: false,
+    waitMs: 3000,
+    url: '/admin/dashboard',
+    actions: [{ click: '.ast-dock__fab', waitForSelector: '.ast-dock__panel' }],
+    note: 'Landing hero: dashboard with the assistant dock open on the latest conversation (a proposal waiting for confirmation). Needs an instance with the assistant enabled and a conversation to reopen.',
+  },
+
+  {
     name: 'media-library',
     kind: 'admin',
     viewport: ADMIN_VIEWPORT,

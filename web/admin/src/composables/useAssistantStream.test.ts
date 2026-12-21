@@ -210,6 +210,25 @@ describe('useAssistantStream', () => {
     vi.useRealTimers()
   })
 
+  it('a clean EOF after only heartbeats reconnects without a reconnecting state', async () => {
+    const fetchMock = vi.fn().mockImplementation(async () =>
+      sseResponse([': heartbeat\n\n']),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    useAssistantStore().threadFor(1).loaded = true
+    const stream = useAssistantStream(ref(1))
+    stream.start()
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(stream.state.value).toBe('live'))
+    await vi.advanceTimersByTimeAsync(999)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(stream.state.value).not.toBe('reconnecting')
+    stream.stop()
+    vi.useRealTimers()
+  })
+
   it('a clean EOF that delivered no event counts as a failure, not an instant reconnect', async () => {
     const fetchMock = vi.fn().mockImplementation(async () => sseResponse([]))
     vi.stubGlobal('fetch', fetchMock)

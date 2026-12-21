@@ -53,6 +53,7 @@
 | First login | The seeded admin's bootstrap state before a real password and email exist. | `firstLoginRequired` |
 | Login identifier | The value a user signs in with: a username, or an email address when it contains `@`. | `auth.IsEmailIdentifier` |
 | Pending approval | A registrant who verified email but awaits admin activation (`admin_approval = true`). | `users` status `pending` |
+| User cleaner | A module's account-erasure hook: deletes every row the module owns for one user id. Account deletion calls each registered cleaner after the account's own rows; a failure is logged and skipped. | `kernel.UserCleaner` |
 
 ## Media Library
 
@@ -64,7 +65,8 @@
 | Content hash | SHA-256 of the original bytes; drives dedup and filenames. | `Media.Hash` |
 | Dedup | Returning the existing record instead of storing a duplicate (unless forced). | `ErrDuplicateMedia` |
 | Perceptual hash | 64-bit average hash used by importers to spot visually duplicate covers. | `media.PerceptualHash` |
-| WebP conversion | Transcoding uploads to WebP (quality 80) with metadata stripped. | `ConvertToWebP` |
+| WebP conversion | Transcoding uploads to WebP (quality 80); EXIF/ICC and non-provenance XMP stripped, AI provenance nodes rebuilt (see below) and carried. | `ConvertToWebP` |
+| Provenance mark | The machine-readable AI mark on generated media (AI Act Article 50): an IPTC `DigitalSourceType=trainedAlgorithmicMedia` XMP packet — preserved allowlist-only from provider packets or stamped by the generation path. | `sanitizeProvenancePacket`, `StampProvenance` |
 | Pixel budget | The 60-megapixel cap probed before decoding, guarding decompression bombs. | `maxDecodedPixels` |
 | Image generation | AI-produced imagery through the provider port. | `ImageGenerationService` |
 | Privacy redaction | SAM 3.1 scan that blurs faces/plates/nudity before anything is stored; fail-closed on scan error. | `privacy.Service`, `ErrPrivacyScanFailed` |
@@ -185,6 +187,7 @@
 
 | Term | Meaning | Code name |
 |---|---|---|
+| AI assistant | The panel's display name for the assistant — it presents itself as an AI at first interaction (name label, greeting), per AI Act Article 50. | `assistantStrings.assistantName` |
 | Site brief | What the assistant knows about this site: business, audience, tone, look, must-haves, avoid. Stored once per site, editable by the owner. | `assistant.SiteBrief` |
 | Conversation | One thread, owned by one admin user. | `assistant.Conversation` |
 | Turn | The work triggered by one owner message: model calls, read tools, and at most one proposal. Runs as a background job. | `Service.RunTurn` |

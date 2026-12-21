@@ -8,6 +8,7 @@ import (
 	"hash/crc32"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"testing"
 
@@ -39,6 +40,295 @@ func insertWebPChunk(t *testing.T, data []byte, fcc string, payload []byte) []by
 
 	binary.LittleEndian.PutUint32(out[4:8], uint32(len(out)-8))
 	return out
+}
+
+// appendWebPChunk appends one chunk at the end of the RIFF container
+// (after the frame chunks, where the WebP metadata rules put it),
+// fixing the RIFF size field.
+func appendWebPChunk(t *testing.T, data []byte, fcc string, payload []byte) []byte {
+	t.Helper()
+	require.True(t, len(data) >= 12 && string(data[0:4]) == "RIFF" && string(data[8:12]) == "WEBP")
+
+	out := append([]byte(nil), data...)
+	out = append(out, fcc...)
+	var size [4]byte
+	binary.LittleEndian.PutUint32(size[:], uint32(len(payload)))
+	out = append(out, size[:]...)
+	out = append(out, payload...)
+	if len(payload)%2 == 1 {
+		out = append(out, 0)
+	}
+	binary.LittleEndian.PutUint32(out[4:8], uint32(len(out)-8))
+	return out
+}
+
+// insertPNGChunk inserts one chunk (with its CRC) just before IEND.
+func insertPNGChunk(t *testing.T, data []byte, typ string, payload []byte) []byte {
+	t.Helper()
+	require.Equal(t, string(data[:8]), "\x89PNG\r\n\x1a\n")
+	offset := 8
+	for offset+8 <= len(data) {
+		size := int(binary.BigEndian.Uint32(data[offset : offset+4]))
+		if string(data[offset+4:offset+8]) == "IEND" {
+			chunk := make([]byte, 0, 12+len(payload))
+			var sizeBytes [4]byte
+			binary.BigEndian.PutUint32(sizeBytes[:], uint32(len(payload)))
+			chunk = append(chunk, sizeBytes[:]...)
+			chunk = append(chunk, typ...)
+			chunk = append(chunk, payload...)
+			var crcBytes [4]byte
+			binary.BigEndian.PutUint32(crcBytes[:], crc32.ChecksumIEEE(chunk[4:]))
+			chunk = append(chunk, crcBytes[:]...)
+			out := append([]byte(nil), data[:offset]...)
+			out = append(out, chunk...)
+			return append(out, data[offset:]...)
+		}
+		offset += 12 + size
+	}
+	t.Fatal("PNG has no IEND chunk")
+	return nil
+}
+
+// insertJPEGAPP1 inserts one APP1 segment right after the SOI marker.
+func insertJPEGAPP1(t *testing.T, data []byte, payload []byte) []byte {
+	t.Helper()
+	require.True(t, len(data) >= 2 && data[0] == 0xFF && data[1] == 0xD8)
+	segment := []byte{0xFF, 0xE1, byte((len(payload) + 2) >> 8), byte(len(payload) + 2)}
+	segment = append(segment, payload...)
+	out := append([]byte(nil), data[:2]...)
+	out = append(out, segment...)
+	return append(out, data[2:]...)
+}
+
+// pngXMPBytes returns PNG bytes carrying xmp in an iTXt chunk.
+func pngXMPBytes(t *testing.T, width, height int, xmp string) []byte {
+	t.Helper()
+	payload := append([]byte("XML:com.adobe.xmp"), 0, 0, 0, 0, 0)
+	payload = append(payload, xmp...)
+	return insertPNGChunk(t, testPNGBytes(t, width, height), "iTXt", payload)
+}
+
+// jpegXMPBytes returns JPEG bytes carrying xmp in an APP1 segment.
+func jpegXMPBytes(t *testing.T, width, height int, xmp string) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
+	for y := range height {
+		for x := range width {
+			img.Set(x, y, color.RGBA{30, 120, 200, 255})
+		}
+	}
+	var buf bytes.Buffer
+	require.NoError(t, jpeg.Encode(&buf, img, nil))
+	payload := append([]byte("http://ns.adobe.com/xap/1.0/\x00"), xmp...)
+	return insertJPEGAPP1(t, buf.Bytes(), payload)
+}
+
+const provenanceXMPPacket = `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:iptc="http://iptc.org/std/Iptc4xmpCore/1.0/" iptc:DigitalSourceType="http://cv.iptc.org/news-codes/digital-source-type/trainedAlgorithmicMedia"/></rdf:RDF></x:xmpmeta>`
+
+const plainXMPPacket = `<x:xmpmeta>ordinary photo metadata</x:xmpmeta>`
+
+// gpsXMPPacket mixes an AI provenance node with GPS/creator history: only
+// the provenance node may survive processing.
+const gpsXMPPacket = `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:iptc="http://iptc.org/std/Iptc4xmpCore/1.0/" iptc:DigitalSourceType="http://cv.iptc.org/news-codes/digital-source-type/trainedAlgorithmicMedia" xmlns:exif="http://ns.adobe.com/exif/2.0/" exif:GPSLatitude="51.5074" xmlns:tiff="http://ns.adobe.com/tiff/1.0/" tiff:Artist="Jane Doe"/></rdf:RDF></x:xmpmeta>`
+
+// digitalCapturePacket is an ordinary editor-written packet: its
+// DigitalSourceType says a human captured it, so nothing may survive.
+const digitalCapturePacket = `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:iptc="http://iptc.org/std/Iptc4xmpCore/1.0/" iptc:DigitalSourceType="http://cv.iptc.org/news-codes/digital-source-type/digitalCapture"/></rdf:RDF></x:xmpmeta>`
+
+// webpChunkPayload returns one chunk's payload from a WebP container.
+func webpChunkPayload(t *testing.T, data []byte, fcc string) ([]byte, bool) {
+	t.Helper()
+	require.True(t, len(data) >= 12 && string(data[0:4]) == "RIFF" && string(data[8:12]) == "WEBP")
+	riffEnd := 8 + int(binary.LittleEndian.Uint32(data[4:8]))
+	for offset := 12; offset+8 <= riffEnd; {
+		size := int(binary.LittleEndian.Uint32(data[offset+4 : offset+8]))
+		if string(data[offset:offset+4]) == fcc {
+			return data[offset+8 : offset+8+size], true
+		}
+		offset += 8 + size + size%2
+	}
+	return nil, false
+}
+
+func TestProcessor_PreservesProvenanceXMP(t *testing.T) {
+	processor := media.NewProcessor()
+
+	tests := []struct {
+		name    string
+		run     func(t *testing.T) []byte
+		want    string
+		notWant []string
+		wantErr bool
+	}{
+		{
+			name: "success - webp passthrough keeps a provenance XMP chunk",
+			run: func(t *testing.T) []byte {
+				base := testWebPBytes(t, 320, 200, true)
+				withXMP := appendWebPChunk(t, base, "XMP ", []byte(provenanceXMPPacket))
+				out, _, err := processor.ConvertToWebP(bytes.NewReader(withXMP))
+				require.NoError(t, err)
+				return out
+			},
+			want: "DigitalSourceType",
+		},
+		{
+			name: "success - png provenance XMP survives the webp re-encode",
+			run: func(t *testing.T) []byte {
+				out, _, err := processor.ConvertToWebP(bytes.NewReader(pngXMPBytes(t, 320, 200, provenanceXMPPacket)))
+				require.NoError(t, err)
+				return out
+			},
+			want: "trainedAlgorithmicMedia",
+		},
+		{
+			name: "success - jpeg provenance XMP survives the webp re-encode",
+			run: func(t *testing.T) []byte {
+				out, _, err := processor.ConvertToWebP(bytes.NewReader(jpegXMPBytes(t, 320, 200, provenanceXMPPacket)))
+				require.NoError(t, err)
+				return out
+			},
+			want: "trainedAlgorithmicMedia",
+		},
+		{
+			name: "success - png provenance XMP survives a thumbnail resize",
+			run: func(t *testing.T) []byte {
+				out, _, err := processor.Resize(bytes.NewReader(pngXMPBytes(t, 800, 600, provenanceXMPPacket)), 370)
+				require.NoError(t, err)
+				return out
+			},
+			want: "trainedAlgorithmicMedia",
+		},
+		{
+			name: "success - png provenance XMP survives an exact crop resize",
+			run: func(t *testing.T) []byte {
+				out, err := processor.CropAndResize(pngXMPBytes(t, 320, 200, provenanceXMPPacket), 320, 200)
+				require.NoError(t, err)
+				return out
+			},
+			want: "trainedAlgorithmicMedia",
+		},
+		{
+			name: "success - plain png XMP without provenance marks is not carried",
+			run: func(t *testing.T) []byte {
+				out, _, err := processor.ConvertToWebP(bytes.NewReader(pngXMPBytes(t, 320, 200, plainXMPPacket)))
+				require.NoError(t, err)
+				return out
+			},
+			want: "",
+		},
+		{
+			name: "success - plain webp XMP without provenance marks is stripped",
+			run: func(t *testing.T) []byte {
+				base := testWebPBytes(t, 320, 200, true)
+				withXMP := appendWebPChunk(t, base, "XMP ", []byte(plainXMPPacket))
+				out, _, err := processor.ConvertToWebP(bytes.NewReader(withXMP))
+				require.NoError(t, err)
+				return out
+			},
+			want: "",
+		},
+		{
+			name: "success - a rebuilt packet drops GPS and creator history but keeps the mark",
+			run: func(t *testing.T) []byte {
+				base := testWebPBytes(t, 320, 200, true)
+				withXMP := appendWebPChunk(t, base, "XMP ", []byte(gpsXMPPacket))
+				out, _, err := processor.ConvertToWebP(bytes.NewReader(withXMP))
+				require.NoError(t, err)
+				return out
+			},
+			want:    "trainedAlgorithmicMedia",
+			notWant: []string{"GPSLatitude", "51.5074", "Jane Doe"},
+		},
+		{
+			name: "success - a digitalCapture packet is stripped whole",
+			run: func(t *testing.T) []byte {
+				out, _, err := processor.ConvertToWebP(bytes.NewReader(pngXMPBytes(t, 320, 200, digitalCapturePacket)))
+				require.NoError(t, err)
+				return out
+			},
+			want:    "",
+			notWant: []string{"DigitalSourceType", "digitalCapture"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := tt.run(t)
+			if tt.want == "" {
+				assert.NotContains(t, string(out), "ordinary photo metadata")
+			} else {
+				assert.Contains(t, string(out), tt.want, "provenance mark must survive processing")
+			}
+			for _, notWant := range tt.notWant {
+				assert.NotContains(t, string(out), notWant)
+			}
+			decoded, _, err := image.Decode(bytes.NewReader(out))
+			require.NoError(t, err, "processed output must stay a valid image")
+			assert.NotZero(t, decoded.Bounds().Dx())
+		})
+	}
+}
+
+func TestProcessor_AppendProvenanceSetsVP8XXMPFlag(t *testing.T) {
+	processor := media.NewProcessor()
+
+	// A simple-format WebP (no VP8X) gaining an XMP chunk through the
+	// PNG re-encode must grow a VP8X header declaring it — readers are
+	// entitled to ignore undeclared metadata chunks.
+	out, _, err := processor.ConvertToWebP(bytes.NewReader(pngXMPBytes(t, 320, 200, provenanceXMPPacket)))
+	require.NoError(t, err)
+
+	payload, ok := webpChunkPayload(t, out, "VP8X")
+	require.True(t, ok, "extended container must declare the XMP chunk")
+	assert.NotZero(t, payload[0]&0x04, "VP8X XMP feature bit must be set")
+	_, err = ximagewebp.Decode(bytes.NewReader(out))
+	require.NoError(t, err, "extended output must decode with the strict x/image decoder")
+}
+
+func TestProcessor_StampProvenance(t *testing.T) {
+	tests := []struct {
+		name string
+		run  func(t *testing.T) []byte
+		want string
+	}{
+		{
+			name: "success - a plain webp gains the generated mark",
+			run: func(t *testing.T) []byte {
+				processor := media.NewProcessor()
+				return processor.StampProvenance(testWebPBytes(t, 320, 200, false))
+			},
+			want: "trainedAlgorithmicMedia",
+		},
+		{
+			name: "success - stamping is idempotent",
+			run: func(t *testing.T) []byte {
+				processor := media.NewProcessor()
+				stamped := processor.StampProvenance(testWebPBytes(t, 320, 200, false))
+				return processor.StampProvenance(stamped)
+			},
+			want: "trainedAlgorithmicMedia",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out := tt.run(t)
+			assert.Contains(t, string(out), tt.want)
+			assert.NotContains(t, string(out), "GPSLatitude")
+			decoded, err := ximagewebp.Decode(bytes.NewReader(out))
+			require.NoError(t, err, "stamped output must decode with the strict x/image decoder")
+			assert.NotZero(t, decoded.Bounds().Dx())
+		})
+	}
+
+	t.Run("success - bytes already carrying a provenance packet keep theirs", func(t *testing.T) {
+		processor := media.NewProcessor()
+		base := testWebPBytes(t, 320, 200, true)
+		withXMP := appendWebPChunk(t, base, "XMP ", []byte(provenanceXMPPacket))
+		clean, _, err := processor.ConvertToWebP(bytes.NewReader(withXMP))
+		require.NoError(t, err)
+		assert.Equal(t, clean, processor.StampProvenance(clean))
+	})
 }
 
 func TestProcessor_ConvertToWebP_StripsMetadataChunks(t *testing.T) {

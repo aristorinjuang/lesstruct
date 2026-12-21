@@ -123,14 +123,6 @@ func TestProcessor_Resize_SeekFailure(t *testing.T) {
 			},
 			wantErrContains: "failed to rewind image after dimension probe",
 		},
-		{
-			name: "convert surfaces a failed rewind",
-			call: func(p *media.Processor) error {
-				_, _, err := p.ConvertToWebP(failingSeekReader{Reader: bytes.NewReader(testPNGBytes(t, 100, 100))})
-				return err
-			},
-			wantErrContains: "seek error",
-		},
 	}
 
 	for _, tt := range tests {
@@ -141,6 +133,19 @@ func TestProcessor_Resize_SeekFailure(t *testing.T) {
 			assert.Contains(t, err.Error(), tt.wantErrContains)
 		})
 	}
+}
+
+func TestProcessor_ConvertToWebP_SeekFailureReader(t *testing.T) {
+	// Convert buffers its input before decoding, so a reader whose
+	// rewinds fail converts fine — the failed rewind never happens.
+	out, metadata, err := media.NewProcessor().ConvertToWebP(
+		failingSeekReader{Reader: bytes.NewReader(testPNGBytes(t, 100, 100))},
+	)
+	require.NoError(t, err)
+	assert.NotEmpty(t, out)
+	require.NotNil(t, metadata)
+	assert.Equal(t, 100, metadata.Width)
+	assert.Equal(t, 100, metadata.Height)
 }
 
 func TestProcessor_Resize_NonSeekerReaderFailures(t *testing.T) {

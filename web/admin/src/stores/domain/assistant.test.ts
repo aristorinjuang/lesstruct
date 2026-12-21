@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { nextTick, watchEffect } from 'vue'
 import { setActivePinia, createPinia } from 'pinia'
-import { useAssistantStore, lastOpenedKey } from './assistant'
+import { useAssistantStore, lastOpenedKey, QUEUED_FLUSH_DELAY_MS } from './assistant'
 import api from '@/utils/request'
 import { clearAuth, setSession } from '@/composables/useAuth'
 import type { Message } from '@/types/assistant'
@@ -377,6 +377,98 @@ describe('assistant store', () => {
     expect(store.offlineQueue[0]?.clientMessageId).toBe('off429')
   })
 
+  it('a send refused with 429 queues and flushes itself after the window', async () => {
+    vi.useFakeTimers()
+    try {
+      const store = useAssistantStore()
+      const err = Object.assign(new Error('rate limited'), { statusCode: 429, code: 'rate_limited' })
+      vi.mocked(api.post).mockRejectedValueOnce(err)
+      await expect(
+        store.sendMessage(1, 'Later', { clientMessageId: 'rl429' }),
+      ).rejects.toThrow('rate limited')
+      const queued = store.threadFor(1).messages.find((m) => m.clientMessageId === 'rl429')
+      expect(queued?.queued).toBe(true)
+      expect(queued?.sendFailed).toBe(false)
+      expect(store.offlineQueue.map((q) => q.clientMessageId)).toEqual(['rl429'])
+
+      vi.mocked(api.post).mockResolvedValue({
+        data: {
+          data: {
+            message: assistantMessage(31),
+            ownerMessage: ownerMessage(30, 'rl429', 'Later'),
+          },
+        },
+      } as never)
+      // No poll, reconnect or next send triggers this: the timer that
+      // the 429 armed flushes the queue when the window rolls over.
+      await vi.advanceTimersByTimeAsync(QUEUED_FLUSH_DELAY_MS)
+      expect(store.offlineQueue).toHaveLength(0)
+      expect(api.post).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a flush refused with 429 re-arms itself with a timer', async () => {
+    vi.useFakeTimers()
+    try {
+      const store = useAssistantStore()
+      Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
+      await store.sendMessage(1, 'Later', { clientMessageId: 'off429timer' })
+      Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
+      const err = Object.assign(new Error('rate limited'), { statusCode: 429, code: 'rate_limited' })
+      vi.mocked(api.post).mockRejectedValueOnce(err)
+      await store.flushOfflineQueue()
+      expect(store.offlineQueue.map((q) => q.clientMessageId)).toEqual(['off429timer'])
+
+      vi.mocked(api.post).mockResolvedValue({
+        data: {
+          data: {
+            message: assistantMessage(31),
+            ownerMessage: ownerMessage(30, 'off429timer', 'Later'),
+          },
+        },
+      } as never)
+      await vi.advanceTimersByTimeAsync(QUEUED_FLUSH_DELAY_MS)
+      expect(store.offlineQueue).toHaveLength(0)
+      expect(api.post).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a send refused with the daily token limit fails locally and does not queue', async () => {
+    const store = useAssistantStore()
+    const err = Object.assign(new Error("Today's assistant token limit is spent"), {
+      statusCode: 429,
+      code: 'daily_token_limit',
+    })
+    vi.mocked(api.post).mockRejectedValue(err)
+    await expect(
+      store.sendMessage(1, 'Later', { clientMessageId: 'daily429' }),
+    ).rejects.toThrow('token limit is spent')
+    const message = store.threadFor(1).messages.find((m) => m.clientMessageId === 'daily429')
+    expect(message?.sendFailed).toBe(true)
+    expect(message?.queued).toBeFalsy()
+    expect(store.offlineQueue).toHaveLength(0)
+  })
+
+  it('a flush refused with the daily token limit drops the entry and restores the draft', async () => {
+    const store = useAssistantStore()
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
+    await store.sendMessage(1, 'Later', { clientMessageId: 'offdaily' })
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: true })
+    store.setDraft(1, 'typed meanwhile')
+    const err = Object.assign(new Error("Today's assistant token limit is spent"), {
+      statusCode: 429,
+      code: 'daily_token_limit',
+    })
+    vi.mocked(api.post).mockRejectedValue(err)
+    await store.flushOfflineQueue()
+    expect(store.offlineQueue).toHaveLength(0)
+    expect(store.draftFor(1)).toBe('typed meanwhile\nLater')
+  })
+
   it('flushOfflineQueue requeues on turn_in_progress instead of refusing', async () => {
     const store = useAssistantStore()
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
@@ -710,6 +802,64 @@ describe('assistant store', () => {
     store.upsertProposal(thread, { ...proposal, state: 'applied' })
     store.upsertProposal(thread, { ...proposal, state: 'applying' })
     expect(thread.proposals[0]?.state).toBe('applied')
+  })
+
+  it('a late confirm 202 does not regress a streamed failure back to queued', async () => {
+    const store = useAssistantStore()
+    const thread = store.threadFor(1)
+    const base = {
+      id: 9, conversationId: 1, messageId: 2, kind: 'theme.generate', title: 'Create theme x',
+      confirmedBy: 1, createdAt: '', decidedAt: '', appliedAt: '',
+    }
+    store.upsertProposal(thread, { ...base, state: 'proposed' })
+    // The apply fails fast: its failure event lands (over the stream)
+    // before the confirm POST answers.
+    store.applyEvent(1, {
+      seq: 5,
+      type: 'proposal.upserted',
+      payload: { ...base, state: 'failed', errorCode: 'apply_failed', errorMessage: 'boom' },
+    })
+    expect(thread.proposals[0]?.state).toBe('failed')
+    // The confirm response still carries the applying snapshot it was
+    // handed at enqueue time.
+    vi.mocked(api.post).mockResolvedValue({
+      data: { data: { proposal: { ...base, state: 'applying' } } },
+    } as never)
+    vi.mocked(api.get).mockResolvedValue({
+      data: {
+        data: {
+          enabled: true, maxReadRounds: 3, maxContextMessages: 30, dailyTokens: 0,
+          todayTokens: 0, pendingProposals: 0, hasSiteBrief: false,
+          maxConversationsPerUser: 20, sendsPerMinute: 10,
+        },
+      },
+    } as never)
+    await store.confirmProposal(9)
+    expect(thread.proposals[0]?.state).toBe('failed')
+  })
+
+  it('a retry follow-up applying replaces a failed proposal', async () => {
+    const store = useAssistantStore()
+    const thread = store.threadFor(1)
+    const base = {
+      id: 3, conversationId: 1, messageId: 2, kind: 'theme.generate', title: 'Create',
+      confirmedBy: 1, createdAt: '', decidedAt: '', appliedAt: '',
+    }
+    store.upsertProposal(thread, { ...base, state: 'failed' })
+    vi.mocked(api.post).mockResolvedValue({
+      data: { data: { ...base, state: 'applying' } },
+    } as never)
+    vi.mocked(api.get).mockResolvedValue({
+      data: {
+        data: {
+          enabled: true, maxReadRounds: 3, maxContextMessages: 30, dailyTokens: 0,
+          todayTokens: 0, pendingProposals: 0, hasSiteBrief: false,
+          maxConversationsPerUser: 20, sendsPerMinute: 10,
+        },
+      },
+    } as never)
+    await store.followUp(3, 'retry')
+    expect(thread.proposals[0]?.state).toBe('applying')
   })
 
   it('a turn_in_progress answer marks the optimistic message failed without queueing it', async () => {

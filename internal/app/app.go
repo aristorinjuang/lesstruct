@@ -248,16 +248,16 @@ func newMediaRepo(driver string, db *sql.DB) mediadomain.Repository {
 	return mediastore.New(db, drv.Dialect())
 }
 
-func newPostTypeRepo(driver string, db *sql.DB) posttype.PostTypeRepository {
+func newPostTypeRepo(driver string, db *sql.DB) (posttype.PostTypeRepository, error) {
 	drivers, err := appdatabase.Drivers()
 	if err != nil {
-		log.Fatalf("Failed to resolve database drivers: %v", err)
+		return nil, fmt.Errorf("resolving database drivers: %w", err)
 	}
 	drv, err := drivers.Get(driver)
 	if err != nil {
-		log.Fatalf("Failed to resolve database driver %q: %v", driver, err)
+		return nil, fmt.Errorf("resolving database driver %q: %w", driver, err)
 	}
-	return posttypestore.New(db, drv.Dialect())
+	return posttypestore.New(db, drv.Dialect()), nil
 }
 
 // postTypesTableExists reports whether the runtime post_types table is
@@ -821,7 +821,11 @@ func Run(edition Edition) {
 		log.Printf("Warning: Failed to load post types config, using defaults: %v", err)
 		postTypeService = posttype.NewService()
 	}
-	loadStoredPostTypesBestEffort(postTypeService, newPostTypeRepo(cfg.DBDriver, db.DB()), db.DB(), cfg.DBDriver)
+	postTypeRepo, err := newPostTypeRepo(cfg.DBDriver, db.DB())
+	if err != nil {
+		log.Fatalf("Failed to build post type repository: %v", err)
+	}
+	loadStoredPostTypesBestEffort(postTypeService, postTypeRepo, db.DB(), cfg.DBDriver)
 
 	// Initialize the config-driven role registry (Story: roles). Custom
 	// [[role]] entries may only reference registered post types, so the slug
@@ -1119,7 +1123,13 @@ func Run(edition Edition) {
 
 	// Initialize user deletion repository and service (Story 1.8)
 	userDeletionRepo := newUserDeletionRepo(cfg.DBDriver, db.DB())
-	accountDeletionService := user.NewAccountDeletionService(userRepo, userDeletionRepo, emailService, modules.NewLogger(utilLogger))
+	accountDeletionService := user.NewAccountDeletionService(
+		userRepo,
+		userDeletionRepo,
+		emailService,
+		modules.NewLogger(utilLogger),
+		user.WithUserCleaners(core.UserCleaners...),
+	)
 
 	// Initialize profile picture storage (needed by profile handler for URL building)
 	profilePicturesDir := filepath.Join("data", "uploads", "profile_pictures")

@@ -76,7 +76,12 @@ The user lifecycle: admin management (pending approval, suspension, soft
 delete with content restore, admin creation with generated passwords),
 self-service profile (email verification, password change, custom fields,
 data export, account deletion), and profile pictures (upload, WebP
-processing, admin per-user management). Leaf of the graph.
+processing, admin per-user management). Leaf of the graph. Account
+deletion is the erasure hook for the whole graph: after the account's
+own rows are removed it calls every registered `kernel.UserCleaner`
+(the edition registers comments, reactions and the assistant), logging
+and skipping a cleaner's failure so one module's storage problem never
+strands another's.
 
 ### auth
 

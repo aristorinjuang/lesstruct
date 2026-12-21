@@ -84,7 +84,7 @@ describe('useAssistantNotifications', () => {
     store.upsertProposal(thread, makeProposal({ state: 'applied' }))
     await nextTick()
     expect(FakeNotification.instances).toEqual([
-      { title: 'Assistant', body: 'Theme "candle-shop" is ready.' },
+      { title: 'AI assistant', body: 'Theme "candle-shop" is ready.' },
     ])
 
     store.upsertMessage(thread, {
@@ -112,7 +112,7 @@ describe('useAssistantNotifications', () => {
     store.upsertProposal(thread, makeProposal({ state: 'failed' }))
     await nextTick()
     expect(FakeNotification.instances).toEqual([
-      { title: 'Assistant', body: 'Create theme "candle-shop" failed.' },
+      { title: 'AI assistant', body: 'Create theme "candle-shop" failed.' },
     ])
 
     // The same failed state polled again is not news twice.
@@ -148,7 +148,7 @@ describe('useAssistantNotifications', () => {
     })
     await nextTick()
     expect(FakeNotification.instances).toEqual([
-      { title: 'Assistant', body: 'The assistant could not finish its reply.' },
+      { title: 'AI assistant', body: 'The assistant could not finish its reply.' },
     ])
 
     // A turn stopped on another device is deliberate, not a
@@ -188,7 +188,7 @@ describe('useAssistantNotifications', () => {
     )
     await nextTick()
     expect(FakeNotification.instances).toEqual([
-      { title: 'Assistant', body: 'Theme candle-shop is live' },
+      { title: 'AI assistant', body: 'Theme candle-shop is live' },
     ])
 
     store.upsertProposal(

@@ -156,6 +156,12 @@ type Core struct {
 	// key resolves and the module was not disabled). The edition sets it
 	// during Wire; /api/health reports it.
 	AssistantReady bool
+	// UserCleaners are the edition's kernel.UserCleaner registrations
+	// (comments, reactions, the assistant): account deletion runs each
+	// after the account's own rows are removed, log-and-continue on
+	// failure. The edition appends during Wire; the composition root
+	// hands them to the account deletion service.
+	UserCleaners []kernel.UserCleaner
 
 	// Platform handlers every edition serves.
 	ContentHandler      *handlers.ContentHandler

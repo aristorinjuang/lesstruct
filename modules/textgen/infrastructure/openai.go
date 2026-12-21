@@ -13,6 +13,7 @@ import (
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/option"
 
+	"github.com/aristorinjuang/lesstruct/kernel/jobs"
 	textgendomain "github.com/aristorinjuang/lesstruct/modules/textgen/domain"
 )
 
@@ -562,6 +563,24 @@ func buildHTMLSystemPrompt(themeBaseCSS, themeStyleCSS string) string {
 	return prompt
 }
 
+// reportUsage records one completion's provider-reported token usage on
+// the recorder attached to ctx (the themegen pattern): a host metering
+// the call reads the real count back instead of estimating it. A zero
+// total is filled from prompt + completion so openai-compatible
+// providers that omit totalTokens still report.
+func reportUsage(ctx context.Context, completion *openai.ChatCompletion) {
+	usage := jobs.TokenUsage{
+		PromptTokens:     completion.Usage.PromptTokens,
+		CompletionTokens: completion.Usage.CompletionTokens,
+		ReasoningTokens:  completion.Usage.CompletionTokensDetails.ReasoningTokens,
+		TotalTokens:      completion.Usage.TotalTokens,
+	}
+	if usage.TotalTokens == 0 {
+		usage.TotalTokens = usage.PromptTokens + usage.CompletionTokens
+	}
+	jobs.ReportUsage(ctx, usage)
+}
+
 // stripJSONFences removes markdown code fences the model sometimes wraps
 // around JSON output.
 func stripJSONFences(responseText string) string {
@@ -617,6 +636,7 @@ func (s *OpenAITextService) completeChat(ctx context.Context, systemPrompt, user
 	if err != nil {
 		return "", fmt.Errorf("failed to generate text: %w", err)
 	}
+	reportUsage(ctx, completion)
 
 	if len(completion.Choices) == 0 {
 		return "", fmt.Errorf("no completions returned")
@@ -667,6 +687,7 @@ func (s *OpenAITextService) callChatCompletionHTML(ctx context.Context, systemPr
 	if err != nil {
 		return "", fmt.Errorf("failed to generate text: %w", err)
 	}
+	reportUsage(ctx, completion)
 
 	if len(completion.Choices) == 0 {
 		return "", fmt.Errorf("no completions returned")

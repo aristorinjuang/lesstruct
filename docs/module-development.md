@@ -196,6 +196,59 @@ Product-level mains stay thin; build variants like
 Headless stays a config of the default composition (`[headless]` suppresses
 public-surface mounting only) — never the disabled list.
 
+### Wiring the assistant from `pkg/assistantwire`
+
+A host binary that embeds Lesstruct does not compose the assistant by
+hand: the adapters that give it hands (site, theme, content, comment,
+plugin, module and post type ports) plus the turn/apply jobs adapter
+live in **`pkg/assistantwire`** in the root module, next to
+`pkg/pluginhost`, `pkg/themecheck` and `pkg/modulehost`, because Go
+forbids importing another module's `internal/`. Build the tool catalog
+in one call and hand the hosts' own collaborators in behind the small
+interfaces the package declares (`ThemeActivation`, `BriefStore`,
+`ContentService`, `PostTypeContentCounter`, `MarkdownConverter`); a nil
+dependency leaves its tool group unregistered. The blog edition's
+`wireAssistant` is the reference wiring — one implementation, two
+hosts:
+
+```go
+catalog := assistantwire.NewCatalog(assistantwire.Deps{
+    Activation:        myActivation,   // ThemeActivation
+    Briefs:            repo,           // BriefStore (the assistant repository)
+    PostTypes:         postTypeService,
+    PostTypeCounter:   counter,        // may be nil when post types are off
+    CommentsEnabled:   commentsEnabled,
+    HeadlessEnabled:   headless,
+    PrimaryLanguage:   primaryLanguage,
+    ThemeService:      themeService,
+    ThemeEdition:      edition,
+    ThemeReloader:     reload,         // func(ctx) error, may be nil
+    Content:           contentService, // ContentService (kernel content types)
+    MarkdownConverter: convertDraft,   // Markdown → stored body; nil passes through
+    CommentService:    commentService,
+    PluginService:     pluginService,
+    ModuleService:     moduleService,
+})
+jobsAdapter := assistantwire.NewAssistantJobs(
+    runner, service, turnBudget, applyBudget,
+    assistantwire.WithUsageSink(sink), // optional; see below
+)
+```
+
+The jobs adapter attaches a `jobs.UsageRecorder` to every turn and
+apply job's context, so each model call the job makes — the agent
+loop's own calls and any generator an apply drives, which receive the
+job's context — accumulates into one total. When the job ends, the
+total goes to the optional `UsageSink`
+(`TurnEnded(ctx, actor, usage)` / `ApplyEnded(ctx, actor, proposal,
+usage)`) on success and failure alike; a host meters assistant work
+from those reports instead of estimating. Core's edition leaves the
+sink unset. The sink context is detached from the job budget (so
+metering I/O works after a timeout), the call is synchronous inside
+the job (keep sinks fast or hand off to a queue), and only job-run
+turns/applies report — inline `Prefer: wait` runs never reach the
+adapter.
+
 ## Ship checklist
 
 1. Layout matches the template; `go.mod` requires kernel (+ siblings) at the release tag and carries no `replace` directives (a filesystem `replace` in a published `go.mod` makes `go install pkg@version` fail — local checkouts resolve through `go.work` instead).

@@ -650,6 +650,11 @@ func (s *Service) GenerateFromBytes(
 		return nil, fmt.Errorf("failed to convert to WebP: %w", errors.Join(ErrProcessingFailed, err))
 	}
 
+	// These bytes were made by a model on this server's behalf: stamp
+	// the Article 50 provenance mark when the provider's own did not
+	// survive conversion (the usual case).
+	webpData = s.processor.StampProvenance(webpData)
+
 	// The payload is already in memory, so hashing it cannot fail.
 	hash, _ := s.processor.GenerateHash(bytes.NewReader(webpData))
 

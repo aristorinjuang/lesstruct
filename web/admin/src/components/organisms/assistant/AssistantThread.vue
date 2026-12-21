@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useAssistantStore } from '@/stores/domain/assistant'
 import { useThemegenStore } from '@/stores/domain/themegen'
 import { usePageContext } from '@/composables/usePageContext'
@@ -20,6 +21,7 @@ import AssistantAvatar from '@/components/molecules/assistant/AssistantAvatar.vu
 const props = defineProps<{ conversationId: number }>()
 
 const store = useAssistantStore()
+const route = useRoute()
 const themegen = useThemegenStore()
 const { userId } = useAuth()
 const { label: pageLabel, suggestions: pageSuggestions } = usePageContext()
@@ -78,9 +80,12 @@ const contextLabel = computed(() => {
   // A context handed over from another surface (the comment being
   // replied to) replaces the page label and rides the next send.
   if (store.pendingContextLabel) return store.pendingContextLabel
+  // The assistant's own pages are not "context" worth sending. Compare
+  // route names, not label text: the display name ("AI assistant") and
+  // the route title ("Assistant") legitimately differ.
+  if (route.name === 'assistant' || route.name === 'assistant-conversation') return null
   const label = pageLabel.value
-  // The assistant's own pages are not "context" worth sending.
-  if (!label || label.startsWith(assistantStrings.fromPage(assistantStrings.assistantName))) return null
+  if (!label) return null
   return label
 })
 const composerEnabled = computed(() => store.status?.enabled !== false)

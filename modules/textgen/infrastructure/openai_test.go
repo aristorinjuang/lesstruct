@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
+	"github.com/aristorinjuang/lesstruct/kernel/jobs"
 	textgendomain "github.com/aristorinjuang/lesstruct/modules/textgen/domain"
 	textgeninfra "github.com/aristorinjuang/lesstruct/modules/textgen/infrastructure"
 	"github.com/stretchr/testify/assert"
@@ -198,4 +200,75 @@ func TestOpenAITextServiceRefreshThemeStylesConcurrent(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
+}
+
+// usageCompletions serves canned completions carrying provider usage,
+// answering the HTML prompt with a fragment and the TipTap prompt with
+// a valid enhance envelope.
+func usageCompletions(t *testing.T) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+		content := `<p>hi</p>`
+		if len(payload.Messages) > 0 && strings.Contains(payload.Messages[0].Content, "TipTap JSON") {
+			content = `{"title":"T","metaDescription":"M","content":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"hi"}]}]}}`
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"x","object":"chat.completion","created":1,"model":"m","choices":[{"index":0,"message":{"role":"assistant","content":` +
+			strconvQuote(content) +
+			`},"finish_reason":"stop"}],"usage":{"prompt_tokens":11,"completion_tokens":7,"completion_tokens_details":{"reasoning_tokens":3},"total_tokens":18}}`))
+	}))
+}
+
+func strconvQuote(s string) string {
+	raw, err := json.Marshal(s)
+	if err != nil {
+		return s
+	}
+	return string(raw)
+}
+
+func TestOpenAITextServiceReportsUsage(t *testing.T) {
+	tests := []struct {
+		name    string
+		format  string
+		wantErr bool
+	}{
+		{
+			name:   "success - tiptap enhance reports the provider count",
+			format: textgendomain.FormatTiptap,
+		},
+		{
+			name:   "success - html enhance reports the provider count",
+			format: textgendomain.FormatHTML,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := usageCompletions(t)
+			defer server.Close()
+			svc := textgeninfra.NewOpenAITextService("sk-fake-key", server.URL, defaultModel, "", "")
+
+			recorder := jobs.NewUsageRecorder()
+			ctx := jobs.WithUsageRecorder(context.Background(), recorder)
+			_, err := svc.EnhanceText(ctx, "make it better", tt.format, "")
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, jobs.TokenUsage{
+				PromptTokens:     11,
+				CompletionTokens: 7,
+				ReasoningTokens:  3,
+				TotalTokens:      18,
+			}, recorder.Usage())
+		})
+	}
 }

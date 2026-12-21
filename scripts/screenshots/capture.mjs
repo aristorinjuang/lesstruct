@@ -298,6 +298,14 @@ async function captureScene(browser, baseUrl, scene, discovered) {
           [scene.scrollSelector, scene.scrollOffset || 0],
         )
       }
+      for (const action of scene.actions || []) {
+        if (action.click) {
+          await page.click(action.click, { timeout: 15000 }).catch(() => {})
+        }
+        if (action.waitForSelector) {
+          await page.waitForSelector(action.waitForSelector, { timeout: 15000 }).catch(() => {})
+        }
+      }
       if (scene.waitMs) await page.waitForTimeout(scene.waitMs)
 
       const sitePath = join(SITE_STATIC, file)

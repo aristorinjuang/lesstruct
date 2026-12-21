@@ -3,6 +3,7 @@ package user_test
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
 
 	"github.com/aristorinjuang/lesstruct/kernel"
@@ -193,6 +194,87 @@ func TestAccountDeletionService_ValidateConfirmationString(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
+		})
+	}
+}
+
+// recordingCleaner is a kernel.UserCleaner stub appending its name and
+// the user id it was called with to a shared log.
+type recordingCleaner struct {
+	name string
+	log  *[]string
+	err  error
+}
+
+func (c *recordingCleaner) DeleteByUserID(_ context.Context, userID int) error {
+	*c.log = append(*c.log, c.name+":"+strconv.Itoa(userID))
+	return c.err
+}
+
+func TestAccountDeletionService_DeleteAccount_UserCleaners(t *testing.T) {
+	tests := []struct {
+		name    string
+		setup   func(log *[]string) []kernel.UserCleaner
+		wantLog []string
+		wantErr bool
+	}{
+		{
+			name: "success - every cleaner runs with the user id after the account rows",
+			setup: func(log *[]string) []kernel.UserCleaner {
+				return []kernel.UserCleaner{
+					&recordingCleaner{name: "comments", log: log},
+					&recordingCleaner{name: "assistant", log: log},
+				}
+			},
+			wantLog: []string{"comments:1", "assistant:1"},
+		},
+		{
+			name: "error - a failing cleaner is logged and skipped, the rest still run",
+			setup: func(log *[]string) []kernel.UserCleaner {
+				return []kernel.UserCleaner{
+					&recordingCleaner{name: "comments", log: log, err: errors.New("database error")},
+					&recordingCleaner{name: "assistant", log: log},
+				}
+			},
+			wantLog: []string{"comments:1", "assistant:1"},
+		},
+		{
+			name: "success - a nil cleaner is skipped",
+			setup: func(log *[]string) []kernel.UserCleaner {
+				return []kernel.UserCleaner{
+					nil,
+					&recordingCleaner{name: "reactions", log: log},
+				}
+			},
+			wantLog: []string{"reactions:1"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := &stubStore{
+				users: map[int]*user.User{
+					1: {ID: 1, Role: "User"},
+				},
+			}
+			mailer := &stubMailer{}
+			var log []string
+			service := user.NewAccountDeletionService(
+				store,
+				store,
+				mailer,
+				nil,
+				user.WithUserCleaners(tt.setup(&log)...),
+			)
+
+			err := service.DeleteAccount(context.Background(), principal("1", "testuser"), "test@example.com")
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantLog, log)
+			assert.Len(t, mailer.sent, 1)
 		})
 	}
 }
