@@ -39,7 +39,7 @@ Layer rules (fail validation otherwise):
 - api/ decodes transport, reads the principal via kernel.PrincipalFromContext, maps domain errors with errors.Is, and writes EVERY response through kernel/httpx (Success/Error envelope) — a module whose api/ never references httpx fails; api/ tests use net/http/httptest for handler tests (allowed in _test.go only)
 - store/ implements the repository port on *sql.DB + kernel/database Dialect; no driver types leak upward
 - sentinels translate at the seam with errors.Is
-- manifest validates centrally; AdminManifest returns kernel.AdminExtensionManifest with menu entries (Label, Path absolute, Icon), no duplicate paths
+- manifest validates centrally; AdminManifest returns kernel.AdminExtensionManifest with menu entries (Label, Path absolute, Icon), no duplicate paths: a menu entry's Path must exactly equal a protected route pattern registered in RegisterRoutes — for example menu Path "/api/v1/<name>/admin" registered via router.Get("/api/v1/<name>/admin", handler) in RegisterRoutes
 
 Migrations (when the migrations surface is chosen):
 - implement kernel.Migrator with schema_migrations_<name> tracking; idempotent CREATE TABLE IF NOT EXISTS so pre-module installs upgrade cleanly
