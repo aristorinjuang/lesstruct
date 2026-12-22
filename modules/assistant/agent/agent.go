@@ -48,7 +48,34 @@ var (
 	ErrInvalidActionLine = errors.New("invalid action line")
 )
 
+// proposalActionLine renders one proposal back as the action line
+// that produced it, so history shows the same pattern the model is
+// asked to repeat.
+func proposalActionLine(proposal assistantdomain.Proposal) string {
+	arguments := proposal.Arguments
+	if len(arguments) == 0 {
+		arguments = json.RawMessage(`{}`)
+	}
+	payload, _ := json.Marshal(struct {
+		Tool      string          `json:"tool"`
+		Arguments json.RawMessage `json:"arguments"`
+	}{
+		Tool:      proposal.Kind,
+		Arguments: arguments,
+	})
+	return actionStart + string(payload) + actionEnd
+}
+
 func historyMessages(input assistantdomain.TurnInput) []ChatMessage {
+	proposalsByMessageID := map[int64]assistantdomain.Proposal{}
+	for _, proposal := range input.HistoryProposals {
+		if proposal.Kind == "" || proposal.Kind == assistantdomain.ProposalFollowup || proposal.Kind == assistantdomain.ProposalUndo {
+			continue
+		}
+		if current, ok := proposalsByMessageID[proposal.MessageID]; !ok || proposal.ID < current.ID {
+			proposalsByMessageID[proposal.MessageID] = proposal
+		}
+	}
 	messages := make([]ChatMessage, 0, len(input.History))
 	for _, item := range input.History {
 		// A failed or stopped turn can leave an empty assistant message;
@@ -60,9 +87,15 @@ func historyMessages(input assistantdomain.TurnInput) []ChatMessage {
 		if item.Role == assistantdomain.RoleAssistant {
 			role = "assistant"
 		}
+		content := truncateRunes(item.Text, maxHistoryChars)
+		if role == "assistant" {
+			if proposal, ok := proposalsByMessageID[item.ID]; ok {
+				content += "\n" + proposalActionLine(proposal)
+			}
+		}
 		messages = append(messages, ChatMessage{
 			Role:    role,
-			Content: truncateRunes(item.Text, maxHistoryChars),
+			Content: content,
 		})
 	}
 	return messages

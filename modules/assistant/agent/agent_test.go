@@ -233,6 +233,39 @@ func TestAgentRunTurn(t *testing.T) {
 			},
 		},
 		{
+			name: "success - history carries the proposal's action line",
+			model: assistanttestutil.NewScriptedModel(
+				assistanttestutil.NewStep("Here is the warmer variant."),
+				assistanttestutil.NewStep("Here is the warmer variant."),
+			),
+			catalog: &stubCatalog{},
+			input: func() assistantdomain.TurnInput {
+				in := turnInput()
+				in.History = []assistantdomain.Message{
+					{ID: 41, Role: assistantdomain.RoleOwner, Text: "make a theme"},
+					{ID: 42, Role: assistantdomain.RoleAssistant, Text: "I can make that theme."},
+					{ID: 43, Role: assistantdomain.RoleOwner, Text: "make it warmer"},
+				}
+				in.HistoryProposals = []assistantdomain.Proposal{
+					{ID: 10, ConversationID: 1, MessageID: 42, Kind: "followup", Arguments: json.RawMessage(`{"name":"later"}`)},
+					{ID: 7, ConversationID: 1, MessageID: 42, Kind: "theme.generate", Arguments: json.RawMessage(`{"name":"candle-shop"}`)},
+					{ID: 9, ConversationID: 1, MessageID: 42, Kind: "theme.generate", Arguments: json.RawMessage(`{"name":"other-shop"}`)},
+				}
+				return in
+			}(),
+			check: func(t *testing.T, _ assistantdomain.TurnOutcome, model *assistanttestutil.ScriptedModel) {
+				requests := model.Requests()
+				require.NotEmpty(t, requests)
+				var assistantContent string
+				for _, message := range requests[0].Messages {
+					if message.Role == "assistant" {
+						assistantContent = message.Content
+					}
+				}
+				assert.True(t, strings.HasSuffix(assistantContent, "\n<<<ACTION>>>{\"tool\":\"theme.generate\",\"arguments\":{\"name\":\"candle-shop\"}}<<<END>>>"), "assistant history was %q", assistantContent)
+			},
+		},
+		{
 			name: "success - read tool then answer",
 			model: assistanttestutil.NewScriptedModel(
 				assistanttestutil.NewStep("Let me check.\n<<<ACTION>>>{\"tool\":\"site.summary\",\"arguments\":{}}<<<END>>>"),

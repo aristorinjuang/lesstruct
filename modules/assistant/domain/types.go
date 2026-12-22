@@ -361,8 +361,12 @@ type TurnInput struct {
 	Text               string
 	PageContext        string
 	History            []Message
-	Brief              SiteBrief
-	BriefExists        bool
+	// HistoryProposals are the change proposals owned by history
+	// assistant messages, in history order; the turn runner replays
+	// each one's action line after its stored text.
+	HistoryProposals []Proposal
+	Brief            SiteBrief
+	BriefExists      bool
 	// Summary is the fresh site summary (active theme, post types, enabled
 	// features) fetched for this turn; empty when unavailable.
 	Summary json.RawMessage

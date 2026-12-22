@@ -62,6 +62,35 @@ func applyFailMessage(err error) string {
 	return applyFailedMessage
 }
 
+// historyProposals picks, per assistant history message in this
+// conversation, the earliest change proposal it owns. Follow-up and
+// undo records share the original message but are not tool calls, so
+// they never replay.
+func historyProposals(proposals []*Proposal, conversationID int64, history []Message) []Proposal {
+	byMessageID := map[int64]Proposal{}
+	for _, proposal := range proposals {
+		if proposal.ConversationID != conversationID {
+			continue
+		}
+		if proposal.Kind == ProposalFollowup || proposal.Kind == ProposalUndo {
+			continue
+		}
+		if current, ok := byMessageID[proposal.MessageID]; !ok || proposal.ID < current.ID {
+			byMessageID[proposal.MessageID] = *proposal
+		}
+	}
+	var out []Proposal
+	for _, item := range history {
+		if item.Role != RoleAssistant {
+			continue
+		}
+		if proposal, ok := byMessageID[item.ID]; ok {
+			out = append(out, proposal)
+		}
+	}
+	return out
+}
+
 func userFailMessage(code string) string {
 	if code == ErrorCodeModelUnavailable {
 		return "The model is unavailable. Please try again."
@@ -870,6 +899,9 @@ func (s *Service) RunTurn(
 		}
 		before = append(before, *item)
 	}
+	// Best effort: a proposal-list failure replays history without
+	// action lines instead of failing the whole turn.
+	proposals, _ := s.repo.ListProposalsByOwner(runCtx, actor.UserID)
 	brief, err := s.getBrief(runCtx)
 	if err != nil {
 		return s.failTurn(runCtx, msg, ErrorCodeTurnFailed, err)
@@ -886,6 +918,7 @@ func (s *Service) RunTurn(
 		Brief:              brief.Brief,
 		BriefExists:        brief.Exists,
 		History:            before,
+		HistoryProposals:   historyProposals(proposals, conversationID, before),
 	}
 	if len(before) > 0 {
 		input.PageContext = before[len(before)-1].PageContext
