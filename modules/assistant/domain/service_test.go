@@ -13,6 +13,7 @@ import (
 
 	"github.com/aristorinjuang/lesstruct/kernel/jobs"
 	assistantdomain "github.com/aristorinjuang/lesstruct/modules/assistant/domain"
+	assistanttools "github.com/aristorinjuang/lesstruct/modules/assistant/tools"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -674,6 +675,37 @@ func (c *stubCatalog) ApplyFollowUp(ctx context.Context, _ assistantdomain.Actor
 	c.followUpCtx = ctx
 	return c.followUp(proposal, action)
 }
+
+// stubPluginPort is a minimal tools.PluginPort for the real catalog.
+type stubPluginPort struct{}
+
+func (stubPluginPort) List(_ context.Context) ([]assistanttools.PluginInfo, error) {
+	return nil, nil
+}
+
+func (stubPluginPort) Get(_ context.Context, _ string) (assistanttools.PluginInfo, error) {
+	return assistanttools.PluginInfo{}, nil
+}
+
+func (stubPluginPort) Built(_ context.Context, _ string) (bool, error) { return false, nil }
+
+func (stubPluginPort) ValidateBrief(_ context.Context, _ assistanttools.PluginBrief) error {
+	return nil
+}
+
+func (stubPluginPort) Generate(_ context.Context, _ assistantdomain.Actor, _ assistanttools.PluginBrief) (assistanttools.PluginInfo, error) {
+	return assistanttools.PluginInfo{}, nil
+}
+
+func (stubPluginPort) Revise(_ context.Context, _ assistantdomain.Actor, _ string, _ []string) (assistanttools.PluginInfo, error) {
+	return assistanttools.PluginInfo{}, nil
+}
+
+func (stubPluginPort) RestoreRevision(_ context.Context, _ string, _ int) (assistanttools.PluginInfo, error) {
+	return assistanttools.PluginInfo{}, nil
+}
+
+func (stubPluginPort) Delete(_ context.Context, _ string) error { return nil }
 
 // stubPublisher records published events.
 type stubPublisher struct {
@@ -2297,6 +2329,62 @@ func TestServiceRunTurnHistoryProposals(t *testing.T) {
 			convID, msgID := tt.setup(repo)
 			service := newService(repo,
 				assistantdomain.WithTurnRunner(tt.runner),
+				assistantdomain.WithPublisher(&stubPublisher{}),
+			)
+			err := service.RunTurn(context.Background(), newActor(1), convID, msgID)
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			if tt.check != nil {
+				tt.check(t, repo, tt.runner)
+			}
+		})
+	}
+}
+
+func TestServiceRunTurnPluginHooks(t *testing.T) {
+	tests := []struct {
+		name    string
+		setup   func(repo *fakeRepo) (int64, int64)
+		runner  *stubRunner
+		wantErr bool
+		check   func(t *testing.T, repo *fakeRepo, runner *stubRunner)
+	}{
+		{
+			name: "success - plugin.generate without hooks names the hooks",
+			setup: func(repo *fakeRepo) (int64, int64) {
+				conv := seedConversation(repo, 1, "Chat")
+				seedMessage(repo, conv.ID, assistantdomain.RoleOwner, assistantdomain.MessageStateComplete, "make a plugin that uppercases titles")
+				pending := seedMessage(repo, conv.ID, assistantdomain.RoleAssistant, assistantdomain.MessageStatePending, "")
+				return conv.ID, pending.ID
+			},
+			runner: &stubRunner{run: func(_ context.Context, _ assistantdomain.TurnInput, _ func(string)) (assistantdomain.TurnOutcome, error) {
+				return assistantdomain.TurnOutcome{
+					Text:   "I can generate that plugin.",
+					Action: &assistantdomain.Action{Tool: assistantdomain.ToolPluginGenerate, Arguments: json.RawMessage(`{"description":"Uppercase titles before save"}`)},
+				}, nil
+			}},
+			check: func(t *testing.T, repo *fakeRepo, _ *stubRunner) {
+				assert.Empty(t, repo.props)
+				for _, msg := range repo.msgs {
+					if msg.Role == assistantdomain.RoleAssistant {
+						assert.Contains(t, msg.Text, "could not prepare")
+						assert.Contains(t, msg.Text, "after_publish")
+					}
+				}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newFakeRepo()
+			convID, msgID := tt.setup(repo)
+			service := newService(repo,
+				assistantdomain.WithTurnRunner(tt.runner),
+				assistantdomain.WithCatalog(assistanttools.NewCatalog(assistanttools.Deps{Plugins: stubPluginPort{}})),
 				assistantdomain.WithPublisher(&stubPublisher{}),
 			)
 			err := service.RunTurn(context.Background(), newActor(1), convID, msgID)
