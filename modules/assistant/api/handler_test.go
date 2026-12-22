@@ -500,6 +500,37 @@ func TestAssistantHandlerRoutes(t *testing.T) {
 			},
 		},
 		{
+			name: "success - get stored empty brief answers exists false",
+			setup: func(stub *stubService, _ *stubJobs) {
+				stub.getBriefFn = func() (assistantdomain.SiteBrief, bool, error) {
+					return assistantdomain.SiteBrief{}, false, nil
+				}
+			},
+			method:     http.MethodGet,
+			path:       "/assistant/site-brief",
+			role:       "Admin",
+			wantStatus: http.StatusOK,
+			check: func(t *testing.T, body string, _ *stubJobs) {
+				assert.Contains(t, body, `"exists":false`)
+			},
+		},
+		{
+			name: "success - get stored non-empty brief answers exists true",
+			setup: func(stub *stubService, _ *stubJobs) {
+				stub.getBriefFn = func() (assistantdomain.SiteBrief, bool, error) {
+					return assistantdomain.SiteBrief{Business: "Candles"}, true, nil
+				}
+			},
+			method:     http.MethodGet,
+			path:       "/assistant/site-brief",
+			role:       "Admin",
+			wantStatus: http.StatusOK,
+			check: func(t *testing.T, body string, _ *stubJobs) {
+				assert.Contains(t, body, `"exists":true`)
+				assert.Contains(t, body, "Candles")
+			},
+		},
+		{
 			name:       "error - site brief unknown field refused",
 			method:     http.MethodPut,
 			path:       "/assistant/site-brief",
