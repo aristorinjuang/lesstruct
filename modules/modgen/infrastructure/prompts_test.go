@@ -186,6 +186,32 @@ func TestBuildRepairPromptBoundsTotal(t *testing.T) {
 	}
 }
 
+func TestBuildSystemPromptMenuPathRule(t *testing.T) {
+	tests := []struct {
+		name         string
+		sources      modgendomain.ModuleSources
+		wantContains []string
+	}{
+		{
+			name:    "success - system prompt teaches the menu path rule verbatim",
+			sources: modgendomain.NewModuleSources("", "", "", ""),
+			wantContains: []string{
+				"a menu entry's Path must exactly equal a protected route pattern registered in RegisterRoutes",
+				`menu Path "/api/v1/<name>/admin" registered via router.Get("/api/v1/<name>/admin", handler) in RegisterRoutes`,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := infrastructure.BuildSystemPrompt(tt.sources)
+			for _, want := range tt.wantContains {
+				assert.Contains(t, got, want)
+			}
+		})
+	}
+}
+
 func modgenBrief(description string, surfaces []string) modgendomain.Brief {
 	return modgendomain.NewBrief(description, surfaces)
 }
