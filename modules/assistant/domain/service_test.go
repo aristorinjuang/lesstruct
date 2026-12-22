@@ -3821,6 +3821,36 @@ func TestServiceListsAndBrief(t *testing.T) {
 			},
 		},
 		{
+			name: "success - stored empty brief reads exists false",
+			setup: func(repo *fakeRepo) int64 {
+				repo.brief = &assistantdomain.SiteBrief{}
+				return 0
+			},
+			run: func(service *assistantdomain.Service, _ assistantdomain.Actor, _ int64) error {
+				brief, exists, err := service.GetSiteBrief(context.Background())
+				if err == nil {
+					assert.False(t, exists)
+					assert.True(t, brief.IsZero())
+				}
+				return err
+			},
+		},
+		{
+			name: "success - stored non-empty brief reads exists true",
+			setup: func(repo *fakeRepo) int64 {
+				repo.brief = &assistantdomain.SiteBrief{Tone: "warm"}
+				return 0
+			},
+			run: func(service *assistantdomain.Service, _ assistantdomain.Actor, _ int64) error {
+				brief, exists, err := service.GetSiteBrief(context.Background())
+				if err == nil {
+					assert.True(t, exists)
+					assert.Equal(t, "warm", brief.Tone)
+				}
+				return err
+			},
+		},
+		{
 			name:    "error - get brief fails",
 			setup:   func(repo *fakeRepo) int64 { repo.fail["getSiteBrief"] = 1; return 0 },
 			wantErr: true,

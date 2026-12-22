@@ -1092,13 +1092,14 @@ func (s *Service) getBrief(ctx context.Context) (briefResult, error) {
 	if err != nil {
 		return briefResult{}, fmt.Errorf("failed to get site brief: %w", err)
 	}
-	if brief == nil {
-		return briefResult{}, nil
+	result := briefResult{}
+	if brief != nil {
+		result.Brief = *brief
 	}
-	return briefResult{
-		Brief:  *brief,
-		Exists: true,
-	}, nil
+	// An all-empty stored row (what an undo of the first brief
+	// restores) reads as no brief, matching the PUT handler.
+	result.Exists = brief != nil && !brief.IsZero()
+	return result, nil
 }
 
 // StopTurn cancels a running turn and marks its message stopped, keeping

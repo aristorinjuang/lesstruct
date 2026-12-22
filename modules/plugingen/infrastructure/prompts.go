@@ -26,10 +26,10 @@ Hook contract (WASM export suffix -> canonical hook):
 - after_unpublish (AfterUnpublishContent): notification-style, errors only log.
 - on_plugin_loaded (OnPluginLoaded): reserved, fires never in production.
 
-Memory protocol (copy verbatim structure):
+Memory protocol (copy this snippet verbatim, replacing only the hook suffix and the copy/transform body):
 - var resultBuf [4096]byte
 - //export hook_<suffix>
-- func hookXxx(offset uint32, length uint32) uint32 { input := unsafe.Slice(...); copy into resultBuf; return offset of resultBuf }
+- func hookXxx(offset uint32, length uint32) uint32 { input := unsafe.Slice((*byte)(unsafe.Pointer(uintptr(offset))), length); copy into resultBuf; return uint32(uintptr(unsafe.Pointer(&resultBuf[0]))) }
 - //export __hook_result_len
 - func hookResultLen(inputLen uint32) uint32 { return resultLen }
 - func main() {} // required for WASI
