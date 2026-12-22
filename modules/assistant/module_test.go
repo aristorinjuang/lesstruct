@@ -483,6 +483,7 @@ func TestAssistantSecondActiveTurnRefused(t *testing.T) {
 	release := make(chan struct{})
 	model := assistanttestutil.NewScriptedModel(
 		assistanttestutil.NewBlockingStep(release, "blocked answer"),
+		assistanttestutil.NewStep("blocked answer"),
 	)
 	stack := newE2EStack(t, model, 100)
 
@@ -521,6 +522,7 @@ func TestAssistantSendLimiter(t *testing.T) {
 		assistanttestutil.NewStep("one"),
 		assistanttestutil.NewStep("two"),
 		assistanttestutil.NewStep("three"),
+		assistanttestutil.NewStep("four"),
 	)
 	stack := newE2EStack(t, model, 2)
 

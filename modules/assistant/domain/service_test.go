@@ -13,6 +13,7 @@ import (
 
 	"github.com/aristorinjuang/lesstruct/kernel/jobs"
 	assistantdomain "github.com/aristorinjuang/lesstruct/modules/assistant/domain"
+	assistanttools "github.com/aristorinjuang/lesstruct/modules/assistant/tools"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -674,6 +675,37 @@ func (c *stubCatalog) ApplyFollowUp(ctx context.Context, _ assistantdomain.Actor
 	c.followUpCtx = ctx
 	return c.followUp(proposal, action)
 }
+
+// stubPluginPort is a minimal tools.PluginPort for the real catalog.
+type stubPluginPort struct{}
+
+func (stubPluginPort) List(_ context.Context) ([]assistanttools.PluginInfo, error) {
+	return nil, nil
+}
+
+func (stubPluginPort) Get(_ context.Context, _ string) (assistanttools.PluginInfo, error) {
+	return assistanttools.PluginInfo{}, nil
+}
+
+func (stubPluginPort) Built(_ context.Context, _ string) (bool, error) { return false, nil }
+
+func (stubPluginPort) ValidateBrief(_ context.Context, _ assistanttools.PluginBrief) error {
+	return nil
+}
+
+func (stubPluginPort) Generate(_ context.Context, _ assistantdomain.Actor, _ assistanttools.PluginBrief) (assistanttools.PluginInfo, error) {
+	return assistanttools.PluginInfo{}, nil
+}
+
+func (stubPluginPort) Revise(_ context.Context, _ assistantdomain.Actor, _ string, _ []string) (assistanttools.PluginInfo, error) {
+	return assistanttools.PluginInfo{}, nil
+}
+
+func (stubPluginPort) RestoreRevision(_ context.Context, _ string, _ int) (assistanttools.PluginInfo, error) {
+	return assistanttools.PluginInfo{}, nil
+}
+
+func (stubPluginPort) Delete(_ context.Context, _ string) error { return nil }
 
 // stubPublisher records published events.
 type stubPublisher struct {
@@ -2186,6 +2218,175 @@ func TestServiceRunTurn(t *testing.T) {
 				opts = append(opts, assistantdomain.WithClock(func() time.Time { return fixedNow }))
 			}
 			service := assistantdomain.NewService(repo, opts...)
+			err := service.RunTurn(context.Background(), newActor(1), convID, msgID)
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			if tt.check != nil {
+				tt.check(t, repo, tt.runner)
+			}
+		})
+	}
+}
+
+func TestServiceRunTurnHistoryProposals(t *testing.T) {
+	tests := []struct {
+		name    string
+		setup   func(repo *fakeRepo) (int64, int64)
+		runner  *stubRunner
+		wantErr bool
+		check   func(t *testing.T, repo *fakeRepo, runner *stubRunner)
+	}{
+		{
+			name: "success - history carries the proposal's action line",
+			setup: func(repo *fakeRepo) (int64, int64) {
+				conv := seedConversation(repo, 1, "Chat")
+				seedMessage(repo, conv.ID, assistantdomain.RoleOwner, assistantdomain.MessageStateComplete, "make a theme")
+				assistant := seedMessage(repo, conv.ID, assistantdomain.RoleAssistant, assistantdomain.MessageStateComplete, "I can make that theme.")
+				prop := seedProposal(repo, conv.ID, assistantdomain.ProposalProposed)
+				repo.props[prop.ID].MessageID = assistant.ID
+				seedMessage(repo, conv.ID, assistantdomain.RoleOwner, assistantdomain.MessageStateComplete, "make it warmer")
+				pending := seedMessage(repo, conv.ID, assistantdomain.RoleAssistant, assistantdomain.MessageStatePending, "")
+				return conv.ID, pending.ID
+			},
+			runner: plainRunner("Here is the warmer variant."),
+			check: func(t *testing.T, _ *fakeRepo, runner *stubRunner) {
+				require.Len(t, runner.input.HistoryProposals, 1)
+				proposal := runner.input.HistoryProposals[0]
+				assert.Equal(t, assistantdomain.ToolThemeGenerate, proposal.Kind)
+				assert.Contains(t, string(proposal.Arguments), "candle-shop")
+				for _, item := range runner.input.History {
+					if item.Role == assistantdomain.RoleAssistant {
+						assert.Equal(t, proposal.MessageID, item.ID)
+						assert.Equal(t, "I can make that theme.", item.Text)
+					}
+				}
+			},
+		},
+		{
+			name: "success - follow-up and foreign proposals are not replayed",
+			setup: func(repo *fakeRepo) (int64, int64) {
+				conv := seedConversation(repo, 1, "Chat")
+				owner := seedMessage(repo, conv.ID, assistantdomain.RoleOwner, assistantdomain.MessageStateComplete, "make a theme")
+				assistant := seedMessage(repo, conv.ID, assistantdomain.RoleAssistant, assistantdomain.MessageStateComplete, "I can make that theme.")
+				original := seedProposal(repo, conv.ID, assistantdomain.ProposalApplied)
+				repo.props[original.ID].MessageID = assistant.ID
+				followUp := seedProposal(repo, conv.ID, assistantdomain.ProposalApplied)
+				repo.props[followUp.ID].MessageID = assistant.ID
+				repo.props[followUp.ID].Kind = assistantdomain.ProposalFollowup
+				ownerProp := seedProposal(repo, conv.ID, assistantdomain.ProposalProposed)
+				repo.props[ownerProp.ID].MessageID = owner.ID
+				other := seedConversation(repo, 1, "Other")
+				otherProp := seedProposal(repo, other.ID, assistantdomain.ProposalProposed)
+				repo.props[otherProp.ID].MessageID = assistant.ID
+				seedMessage(repo, conv.ID, assistantdomain.RoleOwner, assistantdomain.MessageStateComplete, "again")
+				pending := seedMessage(repo, conv.ID, assistantdomain.RoleAssistant, assistantdomain.MessageStatePending, "")
+				return conv.ID, pending.ID
+			},
+			runner: plainRunner("answer"),
+			check: func(t *testing.T, _ *fakeRepo, runner *stubRunner) {
+				require.Len(t, runner.input.HistoryProposals, 1)
+				assert.Equal(t, assistantdomain.ToolThemeGenerate, runner.input.HistoryProposals[0].Kind)
+			},
+		},
+		{
+			name: "success - no proposals in history",
+			setup: func(repo *fakeRepo) (int64, int64) {
+				conv := seedConversation(repo, 1, "Chat")
+				seedMessage(repo, conv.ID, assistantdomain.RoleOwner, assistantdomain.MessageStateComplete, "hello")
+				pending := seedMessage(repo, conv.ID, assistantdomain.RoleAssistant, assistantdomain.MessageStatePending, "")
+				return conv.ID, pending.ID
+			},
+			runner: plainRunner("answer"),
+			check: func(t *testing.T, _ *fakeRepo, runner *stubRunner) {
+				assert.Empty(t, runner.input.HistoryProposals)
+			},
+		},
+		{
+			name: "success - proposal list failure replays without action lines",
+			setup: func(repo *fakeRepo) (int64, int64) {
+				conv := seedConversation(repo, 1, "Chat")
+				seedMessage(repo, conv.ID, assistantdomain.RoleOwner, assistantdomain.MessageStateComplete, "make a theme")
+				assistant := seedMessage(repo, conv.ID, assistantdomain.RoleAssistant, assistantdomain.MessageStateComplete, "I can make that theme.")
+				prop := seedProposal(repo, conv.ID, assistantdomain.ProposalProposed)
+				repo.props[prop.ID].MessageID = assistant.ID
+				repo.fail["listProposalsByOwner"] = 1
+				pending := seedMessage(repo, conv.ID, assistantdomain.RoleAssistant, assistantdomain.MessageStatePending, "")
+				return conv.ID, pending.ID
+			},
+			runner: plainRunner("answer"),
+			check: func(t *testing.T, _ *fakeRepo, runner *stubRunner) {
+				assert.Empty(t, runner.input.HistoryProposals)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newFakeRepo()
+			convID, msgID := tt.setup(repo)
+			service := newService(repo,
+				assistantdomain.WithTurnRunner(tt.runner),
+				assistantdomain.WithPublisher(&stubPublisher{}),
+			)
+			err := service.RunTurn(context.Background(), newActor(1), convID, msgID)
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			if tt.check != nil {
+				tt.check(t, repo, tt.runner)
+			}
+		})
+	}
+}
+
+func TestServiceRunTurnPluginHooks(t *testing.T) {
+	tests := []struct {
+		name    string
+		setup   func(repo *fakeRepo) (int64, int64)
+		runner  *stubRunner
+		wantErr bool
+		check   func(t *testing.T, repo *fakeRepo, runner *stubRunner)
+	}{
+		{
+			name: "success - plugin.generate without hooks names the hooks",
+			setup: func(repo *fakeRepo) (int64, int64) {
+				conv := seedConversation(repo, 1, "Chat")
+				seedMessage(repo, conv.ID, assistantdomain.RoleOwner, assistantdomain.MessageStateComplete, "make a plugin that uppercases titles")
+				pending := seedMessage(repo, conv.ID, assistantdomain.RoleAssistant, assistantdomain.MessageStatePending, "")
+				return conv.ID, pending.ID
+			},
+			runner: &stubRunner{run: func(_ context.Context, _ assistantdomain.TurnInput, _ func(string)) (assistantdomain.TurnOutcome, error) {
+				return assistantdomain.TurnOutcome{
+					Text:   "I can generate that plugin.",
+					Action: &assistantdomain.Action{Tool: assistantdomain.ToolPluginGenerate, Arguments: json.RawMessage(`{"description":"Uppercase titles before save"}`)},
+				}, nil
+			}},
+			check: func(t *testing.T, repo *fakeRepo, _ *stubRunner) {
+				assert.Empty(t, repo.props)
+				for _, msg := range repo.msgs {
+					if msg.Role == assistantdomain.RoleAssistant {
+						assert.Contains(t, msg.Text, "could not prepare")
+						assert.Contains(t, msg.Text, "after_publish")
+					}
+				}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := newFakeRepo()
+			convID, msgID := tt.setup(repo)
+			service := newService(repo,
+				assistantdomain.WithTurnRunner(tt.runner),
+				assistantdomain.WithCatalog(assistanttools.NewCatalog(assistanttools.Deps{Plugins: stubPluginPort{}})),
+				assistantdomain.WithPublisher(&stubPublisher{}),
+			)
 			err := service.RunTurn(context.Background(), newActor(1), convID, msgID)
 			if tt.wantErr {
 				require.Error(t, err)

@@ -24,6 +24,7 @@ func (c *stubCatalog) Descriptors() []assistantdomain.ToolDescriptor {
 	return []assistantdomain.ToolDescriptor{
 		{Name: "site.summary", Kind: "read", Purpose: "Summarize the site.", Example: json.RawMessage(`{}`)},
 		{Name: "theme.generate", Kind: "change", Risk: assistantdomain.RiskMedium, Purpose: "Generate a theme.", Example: json.RawMessage(`{"name":"x"}`)},
+		{Name: "content.create_draft", Kind: "change", Risk: assistantdomain.RiskLow, Purpose: "Draft a post.", Example: json.RawMessage(`{"title":"x","content":"y"}`)},
 	}
 }
 
@@ -166,17 +167,102 @@ func TestAgentRunTurn(t *testing.T) {
 			name: "success - plain answer",
 			model: assistanttestutil.NewScriptedModel(
 				assistanttestutil.NewChunks("Hello ", "there."),
+				assistanttestutil.NewStep("Hello there."),
 			),
 			catalog: &stubCatalog{},
 			input:   turnInput(),
 			check: func(t *testing.T, outcome assistantdomain.TurnOutcome, model *assistanttestutil.ScriptedModel) {
 				assert.Equal(t, "Hello there.", outcome.Text)
-				assert.Equal(t, 3, outcome.PromptTokens)
+				assert.Equal(t, 6, outcome.PromptTokens)
+				assert.Nil(t, outcome.Action)
 				requests := model.Requests()
-				require.Len(t, requests, 1)
+				require.Len(t, requests, 2)
 				assert.Contains(t, requests[0].System, "Candles")
 				assert.Contains(t, requests[0].System, "/admin/themes")
 				assert.Contains(t, requests[0].System, "site.summary")
+			},
+		},
+		{
+			name: "success - announcement then action",
+			model: assistanttestutil.NewScriptedModel(
+				assistanttestutil.NewStep("I can draft that post about spring candles. It will take a few seconds."),
+				assistanttestutil.NewStep("I can draft that post about spring candles.\n<<<ACTION>>>{\"tool\":\"content.create_draft\",\"arguments\":{\"title\":\"Spring candles\",\"content\":\"Our spring range is here.\"}}<<<END>>>"),
+			),
+			catalog: &stubCatalog{},
+			input:   turnInput(),
+			check: func(t *testing.T, outcome assistantdomain.TurnOutcome, model *assistanttestutil.ScriptedModel) {
+				require.NotNil(t, outcome.Action)
+				assert.Equal(t, "content.create_draft", outcome.Action.Tool)
+				assert.Contains(t, outcome.Text, "draft that post")
+				requests := model.Requests()
+				require.Len(t, requests, 2)
+				last := requests[1].Messages[len(requests[1].Messages)-1]
+				assert.Contains(t, last.Content, "no action line")
+			},
+		},
+		{
+			name: "success - plain question stays plain",
+			model: assistanttestutil.NewScriptedModel(
+				assistanttestutil.NewStep("Four things make a candle shop."),
+				assistanttestutil.NewStep("Four: 2+2 is 4."),
+			),
+			catalog: &stubCatalog{},
+			input:   turnInput(),
+			check: func(t *testing.T, outcome assistantdomain.TurnOutcome, model *assistanttestutil.ScriptedModel) {
+				assert.Nil(t, outcome.Action)
+				assert.Equal(t, "Four: 2+2 is 4.", outcome.Text)
+				requests := model.Requests()
+				require.Len(t, requests, 2)
+				last := requests[1].Messages[len(requests[1].Messages)-1]
+				assert.Contains(t, last.Content, "no action line")
+			},
+		},
+		{
+			name: "success - read round then plain is not nudged",
+			model: assistanttestutil.NewScriptedModel(
+				assistanttestutil.NewStep("Let me check.\n<<<ACTION>>>{\"tool\":\"site.summary\",\"arguments\":{}}<<<END>>>"),
+				assistanttestutil.NewStep("Your theme is candle-shop."),
+			),
+			catalog: &stubCatalog{readResult: json.RawMessage(`{"theme":"default"}`)},
+			input:   turnInput(),
+			check: func(t *testing.T, outcome assistantdomain.TurnOutcome, model *assistanttestutil.ScriptedModel) {
+				assert.Equal(t, "Your theme is candle-shop.", outcome.Text)
+				assert.Nil(t, outcome.Action)
+				assert.Len(t, model.Requests(), 2)
+				assert.Equal(t, 0, model.Remaining())
+			},
+		},
+		{
+			name: "success - history carries the proposal's action line",
+			model: assistanttestutil.NewScriptedModel(
+				assistanttestutil.NewStep("Here is the warmer variant."),
+				assistanttestutil.NewStep("Here is the warmer variant."),
+			),
+			catalog: &stubCatalog{},
+			input: func() assistantdomain.TurnInput {
+				in := turnInput()
+				in.History = []assistantdomain.Message{
+					{ID: 41, Role: assistantdomain.RoleOwner, Text: "make a theme"},
+					{ID: 42, Role: assistantdomain.RoleAssistant, Text: "I can make that theme."},
+					{ID: 43, Role: assistantdomain.RoleOwner, Text: "make it warmer"},
+				}
+				in.HistoryProposals = []assistantdomain.Proposal{
+					{ID: 10, ConversationID: 1, MessageID: 42, Kind: "followup", Arguments: json.RawMessage(`{"name":"later"}`)},
+					{ID: 7, ConversationID: 1, MessageID: 42, Kind: "theme.generate", Arguments: json.RawMessage(`{"name":"candle-shop"}`)},
+					{ID: 9, ConversationID: 1, MessageID: 42, Kind: "theme.generate", Arguments: json.RawMessage(`{"name":"other-shop"}`)},
+				}
+				return in
+			}(),
+			check: func(t *testing.T, _ assistantdomain.TurnOutcome, model *assistanttestutil.ScriptedModel) {
+				requests := model.Requests()
+				require.NotEmpty(t, requests)
+				var assistantContent string
+				for _, message := range requests[0].Messages {
+					if message.Role == "assistant" {
+						assistantContent = message.Content
+					}
+				}
+				assert.True(t, strings.HasSuffix(assistantContent, "\n<<<ACTION>>>{\"tool\":\"theme.generate\",\"arguments\":{\"name\":\"candle-shop\"}}<<<END>>>"), "assistant history was %q", assistantContent)
 			},
 		},
 		{
@@ -303,6 +389,7 @@ func TestAgentRunTurn(t *testing.T) {
 			name: "success - empty history messages are not sent to the model",
 			model: assistanttestutil.NewScriptedModel(
 				assistanttestutil.NewStep("ok"),
+				assistanttestutil.NewStep("ok"),
 			),
 			catalog: &stubCatalog{},
 			input: func() assistantdomain.TurnInput {
@@ -317,7 +404,7 @@ func TestAgentRunTurn(t *testing.T) {
 			}(),
 			check: func(t *testing.T, _ assistantdomain.TurnOutcome, model *assistanttestutil.ScriptedModel) {
 				requests := model.Requests()
-				require.Len(t, requests, 1)
+				require.Len(t, requests, 2)
 				require.Len(t, requests[0].Messages, 2)
 				for _, message := range requests[0].Messages {
 					assert.NotEmpty(t, strings.TrimSpace(message.Content))
@@ -340,6 +427,7 @@ func TestAgentRunTurn(t *testing.T) {
 			name: "success - host sources prepended",
 			model: assistanttestutil.NewScriptedModel(
 				assistanttestutil.NewStep("ok"),
+				assistanttestutil.NewStep("ok"),
 			),
 			catalog: &stubCatalog{},
 			opts:    []agent.Option{agent.WithSources("HOUSE RULE: be terse.")},
@@ -351,6 +439,7 @@ func TestAgentRunTurn(t *testing.T) {
 		{
 			name: "success - brief page context and summary bounded in prompt",
 			model: assistanttestutil.NewScriptedModel(
+				assistanttestutil.NewStep("ok"),
 				assistanttestutil.NewStep("ok"),
 			),
 			catalog: &stubCatalog{},
@@ -374,6 +463,7 @@ func TestAgentRunTurn(t *testing.T) {
 		{
 			name: "success - negative rounds fall back to default",
 			model: assistanttestutil.NewScriptedModel(
+				assistanttestutil.NewStep("ok"),
 				assistanttestutil.NewStep("ok"),
 			),
 			catalog: &stubCatalog{},
@@ -423,6 +513,7 @@ func TestAgentPageContextMarkersCannotBreakOut(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			model := assistanttestutil.NewScriptedModel(
 				assistanttestutil.NewStep("ok"),
+				assistanttestutil.NewStep("ok"),
 			)
 			input := turnInput()
 			input.PageContext = tt.pageContext
@@ -464,10 +555,17 @@ func TestAgentLiveDeltaStripsActionLine(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			model := assistanttestutil.NewScriptedModel(assistanttestutil.NewChunks(tt.chunks...))
+			model := assistanttestutil.NewScriptedModel(
+				assistanttestutil.NewChunks(tt.chunks...),
+				assistanttestutil.NewStep(strings.Join(tt.chunks, "")),
+			)
 			agentLoop := agent.NewAgent(model, &stubCatalog{})
 			var live strings.Builder
-			_, err := agentLoop.RunTurn(context.Background(), turnInput(), func(delta string) {
+			input := turnInput()
+			input.OnRoundReset = func() {
+				live.Reset()
+			}
+			_, err := agentLoop.RunTurn(context.Background(), input, func(delta string) {
 				live.WriteString(delta)
 			})
 			if tt.wantErr {
@@ -558,6 +656,43 @@ func TestAgentRunTurnCorrectiveReset(t *testing.T) {
 	}
 }
 
+func TestAgentRunTurnMissingActionReset(t *testing.T) {
+	tests := []struct {
+		name       string
+		wantResets int
+		wantErr    bool
+	}{
+		{
+			name:       "success - missing action round signals a reset before the corrective reply",
+			wantResets: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			model := assistanttestutil.NewScriptedModel(
+				assistanttestutil.NewStep("I can make that theme. It takes about a minute."),
+				assistanttestutil.NewStep("I can make that theme.\n<<<ACTION>>>{\"tool\":\"theme.generate\",\"arguments\":{\"name\":\"candle-shop\"}}<<<END>>>"),
+			)
+			agentLoop := agent.NewAgent(model, &stubCatalog{})
+			input := turnInput()
+			resets := 0
+			input.OnRoundReset = func() {
+				resets++
+			}
+			outcome, err := agentLoop.RunTurn(context.Background(), input, nil)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, outcome.Action)
+			assert.Equal(t, "theme.generate", outcome.Action.Tool)
+			assert.Equal(t, tt.wantResets, resets)
+		})
+	}
+}
+
 func TestAgentRunTurnWithoutModel(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -601,6 +736,7 @@ func TestAgentPromptNamesCommentRead(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			model := assistanttestutil.NewScriptedModel(
+				assistanttestutil.NewStep("ok"),
 				assistanttestutil.NewStep("ok"),
 			)
 			agentLoop := agent.NewAgent(model, &stubCatalog{})

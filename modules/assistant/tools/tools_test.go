@@ -864,3 +864,43 @@ func TestRegistryFollowUps(t *testing.T) {
 		})
 	}
 }
+
+func TestPluginGenerateHooksRequired(t *testing.T) {
+	tests := []struct {
+		name    string
+		run     func(t *testing.T, reg *tools.Registry)
+		wantErr bool
+	}{
+		{
+			name: "success - descriptor states hooks are required and lists the six",
+			run: func(t *testing.T, reg *tools.Registry) {
+				descriptor, ok := reg.Descriptor(assistantdomain.ToolPluginGenerate)
+				require.True(t, ok)
+				assert.Contains(t, descriptor.Purpose, "Hooks are required")
+				for _, hook := range []string{"before_save", "after_publish", "before_delete", "after_create", "after_unpublish", "on_plugin_loaded"} {
+					assert.Contains(t, descriptor.Purpose, hook)
+				}
+			},
+		},
+		{
+			name:    "error - plugin generate without hooks enumerates the hooks",
+			wantErr: true,
+			run: func(t *testing.T, reg *tools.Registry) {
+				_, err := reg.PlanChange(context.Background(), actor(), assistantdomain.ToolPluginGenerate, json.RawMessage(`{"description":"Uppercase titles"}`))
+				require.Error(t, err)
+				assert.ErrorIs(t, err, assistantdomain.ErrInvalidRequest)
+				var validationErr *assistantdomain.ValidationError
+				require.ErrorAs(t, err, &validationErr)
+				for _, hook := range []string{"before_save", "after_publish", "before_delete", "after_create", "after_unpublish", "on_plugin_loaded"} {
+					assert.Contains(t, validationErr.Error(), hook)
+				}
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.run(t, catalog(newStubPorts()))
+		})
+	}
+}

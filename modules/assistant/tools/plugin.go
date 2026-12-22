@@ -10,6 +10,12 @@ import (
 	assistantdomain "github.com/aristorinjuang/lesstruct/modules/assistant/domain"
 )
 
+const (
+	// pluginHooksList names every hook a generated plugin may
+	// implement, for the descriptor and the required-hooks message.
+	pluginHooksList = "before_save, after_publish, before_delete, after_create, after_unpublish, on_plugin_loaded"
+)
+
 var pluginNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,49}$`)
 
 func validatePluginName(name string) error {
@@ -63,6 +69,9 @@ func validatePluginGenerateArgs(args json.RawMessage) (pluginGenerateArgs, error
 	parsed.Language = strings.TrimSpace(parsed.Language)
 	if parsed.Language != "" && !strings.EqualFold(parsed.Language, "go") {
 		return pluginGenerateArgs{}, invalidf("language must be go")
+	}
+	if len(parsed.Hooks) == 0 {
+		return pluginGenerateArgs{}, invalidf("hooks is required: give at least one of %s", pluginHooksList)
 	}
 	hooks, err := validateStringList("hooks", parsed.Hooks, true)
 	if err != nil {
@@ -146,7 +155,7 @@ type pluginGenerateTool struct {
 func (t *pluginGenerateTool) Descriptor() Descriptor {
 	return Descriptor{
 		Name:    assistantdomain.ToolPluginGenerate,
-		Purpose: "Generate a new plugin project from a description. Takes a minute or so; the plugin is not built automatically.",
+		Purpose: "Generate a new plugin project from a description. Hooks are required: give at least one of " + pluginHooksList + ". Takes a minute or so; the plugin is not built automatically.",
 		Kind:    "change",
 		Risk:    assistantdomain.RiskMedium,
 		UsesAI:  true,
