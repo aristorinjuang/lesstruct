@@ -5,6 +5,8 @@
 # Lesstruct
 
 > **Everything is a module.** The Go CMS you can shrink, extend, and ship as one binary — for humans and AI agents.
+>
+> Don't want to manage servers? **[Lesstruct Cloud](https://lesstruct.com)** is the hosted version of Lesstruct — we run the servers, you run the site.
 
 [![Go Version](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](#license)
@@ -125,6 +127,10 @@ the companion tool for AI agents.
 ### Option D — Docker (optional)
 
 The headline is "no Docker required," but Lesstruct runs fine in a container if you prefer one. The official image is not published yet — build your own from the Dockerfile-shaped workflow in `.github/workflows/release.yml` and the static binary it produces. The binary inside the container is `CGO_ENABLED=0`, so a `FROM scratch` or `FROM gcr.io/distroless/static` works.
+
+### Option E — Lesstruct Cloud (managed)
+
+Or skip the binary entirely: [Lesstruct Cloud](https://lesstruct.com) hosts Lesstruct for you — the same CMS, no servers to manage. Sign up at [lesstruct.com](https://lesstruct.com).
 
 ## Configuration
 

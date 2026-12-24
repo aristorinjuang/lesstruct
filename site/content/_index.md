@@ -63,6 +63,7 @@ the server exposes the identical 66 tools over MCP Streamable HTTP. The
 
 ## Where to go next
 
+- **Don't want to manage servers?** [Lesstruct Cloud](https://lesstruct.com) is the hosted version of Lesstruct — sign up and start publishing.
 - **Evaluating Lesstruct?** Browse the full [Features](/docs/features/) catalog, or [see it in action](/tour/) with screenshots from a running demo.
 - **New to Lesstruct?** Read the [Project Context](/docs/project-context/) for the architecture overview, then skim the [Configuration](/docs/configuration/) reference.
 - **Building a site?** Start with the [Theme Development](/docs/theme-development/) guide.
