@@ -1,0 +1,93 @@
+@startuml class-diagram-as-coded
+title {{Bounded Context}} — As-Coded Structure (extracted by /ddd extract, {{date}})
+
+' ============================================================
+' AS-CODED NOTATION — deliberately NOT Vernon's design notation.
+'   <<type>>        structural type as found in code (no design claim)
+'   <<behaviour>>   type carrying methods in code (listed; does NOT
+'                   imply invariant enforcement — see invariants note)
+'   <<candidate>>   INFERRED aggregate candidate (dashed boundary);
+'                   invariant evidence REQUIRED in the note below,
+'                   or remove the candidate
+'   <<service>>     logic lives here as coded (transaction script)
+'   <<data-access>> persistence access as coded
+'   Solid line      explicit in code
+'   Dashed line     inferred relationship/grouping (lowers confidence)
+'
+' Rules for this diagram:
+'  - Never use (A)/(E)/(V)/(D)/(R) design stereotypes here. A data bag
+'    that enforces nothing is drawn as <<type>>, never as a root.
+'  - Draw fields/methods AS CODED (public/private as found).
+'  - Every element's evidence (file:line) + status lives in
+'    extraction-notes.md; the invariants note below is mandatory.
+'  - The to-be design diagram (Vernon notation) belongs to the
+'    `ddd` skill's Model stage — this file feeds it, never replaces it.
+' ============================================================
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+
+' --- Example: anemic-as-coded context (adapt or delete per evidence) ---
+package "{{Context}} (as coded)" <<extracted>> {
+
+  ' Data bag exactly as found: public fields, no behaviour.
+  class Order <<(type) Type as coded>> {
+    +id: string
+    +customerId: string
+    +status: string
+    +totalAmount: int
+  }
+
+  class OrderLine <<(type) Type as coded>> {
+    +id: string
+    +orderId: string
+    +productId: string
+    +quantity: int
+    +unitPriceAmount: int
+  }
+
+  ' Behaviour lives in a service (transaction script), as coded.
+  class OrderService <<(service) Service as coded>> {
+    +placeOrder(order, lines): error/result
+    +confirmOrder(orderId): error/result
+    +cancelOrder(orderId, reason): error/result
+  }
+
+  ' Raw/persistence-shaped data access as coded.
+  class OrderStore <<(data-access) Data access as coded>> {
+    +findById(id)
+    +insert(order, lines)
+    +updateStatus(id, status)
+  }
+}
+
+' --- Relationships AS CODED (solid = explicit in code; dashed = inferred) ---
+OrderService --> Order : loads, mutates fields directly
+OrderService --> OrderLine : builds rows from input
+OrderService --> OrderStore : persists in one transaction (evidence: note)
+OrderLine --> Order : orderId foreign key (by value, as coded)
+
+' --- Inferred grouping (ONLY with invariant evidence; else delete) ---
+' package "Candidate: Order aggregate (INFERRED)" <<candidate>> {
+'   ' evidence required: tx scope grouping Order+OrderLine loads/saves,
+'   ' plus at least one invariant enforced in code (see note).
+' }
+
+note right of OrderService
+  <b>Invariants found in code (mandatory section):</b>
+  - quantity > 0 enforced at delivery edge only ({{file:line}})
+  - status transitions guarded in service switch ({{file:line}})
+  - NO invariant enforced on Order itself as coded: it is a data bag.
+  <b>Aggregate verdict as coded:</b> none explicit. Candidate grouping
+  above is INFERRED from transaction scope only — confidence: medium.
+  Status: NEEDS EXPERT (is the service's rule set the real business?)
+end note
+
+note bottom of Order
+  <b>Reading this diagram:</b> stereotypes describe code shape, not domain
+  design. "Behaviour" means methods exist — not that they enforce invariants.
+  Compare with extraction-notes.md for per-element status/confidence/evidence.
+  If this context proves rich as coded, redraw with <<behaviour>> types and
+  list their guard methods — still without Vernon (A)/(E)/(V) stereotypes.
+end note
+
+@enduml

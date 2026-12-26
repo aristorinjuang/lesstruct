@@ -1,15 +1,15 @@
 {
   "skills": {
     "ddd": {
-      "commit": "36cfcd49777ef9217fab45a7fc0d85f13e73dc4f",
-      "computedHash": "63f049e6d4e0725848aaed43caf0ab5a7c287c13213a145d75f63d8993ac3790",
+      "commit": "f135346cd7e513dfe8f6daadbc127e1561b39527",
+      "computedHash": "c617c76555c2aadf7a97b26cbadff75818ca0971380797648f463ec7e2451be9",
       "skillPath": "SKILL.md",
       "source": "aristorinjuang/ddd-agent-skill",
       "sourceType": "github"
     },
     "pentest": {
-      "commit": "a18319b8cdb7867d720b0be074382a14bf8a3322",
-      "computedHash": "029a9fa1c180a847dbf7fd821fa32e52b299a0a5e5b9256aff1d55744f59c81c",
+      "commit": "cdc3fbab4bea8e7634481984e9530b7df91d9d6a",
+      "computedHash": "875bba3df4349c75ee837371dce03a4cb09e020052335a48265eebf9a7808712",
       "skillPath": "SKILL.md",
       "source": "aristorinjuang/pentest-agent-skill",
       "sourceType": "github"

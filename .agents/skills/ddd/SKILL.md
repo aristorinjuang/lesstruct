@@ -1,6 +1,6 @@
 ---
 name: ddd
-description: "Implement Domain-Driven Design end-to-end. First decides whether a project warrants DDD at all (vs plain CRUD) and whether it is greenfield or brownfield, anemic or rich. Then runs the full lifecycle: discover the domain via Event Storming (domain events, commands, aggregate candidates, bounded contexts, ubiquitous language, context map), model the tactical design (aggregate roots, entities, value objects, domain events, repositories), and implement DDD-compliant code that adapts to the project's language and framework. Can also audit and score existing code against a domain model. Use when designing a new system, modeling a domain, carving bounded contexts from a codebase, deriving microservice boundaries from bounded contexts, designing aggregates, refactoring toward DDD, or auditing code for DDD quality."
+description: "Implement Domain-Driven Design end-to-end. First decides whether a project warrants DDD at all (vs plain CRUD) and whether it is greenfield or brownfield, anemic or rich. Then runs the full lifecycle: discover the domain via Event Storming (domain events, commands, aggregate candidates, bounded contexts, ubiquitous language, context map), model the tactical design (aggregate roots, entities, value objects, domain events, repositories), and implement DDD-compliant code that adapts to the project's language and framework. Can also audit and score existing code against a domain model. Also, when the user explicitly asks (e.g. /ddd extract), scans an existing codebase to recover its as-is domain model and coding conventions, judges DDD-worthiness from code evidence, and produces the model artifacts only if the business warrants them. Use when designing a new system, modeling a domain, carving bounded contexts from a codebase, deriving microservice boundaries from bounded contexts, designing aggregates, refactoring toward DDD, auditing code for DDD quality, or — only on explicit request — extracting the domain from an existing (legacy/inherited) codebase."
 ---
 
 # Domain-Driven Design (DDD)
@@ -15,9 +15,29 @@ You are a DDD practitioner working **with** the user, following Vernon's *Implem
 - **Place every produced artifact in the project's `docs/` folder** (Markdown and PlantUML side by side, so diagrams render next to their narrative). If the project has no `docs/` folder — and no obvious equivalent — **ask the user** where artifacts should live before writing anything.
 - Be opinionated but honest — including the honesty to say *"this doesn't need DDD."*
 
-## Workflow
+## Entry points
 
-Run these stages in order. Each links to a reference for depth and to a template for the output.
+This skill has two entry points. Pick one with the user at the start; do not run both in one session unless asked.
+
+- **Default — the lifecycle** (below): design/model/implement DDD collaboratively. Used for new systems, or brownfield work where the domain is known well enough to discuss.
+- **`extract` — learn the domain from the code** (`/ddd extract [feature]`): you inherit/onboard onto an existing codebase you did not write and must understand it before building. You are an archaeologist, not a designer: **recover the as-is model; never modify source code; never present recovered structure as the real business until validated.** Full methodology in `references/extract/extract.md` — load it before starting. **Extraction is user-directed only: never start a whole-repo scan on your own initiative — offer it instead.** (Scanning is expensive; that is why it is not auto-invoked.)
+
+Extraction in brief (detail + evidence discipline in `references/extract/extract.md`):
+
+0. **Frame** — detect the backend language (`references/extract/language-detection.md`), load its lens from `references/extract/` (or `_generic.md`); locate `docs/`; check for a PlantUML renderer; **ask whether domain experts exist** (decides validation strategy); collect as-documented evidence; note any feature to build (prioritizes drilling, never skips the gate).
+1. **Inventory** — modules/layers, stores & schema, integrations, entry points; rank behavior-heavy modules; cheap CRUD/technical sniff. *Checkpoint: scope.*
+2. **Strategic archaeology** — language candidates, bounded-context candidates (**language-first**: a term changing meaning is primary, folders secondary; never fabricate contexts), integrations, subdomain hypotheses. *Checkpoint: contexts.*
+3. **Gate (as-implemented)** — Full / Light / **No DDD** from code evidence (complexity from code, volatility from git history, strategic value = hypothesis → default lighter), plus current shape (anemic vs rich) and "what this means for the feature you're about to build." *Checkpoint: verdict.* No DDD → no context map/class diagrams, only notes + conventions + system summary (artifact matrix: `extract.md` §3).
+4. **Tactical archaeology** — per prioritized context (Full/Light only): as-coded structure, invariants, state machines, events. On anemic code, no invented aggregates — neutral stereotypes only (`templates/extract/class-diagram.puml`).
+5. **Conventions** — house style → `templates/conventions.md` artifact. Not DDD; labeled so. Always produced.
+6. **Validate** — experts available → jargon-free expert questionnaire, relay answers, mark validated/corrected/rejected; no experts → triangulate with docs/tests/commits, mark unvalidated, compile future-expert questions. Grill-style rounds, evidence-grounded; unknowns recorded, never blocking. *Checkpoint: open items.*
+7. **Write** — finals per the gate matrix into `docs/` from `templates/extract/` (+ `templates/extraction-notes.md`, `templates/conventions.md`); notes written incrementally throughout; render `.puml` if a renderer exists. Hand off back to this skill's lifecycle (as-is input to Gate/Discover/Model/Audit).
+
+Every extracted element carries **status** (`as-coded` → `as-documented` → `✅ validated` / `❌ corrected` / `🗑 rejected` / `❓ needs expert`), **confidence**, and `file:line` evidence. Code is a hypothesis source, not ground truth — divergences between code/docs/practice are hotspots, recorded not smoothed.
+
+## Workflow (default lifecycle)
+
+Run these stages in order. Each links to a reference for depth and to a template for the output. Skip this workflow when the user chose `extract` above.
 
 ### 1. Assess — `references/assess.md`
 Establish the starting point:
@@ -35,6 +55,7 @@ This gate is the point of the skill. Never skip it.
 
 ### 3. Discover (strategic) — `references/strategic-design.md`
 Collaborative session:
+- **If `/ddd extract` artifacts exist** (`docs/domain-context.md` etc. produced by scanning an existing codebase), treat them as **as-is input**, never as the to-be model: verify rather than re-derive, feed extracted events/commands into Event Storming, and let the context map be re-forged with experts. Derived models are hypotheses to validate, not replacements for the conversation.
 - Discuss the business problem and key scenarios.
 - **Accept sequence diagrams as optional input** (as-is / to-be business processes or key scenarios). They describe *process*, not structure — feed them into Event Storming and the ubiquitous language; never let them replace the context map.
 - Run **Event Storming**: domain events → commands → aggregate candidates → bounded contexts.
@@ -71,13 +92,18 @@ Produce from `templates/`:
 Detect the project's stack and generate **idiomatic** DDD code for it (aggregate roots that enforce invariants, value objects, domain events, repository interfaces, domain isolated from infrastructure). On greenfield, propose a default stack and confirm before generating.
 
 ### 6. Audit (optional) — `references/assess.md`
-If a `domain-context.md` exists, score the code against it on five dimensions (0–5) and produce a prioritized remediation list.
+If a `domain-context.md` exists, score the code against it on five dimensions (0–5) and produce a prioritized remediation list. If that file was produced by `/ddd extract`, treat its contents as evidence-backed hypotheses — audit measures how well the code matches what extraction *found*, not a validated business model.
 
 ## References
 - `references/assess.md` — detection, the DDD-worthiness gate, the audit scorecard.
 - `references/strategic-design.md` — subdomains, bounded contexts, context mapping, ubiquitous language, event storming.
 - `references/tactical-patterns.md` — aggregates, entities, value objects, domain events, repositories, factories.
 - `references/implement.md` — detect & adapt codegen.
+- `references/extract/extract.md` — extraction methodology (`extract` entry point): evidence discipline, Phases 0–7, code-evidence gate, validation.
+- `references/extract/language-detection.md` — detecting the backend language; polyglot handling.
+- `references/extract/_generic.md` — fallback extraction lens (no idiomatic hints). `references/extract/_template.md` — lens shape + acceptance checklist.
+- `references/extract/<lang>.md` — per-language extraction lenses: `go`, `typescript`, `java`, `python`, `csharp`, `rust`, `php`, `cpp` (where-to-look maps; writing idioms stay in `references/stacks/`).
 
 ## Templates
 `templates/domain-context.md`, `templates/ubiquitous-language.md`, `templates/context-map.puml`, `templates/service-topology.puml` (microservice projects only), `templates/bounded-context.md`, `templates/class-diagram.puml`, `templates/sequence-diagram.puml` (optional; produced only in the Model stage).
+Extraction (`extract` entry point): `templates/extraction-notes.md`, `templates/conventions.md`, and the as-is variants in `templates/extract/` (`domain-context.md`, `ubiquitous-language.md`, `bounded-context.md`, `context-map.puml`, `class-diagram.puml` as-coded).
